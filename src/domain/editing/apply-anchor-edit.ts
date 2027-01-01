@@ -20,10 +20,12 @@ import { AFFILIATION_STATUS, buildAffiliationProposalForTargets } from '../affil
 import type { EditProposal } from '../consistency/types';
 import {
   FEATURE_KIND,
+  isAreaFeature,
   pruneVertexStore,
   referencedVertexIds,
   withAttributes,
   withColor,
+  withColorValues,
   withDetailDocument,
   withKindLabel,
   withLeafShape,
@@ -39,7 +41,7 @@ import { createIdGeneratorState } from '../id-generator';
 import type { AnchorId, FeatureId, VertexId } from '../ids';
 import type { DomainProject } from '../persistence/serialize';
 import { directDomainParentsIn, markDirectDomainEdits, syncDirectDomainLooks } from '../promotion/direct-domain-follow';
-import { collectRawIds } from '../promotion/materialize-over-time';
+import { collectRawIds } from '../project-ids';
 import type { Calendar } from '../time/calendar';
 import { compare } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
@@ -93,7 +95,9 @@ function withCopiedItem(feature: Feature, item: AnchorEditItem, from: Feature): 
     case ANCHOR_EDIT_ITEM.DetailDocument:
       return withDetailDocument(feature, from.detailDocument);
     case ANCHOR_EDIT_ITEM.Color:
-      return withColor(feature, from.color);
+      // 同じ種類の色なら参照も引き継ぐ。異なる種類なら写し先に無い欄を足したり消したりしない。
+      return isAreaFeature(feature) === isAreaFeature(from) ? withColor(feature, from.color)
+        : withColorValues(feature, from.color);
     case ANCHOR_EDIT_ITEM.PointIcon:
       return feature.kind === FEATURE_KIND.Point && from.kind === FEATURE_KIND.Point
         ? withPointAppearance(feature, pointIconOf(from), pointSizeOf(feature)) : feature;

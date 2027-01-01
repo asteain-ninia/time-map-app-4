@@ -1,10 +1,10 @@
-// REAL-DATA merge-flow benchmark for the derle world map (A5 — 実機報告「結合が重たい」).
+// REAL-DATA merge-flow benchmark for the derle world map (A5).
 //
-// PURPOSE: the間引かない実データ `derle-world-full-2026-08-16.gimoza`（フル解像度）で
-// ユーザーが「地物の結合(merge)操作が重たい」と報告した。結合フロー全体
+// PURPOSE: the間引かない実データ（フル解像度。`src/test-support/real-data-files.ts` の `REAL_DATA_FILE`）で
+// 結合フロー全体
 // (buildMergeProposal → applyMergeProposal → 整合性検証(spatial) → undo command 生成) の
 // どの層が支配的かを実測で確定するため、UI(React) を起動せず純 TS 層でホットスポットを
-// 計測する。比較用に間引き版 `derle-world-2026-08-16.gimoza` も同じ計測にかける。
+// 計測する。比較用に間引き版（`REAL_DATA_SIMPLIFIED_FILE`）も同じ計測にかける。
 //
 // STYLE (既存 derle-benchmark.test.ts の流儀を踏襲): 壁時計を CI で ASSERT しない
 // (マシン依存)。performance.now() で各項目ウォームアップ 1 + 計測 5 回の中央値を
@@ -54,6 +54,7 @@ import {
 import { PROCESS_STATUS } from '../../domain/consistency/index';
 import { createLiveMergeBinding } from '../consistency-binding';
 import { featuresAt, verticesAt, clearLiveLookupCache } from '../live-lookup';
+import { REAL_DATA_FILE, REAL_DATA_SIMPLIFIED_FILE } from '../../test-support/real-data-files';
 import { mergeOnScreen } from '../../test-support/screen-proposals';
 
 // ---------------------------------------------------------------------------
@@ -63,8 +64,8 @@ import { mergeOnScreen } from '../../test-support/screen-proposals';
 const TMAP_DIR = process.env.DERLE_TMAP_DIR;
 
 const CASES = [
-  { key: 'full', file: 'derle-world-full-2026-08-16.gimoza', note: 'full resolution' },
-  { key: 'simplified', file: 'derle-world-2026-08-16.gimoza', note: 'simplified (target 16,500 vertices)' },
+  { key: 'full', file: REAL_DATA_FILE, note: 'full resolution' },
+  { key: 'simplified', file: REAL_DATA_SIMPLIFIED_FILE, note: 'simplified (target 16,500 vertices)' },
 ] as const;
 
 /** All derle features are present at every time (verified in derle-benchmark). */
@@ -200,8 +201,8 @@ interface BloatAudit {
 
 /**
  * Audit every anchor snapshot's vertex store: how many vertices it STORES vs how many
- * its features actually REFERENCE. A large gap = orphan bloat (剪定欠落). Reproduces the
- * 実機 finding (95k stored vs 16-240 referenced) and locks the fix (gap → 0).
+ * its features actually REFERENCE. A large gap = orphan bloat (剪定欠落): storing far
+ * more than is referenced (95k stored vs 16-240 referenced) must not happen (gap → 0).
  */
 function auditSnapshotBloat(project: DomainProject): BloatAudit {
   let maxStored = 0;
@@ -317,11 +318,11 @@ function runFile(caseKey: string, filePath: string, note: string): void {
   row('  ├ applyMergeProposal WITHOUT vertexRemap (steps 1-3 only)', tApplyNoRemap,
     `⇒ step 4 (remap over ${project.histories.length} histories) ≈ ${(tApply - tApplyNoRemap).toFixed(1)} ms`);
 
-  // === 2b. SNAPSHOT VERTEX BLOAT AUDIT (実機報告: per-feature スナップショット頂点剪定欠落) ===
+  // === 2b. SNAPSHOT VERTEX BLOAT AUDIT (per-feature スナップショット頂点剪定欠落) ===
   // Every anchor snapshot's vertex store must hold ONLY the vertices its features
-  // reference (referencedVertexIds — the single source of truth 波7/10/11 established).
+  // reference (referencedVertexIds — the single source of truth).
   // A snapshot storing far more than it references is orphan bloat that (a) balloons the
-  // .gimoza on save and (b) is a latent VertexCoordinateDivergence hazard (第7波).
+  // .gimoza on save and (b) is a latent VertexCoordinateDivergence hazard.
   section('2b. snapshot vertex bloat (stored vs referenced per anchor snapshot)');
   const baselineAudit = auditSnapshotBloat(project);
   const trialAudit = auditSnapshotBloat(trialState);

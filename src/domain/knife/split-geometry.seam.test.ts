@@ -1,15 +1,14 @@
-// U26 regression — seam-vertex quantization integrity for SCREEN-derived cuts.
+// U26 — seam-vertex quantization integrity for SCREEN-derived cuts.
 //
-// ROOT CAUSE (CONVERGE-2): a split driven by SCREEN pixel coordinates
+// A split driven by SCREEN pixel coordinates
 // (screen→world→quantize) carries sub-grid float residue on the cut line. If the
 // clip is built from those raw floats, U06 quantizes the clip and the target
 // INDEPENDENTLY inside intersection() (=sideA) and difference() (=sideB), so the
 // seam crossing the kernel computes can land a sub-grid distance apart between the
 // two halves. U10 then sees a thin positive-area SEAM SLIVER and U06's difference
-// never converges within the round cap (ConvergenceFailure) — exactly the failure
-// that gated the split E2E (e2e/regression.spec.ts).
+// never converges within the round cap (ConvergenceFailure).
 //
-// THE FIX (split-geometry.snapCutLine): the cut line — the only non-grid input —
+// So split-geometry.snapCutLine handles the cut line — the only non-grid input —
 // is snapped onto U06's integer grid BEFORE the clip is built and BEFORE the
 // FR-95 edge-cut crossings are computed, so both halves derive their shared seam
 // vertices from the identical grid-aligned segments and共有辺途中切断点 land on the
@@ -49,7 +48,7 @@ import {
   SPLIT_CHECK_STATUS,
   SPLIT_REJECT,
   checkSplittable,
-  executeSplit,
+  prepareSplit,
 } from './split-geometry';
 import { createClosedKnifeLine, createOpenKnifeLine, type KnifeLine } from './knife-line';
 import {
@@ -81,7 +80,7 @@ function gridKeys(mp: GeoMultiPolygon): Set<string> {
  */
 function splitHalves(line: KnifeLine): { a: GeoMultiPolygon; b: GeoMultiPolygon } {
   const { feature, store } = unitSquare('sq');
-  const result = executeSplit(feature, store, line);
+  const result = prepareSplit(feature, store, line).result;
   expect(result).toBeDefined();
   if (!result) throw new Error('split did not produce a result');
   const split = assembleSplitProposal({
@@ -204,12 +203,12 @@ describe('split seam — screen-derived non-integer cuts coincide to the quantum
     ]);
     // Cut from outside-left, slanting up, exiting through the right edge mid-height.
     const line = createOpenKnifeLine([c(-2, 1.234567), c(12, 5.234567)]);
-    const result = executeSplit(feature, store, line);
+    const result = prepareSplit(feature, store, line).result;
     expect(result).toBeDefined();
     if (!result) return;
-    // REQUIRED (review P1: not vacuous): this cut crosses the right edge mid-way, so
-    // at least one FR-95 edge cut MUST be produced. A regression that broke crossing
-    // detection on a sub-grid edge would empty edgeCuts and silently pass otherwise.
+    // REQUIRED (not vacuous): this cut crosses the right edge mid-way, so at
+    // least one FR-95 edge cut MUST be produced. Breaking crossing detection on a
+    // sub-grid edge would empty edgeCuts and silently pass otherwise.
     expect(result.edgeCuts.length).toBeGreaterThanOrEqual(1);
     // The edge cut on the sub-grid RIGHT edge (lon ≈ 10) must be present specifically.
     const rightCut = result.edgeCuts.find((cut) => quantizeCoordinate(cut.coordinate).lon >= 10);

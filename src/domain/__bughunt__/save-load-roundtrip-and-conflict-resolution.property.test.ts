@@ -426,7 +426,7 @@ describe('bug hunt #2 / THIRD exploration (seed 26003) — new repair paths', ()
         if (inj === null) return;
         const fix = repairToFixpoint(inj.project);
         if (tag === 'aggregate-never-exists') {
-          // どの年にも下位領域がない集約地物の行は「そのまま残す」だけ（所有者の裁定 2026-11-03）で、修復では
+          // どの年にも下位領域がない集約地物の行は「そのまま残す」だけ（所有者の裁定）で、修復では
           // 消えない。止まった時点に残るのは、その行だけ。
           const left = checkConsistency(fix.project, CAL).inconsistencies;
           if (left.length === 0 || left.some((i) => i.detail !== NEVER_EXISTS_DETAIL.Aggregate)) {

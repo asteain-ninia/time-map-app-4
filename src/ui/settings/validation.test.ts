@@ -3,7 +3,8 @@
 // (min=max year, FPS 0/1/60/61, equator 0/negative, opacity bounds) are covered
 // (開発ガイド 1.9 境界網羅).
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, expectTypeOf, it } from 'vitest';
+import { uiProjectSettingsSchema } from '../../domain/persistence/schema';
 
 import {
   DEFAULT_APP_SETTINGS,
@@ -47,6 +48,15 @@ describe('defaults factory (受け入れ基準 4 / 5: 単一の真実源)', () =
     expect(DEFAULT_PROJECT_SETTINGS.timelineMaxYear).toBe(10000);
   });
 
+  it('プロジェクト設定の型と既定値は保存のスキーマを正とし、項目と色の配列を読み取り専用にする', () => {
+    const parsed = uiProjectSettingsSchema.parse(DEFAULT_PROJECT_SETTINGS);
+    expect(parsed).toEqual(DEFAULT_PROJECT_SETTINGS);
+    expect(Object.isFrozen(parsed)).toBe(false);
+    expect(Object.isFrozen(parsed.customPalette)).toBe(false);
+    expectTypeOf<Pick<ProjectSettings, 'projectName'>>().toEqualTypeOf<{ readonly projectName: string }>();
+    expectTypeOf<ProjectSettings['customPalette']>().toEqualTypeOf<readonly string[]>();
+  });
+
   it('app defaults are snap 50px and 60 FPS (FR-110)', () => {
     expect(DEFAULT_APP_SETTINGS.snapDistancePx).toBe(50);
     expect(DEFAULT_APP_SETTINGS.renderFps).toBe(60);
@@ -73,7 +83,7 @@ describe('validateProjectSettings (FR-109, 受け入れ基準 7 / 8)', () => {
     expect(validateProjectSettings(projectOf({ timelineMinYear: -3000, timelineMaxYear: 0 })).ok).toBe(true);
   });
 
-  // 第6波バグハント HIGH/data-loss: 書込側（この検証）は yearSchema（読込側）と同じ境界（整数・±
+  // データ安全: 書込側（この検証）は yearSchema（読込側）と同じ境界（整数・±
   // MAX_YEAR=±1,000,000）で拒否する必要がある。そうしないと、フォームが受理した年が .gimoza に
   // 保存され、次回読み込み時に manifest 全体が Invalid として拒否されるため、正当なファイルが二度と
   // 開けなくなる（書込⊄読込）。
@@ -257,8 +267,8 @@ describe('draft→commit diff / no-op guard (教訓 5.24, 受け入れ基準 6)'
   });
 });
 
-// バグ狩り 2026-11-08-3 の 1-12: 欄を空にして［保存］すると、欄によって通知なく前の値（0）に
-// 戻ったり、関係のない理由（最小と最大の順・0 より大きく）で拒否されたりした。空の欄は NaN として
+// 欄を空にして［保存］したとき、欄によって通知なく前の値（0）に戻ったり、関係のない
+// 理由（最小と最大の順・0 より大きく）で拒否されたりしてはいけない。空の欄は NaN として
 // 下書きに入り、どの欄でも「その欄が空です」と表示して拒否する（ほかの理由は出さない）。
 describe('空の欄は、どの欄でも「空です」と言って断る（1-12）', () => {
   const projectNumeric = [

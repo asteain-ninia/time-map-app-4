@@ -3,35 +3,22 @@ import { expect, test, type Page } from '@playwright/test';
 import { history, leafTile } from '../src/domain/deletion/fixtures';
 import { defaultDirectDomainName } from '../src/domain/promotion/direct-domain';
 import {
-  clickClearOfStickyBars, enterEditMode, jumpToYear, launchApp, leafReport,
+  clickSidebarInFront, enterEditMode, jumpToYear, launchApp, leafReport,
   loadProject, openPropertySection,
 } from './helpers';
+import { selectRowTreeThenFlat } from './ledger-steps';
 import { writeProjectFile } from './fixtures/project-file';
 
 const names = { C: 'leaf-C', D: 'leaf-D' } as const;
 const directName = defaultDirectDomainName(names.D);
 const probes = [{ lon: 35, lat: 5 }, { lon: 55, lat: 5 }, { lon: 45, lat: 5 }];
 
-async function selectRow(page: Page, id: 'C' | 'D'): Promise<void> {
-  await page.getByTestId('sidebar-tab-list').click();
-  await page.getByTestId('list-shape-tree').click();
-  await page.getByTestId('unified-list-filter').fill(names[id]);
-  const row = page.getByTestId(`feature-list-item-${id}`);
-  // 木が畳まれている下位領域だけは、平らな一覧でも選べる。
-  if (!(await row.waitFor({ state: 'visible', timeout: 3000 }).then(() => true).catch(() => false))) {
-    await page.getByTestId('list-shape-flat').click();
-  }
-  await expect(row).toBeVisible();
-  await row.click();
-  await expect(page.getByTestId('app-active-feature')).toHaveText(id);
-}
-
 async function moveStart(page: Page, id: 'C' | 'D'): Promise<void> {
   await jumpToYear(page, 1000);
-  await selectRow(page, id);
+  await selectRowTreeThenFlat(page, names[id], id);
   await page.getByTestId('sidebar-tab-properties').click();
   await openPropertySection(page, 'anchor-section');
-  await clickClearOfStickyBars(page.locator('[data-testid^="anchor-interval-summary-"]').first());
+  await clickSidebarInFront(page.locator('[data-testid^="anchor-interval-summary-"]').first());
   await page.locator('[data-testid^="anchor-interval-start-"][data-testid$="-year"]').first().fill('900');
   await expect(page.getByTestId('save-button')).toBeEnabled();
   await page.getByTestId('save-button').click();
@@ -54,7 +41,7 @@ for (const order of [['C', 'D'], ['D', 'C']] as const) {
       expect(await loadProject(page, path)).toBe('loaded');
       await jumpToYear(page, 1000);
       await enterEditMode(page);
-      await selectRow(page, 'C');
+      await selectRowTreeThenFlat(page, names.C, 'C');
       await page.getByTestId('ledger-mark-C').check();
       await page.getByTestId('unified-list-filter').fill('');
       await page.getByTestId('tool-edit.reparent').click();

@@ -1,21 +1,19 @@
-// Bug-hunt regression (U09 anchor-series + persistence schema): two entries in
-// the SAME series that share an AnchorId must NOT pass validation and must NOT
-// misroute by-id edits.
+// U09 anchor-series + persistence schema: two entries in the SAME series that
+// share an AnchorId must NOT pass validation and must NOT misroute by-id edits.
 //
 // The AnchorId is the routing key for every by-id edit: changeStart / setEnd /
 // deleteAnchor all locate the target via indexOfAnchor, which is findIndex (the
 // FIRST match). With two entries sharing an id, those edits silently act on the
 // EARLIER occurrence regardless of which one the caller meant, and the later one
-// is unreachable by id. Before the fix, validateSeries checked only INV-1..INV-5
-// (start/end ordering) and never required id uniqueness, so a duplicate-id series
-// with DISTINCT starts passed INV-1 (ascending) yet still misrouted; the
-// persistence schema likewise did not constrain entry/anchor id uniqueness, so a
-// corrupt / legacy / hand-edited manifest loaded the ambiguity silently.
+// is unreachable by id. Checking only INV-1..INV-5 (start/end ordering) would
+// let a duplicate-id series with DISTINCT starts pass INV-1 (ascending) yet
+// still misroute; without a uniqueness constraint in the persistence schema, a
+// corrupt or hand-edited manifest would load the ambiguity silently.
 //
-// The fix adds INV-6 (per-series AnchorId uniqueness) to validateSeries, makes
-// normalizeSeries collapse duplicate ids (keep-last) so every operation output
-// is repaired, and adds a featureHistorySchema refinement rejecting duplicate
-// anchor ids at the persistence boundary.
+// So validateSeries carries INV-6 (per-series AnchorId uniqueness),
+// normalizeSeries collapses duplicate ids (keep-last) so every operation output
+// is repaired, and a featureHistorySchema refinement rejects duplicate anchor
+// ids at the persistence boundary.
 
 import { describe, it } from 'vitest';
 

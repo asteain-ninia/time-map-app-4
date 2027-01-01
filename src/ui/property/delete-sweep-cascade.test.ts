@@ -1,4 +1,4 @@
-// 全部の年から削除の後始末と、区間を切った後に歴史を落とす判定（バグ狩り hunt7a の F8。B270）。
+// 全部の年から削除の後始末と、区間を切った後に歴史を落とす判定（B270）。
 //
 // F8: 国 Q（州 E・F）で E を隣の B と合体（結合）し、F を全部の年から削除してから、E の歴史の錨を削除すると、Q の
 //     歴史が中身の無い錨だけで残り、保存の前の確認が「持ち主の居ない歴史」として保存を止めていた。
@@ -31,7 +31,7 @@ import { MERGE_STATUS, toMergeEditProposal } from '../../domain/merge/index';
 import { PROPERTY_DECISION } from '../../domain/merge/decision';
 import { checkConsistency, type DomainProject, type FeatureHistory } from '../../domain/persistence/index';
 import { checkBeforeSave } from '../../domain/persistence/pre-save';
-import { collectRawIds } from '../../domain/promotion/materialize-over-time';
+import { collectRawIds } from '../../domain/project-ids';
 import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear } from '../../domain/time/time-point';
 import type { Vertex } from '../../domain/vertex';

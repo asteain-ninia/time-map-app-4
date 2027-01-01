@@ -1,10 +1,6 @@
-// 重なりの解決の画面: 小さい地図で見えない細さの重なりの説明（B743）。細い重なりの行を選んでいる
-// ときだけ出て、普通の太さの重なりでは今までの画面のままであることを確かめる。
 
-/// <reference types="@testing-library/jest-dom" />
-
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { fireEvent, render, screen, within } from '@testing-library/react';
+import { describe, expect, it } from 'vitest';
 
 import {
   PROCESS_STATUS,
@@ -23,23 +19,18 @@ import { ConflictResolutionModal, type ConflictMapSettings } from './ConflictRes
 import type { ConflictShapes } from './preview';
 import { PREVIEW_STRINGS, THIN_OVERLAP_STRINGS } from './strings';
 
-afterEach(cleanup);
-
 const COUNTRY = asFeatureId('country');
 const BAY = asFeatureId('bay');
 
 type LonLat = readonly [number, number];
 const shape = (points: readonly LonLat[]): GeoMultiPolygon => [[points.map(([lon, lat]) => createCoordinate(lon, lat))]];
 
-/** 飛ばす頂点が、両隣を結ぶ線から出ている量（度）。 */
 const BUMP = 0.00005;
-/** 細い重なり: 湾の底の海岸の頂点を 1 つ飛ばして、湾を埋めた面。 */
 const THIN = {
   overlap: shape([[10, 10], [20, 10], [15, 10 + BUMP]]),
   a: shape([[0, 0], [30, 0], [30, 30], [20, 30], [20, 10], [15, 10 + BUMP], [10, 10], [10, 30], [0, 30]]),
   b: shape([[10, 10], [20, 10], [20, 30], [10, 30]]),
 };
-/** 普通の重なり: 湾を埋めた面が、国の土地へ 5 度入り込んでいる。 */
 const WIDE = {
   overlap: shape([[10, 5], [20, 5], [20, 10], [10, 10]]),
   a: shape([[0, 0], [30, 0], [30, 30], [20, 30], [20, 10], [10, 10], [10, 30], [0, 30]]),
@@ -47,13 +38,13 @@ const WIDE = {
 };
 type Case = typeof THIN;
 
-function conflictOf(id: string, overlap: GeoMultiPolygon): Conflict {
+function conflictOf(id: string, overlap: GeoMultiPolygon, sameName?: string): Conflict {
   return {
     id,
     kind: 'terminal-overlap',
     time: { kind: 'point', at: timePointYear(1000) },
-    a: { featureId: COUNTRY, displayName: '湾のある国' },
-    b: { featureId: BAY, displayName: '湾を埋めた面' },
+    a: { featureId: COUNTRY, displayName: sameName ?? '湾のある国' },
+    b: { featureId: BAY, displayName: sameName ?? '湾を埋めた面' },
     overlap,
   };
 }
@@ -65,12 +56,13 @@ function open(
     drawnFeatureId?: FeatureId;
     colors?: Record<string, string>;
     repair?: boolean;
+    sameName?: string;
   } = {},
 ): void {
   const byId = new Map(rows);
   const pending: ConflictsPendingResult<unknown> = {
     status: PROCESS_STATUS.ConflictsPending,
-    conflicts: rows.map(([id, c]) => conflictOf(id, c.overlap)),
+    conflicts: rows.map(([id, c]) => conflictOf(id, c.overlap, props.sameName)),
     trialState: {},
   };
   const shapesFor = (c: Conflict): ConflictShapes => ({
@@ -107,12 +99,10 @@ describe('見えない細さの重なりの説明', () => {
     );
     const figure = within(group).getByRole('img', { name: THIN_OVERLAP_STRINGS.figureLabel });
     expect(figure).toHaveAttribute('width', '200');
-    // 幅の向きだけを引き伸ばしていることを、倍率と一緒に言う（長さ 10 度の 0.3 倍 ÷ 0.00005 度）。
     expect(screen.getByTestId('conflict-thin-stretched')).toHaveTextContent(THIN_OVERLAP_STRINGS.figureStretched('60,000'));
     for (const id of ['conflict-thin-a', 'conflict-thin-b', 'conflict-thin-overlap']) {
       expect(within(figure).getByTestId(id).getAttribute('d')).toMatch(/^M/);
     }
-    // 小さい地図の凡例と「残す地物を選ぶと…」は、今までどおり出る。
     expect(screen.getByTestId('conflict-legend')).toBeInTheDocument();
     expect(screen.getByText(PREVIEW_STRINGS.chooseFirst)).toBeInTheDocument();
   });
@@ -125,7 +115,6 @@ describe('見えない細さの重なりの説明', () => {
     expect(legend).toHaveTextContent('湾のある国');
     expect(legend).toHaveTextContent('湾を埋めた面');
     expect(legend).toHaveTextContent(THIN_OVERLAP_STRINGS.legendOverlap);
-    // 色で見分けられるので、番号札は付けない。
     expect(screen.queryByTestId('conflict-thin-tag')).toBeNull();
   });
 
@@ -136,6 +125,13 @@ describe('見えない細さの重なりの説明', () => {
     expect(screen.getByTestId('conflict-thin-legend')).toHaveTextContent('②湾を埋めた面');
   });
 
+  it('2 件の名前が同じなら、色が違っても、図と凡例に番号札を付ける（B1511）', () => {
+    open([['c1', THIN]], { colors: { country: '#f3e9c6', bay: '#27364d' }, sameName: '???州' });
+    expect(screen.getAllByTestId('conflict-thin-tag').map((t) => t.textContent)).toEqual(['①', '②']);
+    expect(screen.getByTestId('conflict-thin-legend')).toHaveTextContent('①???州');
+    expect(screen.getByTestId('conflict-thin-legend')).toHaveTextContent('②???州');
+  });
+
   it('地図の塗り色が渡らないとき（読み込みの修復）は、決まった 2 色で塗り分ける', () => {
     open([['c1', THIN]], { repair: true });
     const fills = ['conflict-thin-a', 'conflict-thin-b'].map((id) => screen.getByTestId(id).getAttribute('fill'));
@@ -144,7 +140,6 @@ describe('見えない細さの重なりの説明', () => {
   });
 
   it('小さい地図で 1px 以上あっても輪郭線に隠れる幅なら、1 ピクセルより細いとは言わない', () => {
-    // 0.2 度は、小さい地図で約 1.1px、倍率の上限（既定は 1 度あたり 50px）の地図で 10px。
     const bump = 0.2;
     const underOutline: Case = {
       overlap: shape([[10, 10], [20, 10], [15, 10 + bump]]),
@@ -172,7 +167,6 @@ describe('見えない細さの重なりの説明', () => {
     );
     expect(screen.getAllByTestId('conflict-thin-skipped-vertex')).toHaveLength(1);
     expect(screen.getByTestId('conflict-thin-legend-skipped')).toHaveTextContent(THIN_OVERLAP_STRINGS.legendSkipped);
-    // 飛ばした頂点のほかに、両隣の頂点も打つ。
     expect(screen.getAllByTestId('conflict-thin-vertex')).toHaveLength(2);
   });
 

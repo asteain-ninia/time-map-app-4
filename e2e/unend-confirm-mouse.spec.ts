@@ -11,7 +11,7 @@ import { type FeatureHistory } from '../src/domain/persistence/index';
 import { PROPERTY_STRINGS } from '../src/ui/property/messages';
 
 import {
-  clickClearOfStickyBars,
+  clickSidebarInFront,
   enterEditMode,
   jumpToYear,
   launchApp,
@@ -69,7 +69,7 @@ async function openIntervalOfA(page: Page, histories: readonly FeatureHistory[])
   await expect(page.getByTestId('app-active-feature')).toHaveText('a');
   await page.getByTestId('sidebar-tab-properties').click();
   await openPropertySection(page, 'anchor-section');
-  await clickClearOfStickyBars(page.getByTestId('anchor-interval-summary-anchor-a-0'));
+  await clickSidebarInFront(page.getByTestId('anchor-interval-summary-anchor-a-0'));
   await expect(page.getByTestId('anchor-interval-end-anchor-a-0-year')).toBeVisible();
 }
 
@@ -91,7 +91,7 @@ for (const route of ['clear', 'extend'] as const) {
         if (route === 'clear') {
           // 取りやめた後は「継続中」の入力が残っている（B29）。
           const clear = page.getByTestId(`${end}-clear`);
-          if (await clear.isEnabled()) await clickClearOfStickyBars(clear);
+          if (await clear.isEnabled()) await clickSidebarInFront(clear);
         } else {
           await page.getByTestId(`${end}-year`).fill('1700');
         }
@@ -138,7 +138,7 @@ for (const choice of ['original', 'later'] as const) {
     const { app, page } = await launchApp();
     try {
       await openIntervalOfA(page, laterParentWorld());
-      await clickClearOfStickyBars(page.getByTestId('anchor-interval-end-anchor-a-0-clear'));
+      await clickSidebarInFront(page.getByTestId('anchor-interval-end-anchor-a-0-clear'));
       await page.getByTestId('save-button').click();
       const original = page.getByTestId('anchor-unend-impact-choice-original');
       const later = page.getByTestId('anchor-unend-impact-choice-later');

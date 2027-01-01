@@ -1,9 +1,9 @@
-// 増分 8B の手直し — 穴のある面で、線の延長が引いていない所まで切らない（B69 / GPT 重 3・反証 2-1）、
-// くぼみの先に内側から触れる線を断らない（反証 2-3）、日付変更線をまたぐ面の予告と結果を揃える（反証 2-4）。
+// 穴のある面で、線の延長が引いていない所まで切らないこと（B69）、くぼみの先に内側から
+// 触れる線を断らないこと、日付変更線をまたぐ面の予告と結果を揃えることの検査。
 //
-// B69: 穴のある面（島を穴に持つ海域・領海・湾）は「遠い枠までの延長」で切る 2 分割の経路を
-// 通っていたので、凹んだ面の腕を 1 本だけ横切る短い線が、引いていない別の腕まで切っていた
-// （実データ 34 地物・面積で 18%。腕を 1 本だけ横切る線の 91%）。いまは外周だけを切片で分け、
+// B69: 穴のある面（島を穴に持つ海域・領海・湾）を「遠い枠までの延長」で切る 2 分割の経路に
+// すると、凹んだ面の腕を 1 本だけ横切る短い線が、引いていない別の腕まで切る
+// （実データ 34 地物・面積で 18%。腕を 1 本だけ横切る線の 91%）。外周だけを切片で分け、
 // できた各片から穴を差し引く。ここでは結果の形（片の数・面積・多角形の数）と所属先（どの点が
 // どの片に入るか）を見る。面積の保存だけでは、余計に切っても通ってしまう（開発ガイド §5.90）。
 //
@@ -20,7 +20,7 @@ import { createOpenKnifeLine } from './knife-line';
 import {
   SPLIT_CHECK_STATUS,
   checkSplittable,
-  executeSplit,
+  prepareSplit,
   splitsIntoManyPieces,
   type SplitCheckResult,
 } from './split-geometry';
@@ -94,7 +94,7 @@ describe('B69 — 穴のある面でも、線は引いた所だけを切る', ()
     const big = pieces[pieceAt(pieces, c(15, 7))]!;
     expect(big[0]).toHaveLength(2);
     expectNoOverlap(pieces);
-    expect(executeSplit(feature, store, createOpenKnifeLine([c(-1, 20), c(12, 20)]))).toBeDefined();
+    expect(prepareSplit(feature, store, createOpenKnifeLine([c(-1, 20), c(12, 20)])).result).toBeDefined();
   });
 
   it('両腕を横切る線は 3 片（境界を 4 回横切る＝k+1 片の契約）で、穴は根元の片に残る', () => {
@@ -163,7 +163,7 @@ describe('B69 の残り — 線の端が穴の中にある線は、延ばした�
     expect(res.cutsBeyondLine).toBeUndefined();
     const pieces = piecesOf(res);
     expect(pieceAt(pieces, c(22, 5.5))).toBe(pieceAt(pieces, c(22, 4.5)));
-    expect(executeSplit(feature, store, line)?.cutsBeyondLine).toBeUndefined();
+    expect(prepareSplit(feature, store, line).result?.cutsBeyondLine).toBeUndefined();
   });
 
   it('線の端が穴の中にある線は、延長で穴の向こう側まで切るので立つ', () => {

@@ -1,8 +1,3 @@
-// 頂点不変化 塊1b: 動かした頂点には新しい番号を発行し、編集年の歴史の錨で旧番号を参照する
-// 地物をすべて付け替える。より新しい年の歴史の錨には付け替え方式の引き継ぎを適用する。後条件は
-// 不変条件検査（同じ番号の実体はどの歴史の錨でも同じ座標）で、食い違いが増えていないことを
-// 確認する。
-
 import { describe, expect, it, vi } from 'vitest';
 
 import { applyEditProposal, reportVertexCarryForward } from './apply-proposal';
@@ -32,7 +27,7 @@ import { toEditProposal as drillToEdit } from '../drill/proposal';
 import { createCoordinate } from '../coordinate';
 import { createOpenKnifeLine } from '../knife/knife-line';
 import { createInheritanceChoiceAt, toEditProposal } from '../knife/proposal';
-import { executeSplit, largestPieceIndex } from '../knife/split-geometry';
+import { prepareSplit, largestPieceIndex } from '../knife/split-geometry';
 import { freshIdPorts } from '../knife/fixtures';
 import { createGeoParams } from '../geo/geo-params';
 import { drillOnScreen, mergeOnScreen, splitOnScreen } from '../../test-support/screen-proposals';
@@ -184,10 +179,6 @@ describe('塊1b: 移動で新しい番号へ付け替える確定', () => {
   });
 });
 
-// より新しい年に動かした角へ、より古い年でつなぐ形（頂点審査の止める指摘1）。要件定義書「1000年に
-// 頂点を隣の面の角へ吸着してから3000年にその角を動かしても、逆の順でも、同じ記録になる」。移動の
-// 確定で新しい番号へ付け替えるため、より新しい年の移動が「同じ番号で座標が違う錨」として読めず、
-// より古い年でつないだ面が取り残されていた。
 describe('後の年に付け替えて動かした角へ、前の年でつないだ面が付いて行く', () => {
   type Corner = readonly [id: string, lon: number, lat: number];
   const face = (name: string, list: readonly Corner[]): { feature: LeafFeature; vertices: Vertex[] } => ({
@@ -357,8 +348,7 @@ describe('後の年に付け替えて動かした角へ、前の年でつない�
 
   it('新しい年→古い年の順で面を丸ごと動かすと、後の年の書き置きが全頂点ぶん揃う', () => {
     // 付け替えが複数件ある確定でも、確定の年より新しい書き置きの旧番号は全部この確定の新しい番号へ
-    // 揃う（1 件ずつ走査する方式から表引きへ変えたときの回帰検査。揃う範囲が 1 件に縮むと鎖が
-    // 切れる）。
+    // 揃う（揃う範囲が 1 件に縮むと鎖が切れる）。
     const moveWhole = (root: DomainProject, year: number, suffix: string, dLon: number): DomainProject => {
       const snap = snapshotAt(root, 'f-a', year);
       const feat = featureAt(root, 'f-a', year);
@@ -578,7 +568,7 @@ describe('後の年に付け替えて動かした角へ、前の年でつない�
       const store = createVertexStore([...snapshotAt(merged, 'f-a', 1200).vertices.byId.values()]);
       const target = featureAt(merged, 'f-a', 1200);
       const line = createOpenKnifeLine([createCoordinate(-5, 15), createCoordinate(35, 15)]);
-      const result = executeSplit(target, store, line)!;
+      const result = prepareSplit(target, store, line).result!;
       const proposal = splitOnScreen(merged, timePointYear(1200), {
         target,
         store: store.byId,
@@ -798,7 +788,7 @@ describe('後の年に付け替えて動かした角へ、前の年でつない�
 
   // 辺の両端の番号突き合わせ: 後の年で端が新しい番号になっている辺も、同じ辺として
   // 見つけなければならない。見つけないと、前の年で辺に足した頂点・分割の切り口が
-  // 後の年の記録から消え、操作の順で記録が変わる（付け替え前は同じ番号だったので入っていた）。
+  // 後の年の記録から消え、操作の順で記録が変わる。
   it('共有の辺へ頂点を足す: 3000年に角を引っ込めてから1500年に共有の辺へ頂点を足すと、3000年の両面にもその頂点が居る', () => {
     const insertM = (root: DomainProject): DomainProject => {
       const base = featureAt(root, 'f-a', 1500);
@@ -860,11 +850,11 @@ describe('後の年に付け替えて動かした角へ、前の年でつない�
     })();
     const snap = snapshotAt(movedWhole, 'f-a', 1500);
     const feat = featureAt(movedWhole, 'f-a', 1500);
-    const result = executeSplit(
+    const result = prepareSplit(
       feat,
       snap.vertices,
       createOpenKnifeLine([createCoordinate(-1, 15), createCoordinate(31, 15)]),
-    );
+    ).result;
     if (result === undefined) throw new Error('分けられない線');
     const proposal = splitOnScreen(movedWhole, timePointYear(1500), {
       target: feat,
@@ -912,7 +902,7 @@ describe('後の年に付け替えて動かした角へ、前の年でつない�
     );
     const store = snapshotAt(moved, 'f-a', 2000).vertices;
     const target = featureAt(moved, 'f-a', 2000);
-    const result = executeSplit(target, store, createOpenKnifeLine([createCoordinate(5, -1), createCoordinate(5, 11)]));
+    const result = prepareSplit(target, store, createOpenKnifeLine([createCoordinate(5, -1), createCoordinate(5, 11)])).result;
     if (result === undefined) throw new Error('分けられない線');
     const proposal = splitOnScreen(moved, timePointYear(2000), {
       target,
@@ -957,11 +947,11 @@ describe('後の年に付け替えて動かした角へ、前の年でつない�
     );
     const snap = snapshotAt(movedWhole, 'f-a', 1500);
     const feat = featureAt(movedWhole, 'f-a', 1500);
-    const result = executeSplit(
+    const result = prepareSplit(
       feat,
       snap.vertices,
       createOpenKnifeLine([createCoordinate(5, -1), createCoordinate(5, 11)]),
-    );
+    ).result;
     if (result === undefined) throw new Error('分けられない線');
     const proposal = splitOnScreen(movedWhole, timePointYear(1500), {
       target: feat,

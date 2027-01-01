@@ -21,7 +21,7 @@ async function drawnFill(page: Page, featureId: string): Promise<string | undefi
   );
 }
 
-test.describe('増分 8E — G-15: 自動配色を OFF にしても、いまの色が残る', () => {
+test.describe('G-15: 自動配色を OFF にしても、いまの色が残る', () => {
   test('［自動配色を許可］を外して保存すると、地図の色はそのままで、色の欄が手で直せるようになる', async () => {
     const { app, page } = await launchApp();
     try {
@@ -104,7 +104,7 @@ test.describe('増分 8E — G-15: 自動配色を OFF にしても、いまの�
 // 「見た目」の欄が画面から外れて再表示されても（選択を外す・存在しない年へ移動する →［残す］で戻る）、往復しても
 // 入力した色が消えない。値を欄のコンポーネントに持たせると、戻ったあとの ON → OFF で、入力した #123456・0.3 が
 // 地図に塗られている色へ置き換わる。
-test.describe('増分 8E — G-15: 欄が外れて付き直ったあとの往復', () => {
+test.describe('G-15: 色の欄を開き直し自動配色を往復しても入力値を保つ', () => {
   for (const way of ['居ない年へ動く', '地図の空いた所を押して選択を外す'] as const) {
     test(`${way} →［残す］で戻ったあと、ON → OFF と往復しても打った色と透過が残る`, async () => {
       const { app, page } = await launchApp();

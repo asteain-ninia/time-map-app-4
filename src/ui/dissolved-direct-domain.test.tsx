@@ -2,7 +2,7 @@
 // 国が後の年に戻れば、その年から直轄領に戻る（`domain/hierarchy/existence.ts` の決まり 3 の (c)）。
 //
 // 1. 国が終わっている年に直轄領を選んで直す確定を、画面と同じ束ねで通す。国が後の年に戻るなら、直した中身は戻る年の手前
-//    までで、国の居る年の姿はどの地物も変わらない（所有者の原則 2026-12-24「触っていない歴史の錨に影響を与えない」）。
+//    までで、国の居る年の姿はどの地物も変わらない（所有者の原則「触っていない歴史の錨に影響を与えない」）。
 // 2. 国の側の編集（削除・合体・所属変更・歴史の錨の削除）で、国が終わった後の年に居た土地が黙って消えない。
 // 3. 存在しない年の直轄領の記録が、歴史の錨や存続期間の編集で、ふつうの面や別の国の直轄領として現れない。
 
@@ -38,12 +38,12 @@ import { createIdGeneratorState } from '../domain/id-generator';
 import { asFeatureId, asRingId, asVertexId, type VertexId } from '../domain/ids';
 import { createOpenKnifeLine } from '../domain/knife/knife-line';
 import { createInheritanceChoiceAt, toEditProposal as toSplitEditProposal } from '../domain/knife/proposal';
-import { executeSplit, largestPieceIndex } from '../domain/knife/split-geometry';
+import { prepareSplit, largestPieceIndex } from '../domain/knife/split-geometry';
 import { propertyInherit } from '../domain/merge/decision';
 import { MERGE_STATUS, toMergeEditProposal } from '../domain/merge/proposal';
 import { projectsEqual } from '../domain/persistence/serialize';
 import { defaultDirectDomainName } from '../domain/promotion/direct-domain';
-import { collectRawIds } from '../domain/promotion/materialize-over-time';
+import { collectRawIds } from '../domain/project-ids';
 import { createHoleRing, createShape, createTerritoryRing } from '../domain/ring';
 import { addRing, RING_ADD_MODE } from '../domain/ring-edit';
 import { createVertex, createVertexStore, getVertex } from '../domain/vertex';
@@ -238,7 +238,7 @@ function committedKeeping<S>(root: DomainRoot, binding: LiveConsistencyBinding<S
 function split(root: DomainRoot, id: string, year: number, lon = 13, keeps: 'piece' | 'original' = 'piece'): DomainRoot {
   const target = leafAt(root, id, year);
   const store = verticesAt(root, Y(year));
-  const result = executeSplit(target, store, createOpenKnifeLine([createCoordinate(lon, -1), createCoordinate(lon, 11)]))!;
+  const result = prepareSplit(target, store, createOpenKnifeLine([createCoordinate(lon, -1), createCoordinate(lon, 11)])).result!;
   const proposal = splitOnScreen(root, Y(year), {
     target,
     store: store.byId,
@@ -1796,7 +1796,7 @@ describe('最上位の地物として残った直轄領への編集を、でた�
     const target = ownLeaf(root, year);
     if (target === undefined) return null;
     const store = verticesAt(root, Y(year));
-    const result = executeSplit(target, store, createOpenKnifeLine([createCoordinate(lon, -5), createCoordinate(lon, 20)]));
+    const result = prepareSplit(target, store, createOpenKnifeLine([createCoordinate(lon, -5), createCoordinate(lon, 20)])).result;
     if (result === null || result === undefined) return null;
     const proposal = splitOnScreen(root, Y(year), {
       target,

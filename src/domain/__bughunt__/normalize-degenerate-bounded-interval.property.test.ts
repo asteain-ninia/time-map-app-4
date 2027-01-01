@@ -1,4 +1,4 @@
-// Bug-hunt regression (U09 anchor-series): normalizeSeries must NOT silently
+// U09 anchor-series: normalizeSeries must NOT silently
 // convert a degenerate bounded interval (own end <= own start) into an
 // open-ended (end === null) entry. Doing so would resurrect a feature that was
 // meant to stop existing as one that exists forever — contradicting the guarded

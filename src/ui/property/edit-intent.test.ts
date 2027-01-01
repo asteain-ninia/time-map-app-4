@@ -53,15 +53,17 @@ describe('edit-intent (教訓 5.24 / 5.15)', () => {
 
   it('valuesFromFeature projects every basic + style field of a point', () => {
     const v = valuesFromFeature(feature);
+    // B586: 点には自動配色の許可が無い。面の許可は引き続き編集の対象。
+    expect('autoColorEnabled' in v).toBe(false);
+    expect(valuesFromFeature(area).autoColorEnabled).toBe(true);
     expect(v).toEqual({
       name: '織田領',
-      // 種別ラベル・参照名・作業メモも **保存の対象** である（増分 2 / 設計書 §C.6 /
+      // 種別ラベル・参照名・作業メモも **保存の対象** である（設計書 §C.6 /
       // FR-98）。付いていない状態は **空文字** で表す（ドメイン側では absent）。
       // 唯一の空の形にしておかないと、no-op 判定が undefined と '' で食い違う。
       kindLabel: '',
       referenceName: '',
       detailDocument: '',
-      autoColorEnabled: true,
       fillColor: '#111111',
       // 透過度（アルファ）は錨に保存するスタイル属性 (U33 spec 行23-26 / AC1・AC5)。明示指定がない
       // 面は既定値（不透明=1）になる。valuesFromFeature はこれも反映する。

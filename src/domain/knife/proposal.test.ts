@@ -14,7 +14,7 @@ import {
   createInheritanceChoiceAt,
   toEditProposal,
 } from './proposal';
-import { executeSplit, smallestPieceIndex, type SplitSide } from './split-geometry';
+import { prepareSplit, smallestPieceIndex, type SplitSide } from './split-geometry';
 import {
   ATTRS,
   COLOR,
@@ -39,7 +39,7 @@ function topLevelTerritoryRings(shape: Shape, vertices: readonly Vertex[]) {
 function setup() {
   const { feature, store } = unitSquare('orig');
   const line = createOpenKnifeLine([c(4, -5), c(4, 15)]);
-  const result = executeSplit(feature, store, line);
+  const result = prepareSplit(feature, store, line).result;
   if (!result) throw new Error('expected splittable');
   const ids = freshIdPorts();
   const proposal = assembleSplitProposal({
@@ -72,7 +72,7 @@ describe('assembleSplitProposal (FR-44 / FR-93 / FR-94)', () => {
     const { feature, store } = unitSquare('child');
     const withParent = { ...feature, parentId };
     const line = createOpenKnifeLine([c(4, -5), c(4, 15)]);
-    const result = executeSplit(withParent, store, line);
+    const result = prepareSplit(withParent, store, line).result;
     if (!result) throw new Error('expected splittable');
     const proposal = assembleSplitProposal({
       target: withParent,
@@ -123,8 +123,8 @@ describe('assembleSplitProposal (FR-44 / FR-93 / FR-94)', () => {
 
   it('座標の変わらない元の頂点は id と体をそのまま使い、旧→新の対応には入れない（FR-95 / B136）', () => {
     const { feature, store, proposal } = setup();
-    // 正方形の 4 角は分割しても残る。以前はすべてを新しい id に作り直して remap で隣を付け
-    // 替えていたが、それだと形の変わらない隣に「頂点の id だけ違う錨」が立つ（B136）。残る角は元の
+    // 正方形の 4 角は分割しても残る。すべてを新しい id に作り直して remap で隣を付け替えると、
+    // 形の変わらない隣に「頂点の id だけ違う錨」が立つ（B136）。残る角は元の
     // id のまま断片が引き継ぎ、remap は空（自分自身への対応も入れない）。
     const originalIds = feature.shape.rings.flatMap((r) => r.vertexIds);
     const cited = new Set([
@@ -149,7 +149,7 @@ describe('assembleSplitProposal (FR-44 / FR-93 / FR-94)', () => {
   it('choosing side B as inheritor flips which side is new', () => {
     const { feature, store } = unitSquare('orig2');
     const line = createOpenKnifeLine([c(4, -5), c(4, 15)]);
-    const result = executeSplit(feature, store, line);
+    const result = prepareSplit(feature, store, line).result;
     if (!result) throw new Error('expected splittable');
     const proposalA = assembleSplitProposal({
       target: feature,
@@ -180,7 +180,7 @@ describe('FR-91 ring reorganization — hole + enclave + untouched hole (受け�
     // Vertical cut at x=6 crosses the left hole [3,9]² and its enclave [4,8]²,
     // leaving the right hole [12,16]×[4,8] untouched.
     const line = createOpenKnifeLine([c(6, -5), c(6, 25)]);
-    const result = executeSplit(feature, store, line);
+    const result = prepareSplit(feature, store, line).result;
     if (!result) throw new Error('expected splittable');
     const proposal = assembleSplitProposal({
       target: feature,
@@ -401,7 +401,7 @@ describe('FR-94 U13 adapter — one indivisible 2-feature proposal (受け入れ
   it('packs both 継承先 and 新規 into one EditProposal snapshot anchored on the inheritor', () => {
     const { feature, store } = unitSquare('u13');
     const line = createOpenKnifeLine([c(4, -5), c(4, 15)]);
-    const result = executeSplit(feature, store, line);
+    const result = prepareSplit(feature, store, line).result;
     if (!result) throw new Error('expected splittable');
     const proposal = assembleSplitProposal({
       target: feature,

@@ -1,20 +1,10 @@
-// B90 — 経度 180 度に接する面の分け残しで、穴が陸に変わらないこと。
-//
-// 分け残しの外周に経度 180.000 の頂点があると、頂点を保存するために畳むと 180 が -180 になり、
-// 畳んだあとの座標の外周は「世界を一周する輪」になる（実データ area-544 で面積 633 → 4850）。
-// 入れ子の組み立てがその座標で包含を見ていたので、穴はどれも外周の外と判定され、最上位の領土
-// になっていた。ここでは次を見る。
-//
-//   - 分け残しを作る 2 つの入口（所属変更・読み込みの修復）で、輪の階層と面積が正しい。
-//   - 継ぎ目に接する・またぐ形を、経度をずらしても同じ結果になる（性質）。
-//
-// 面積は `alignMultiPolygon` のあとの連続の座標で測る。畳んだまま測ると、壊れた輪の面積を測る。
+// 経度 180 度を −180 度で保存すると、外周と穴が別の周に置かれることがある。
 
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
 import { parentExisting } from '../affiliation/decision';
-import { buildAffiliationProposal } from '../affiliation/proposal';
+import { buildAffiliationProposalForTargets } from '../affiliation/proposal';
 import { createBasicAttributes, createColorInfo } from '../attributes';
 import { createCoordinate, type WorldCoordinate } from '../coordinate';
 import { FEATURE_KIND, createLeafFeature, isDirectDomainLeaf, type LeafFeature } from '../feature';
@@ -296,13 +286,13 @@ function expectGoodDirectDomain(dd: LeafFeature, store: VertexStore, k: Case): v
   expect(shapeNetArea(dd.shape, store)).toBeCloseTo(expectedArea(k), 5);
 }
 
-describe('B90 分け残しの輪の階層（継ぎ目に接する・またぐ形）', () => {
+describe('B90 直轄領の輪の階層（継ぎ目に接する・またぐ形）', () => {
   describe.each(CASES.map((k) => [k.name, k] as const))('%s', (_name, k) => {
-    it('所属変更（buildAffiliationProposal）', () => {
+    it('所属変更（buildAffiliationProposalForTargets）', () => {
       const parent = leafOf({ id: 'P', ...k.parent });
       const child = leafOf({ id: 'C', outer: boxRing(k.child) });
       const store = createVertexStore([...parent.vertices, ...child.vertices]);
-      const r = buildAffiliationProposal([parent.feature, child.feature], C, parentExisting(P), {
+      const r = buildAffiliationProposalForTargets([parent.feature, child.feature], [C], parentExisting(P), {
         idState: createIdGeneratorState(),
         now: NOW,
         vertexStore: store,
@@ -311,7 +301,7 @@ describe('B90 分け残しの輪の階層（継ぎ目に接する・またぐ形
       const dd = r.proposal.nextFeatures.find(
         (f): f is LeafFeature => f.kind === FEATURE_KIND.Leaf && isDirectDomainLeaf(f),
       );
-      if (dd === undefined) throw new Error('分け残しが無い');
+      if (dd === undefined) throw new Error('直轄領が無い');
       const after = createVertexStore([...store.byId.values(), ...r.proposal.newVertices]);
       expectGoodDirectDomain(dd, after, k);
     });
@@ -328,7 +318,7 @@ describe('B90 分け残しの輪の階層（継ぎ目に接する・またぐ形
       const dd = features.find(
         (f): f is LeafFeature => f.kind === FEATURE_KIND.Leaf && isDirectDomainLeaf(f),
       );
-      if (dd === undefined) throw new Error('分け残しが無い');
+      if (dd === undefined) throw new Error('直轄領が無い');
       expectGoodDirectDomain(dd, store, k);
     });
   });
@@ -477,7 +467,7 @@ describe('B90 性質: 経度をずらしても、輪の階層と面積は変わ�
           store,
           sequentialIdPorts(),
         );
-        if (built.kind !== 'domain') throw new Error(`分け残しができない: ${built.kind}`);
+        if (built.kind !== 'domain') throw new Error(`直轄領ができない: ${built.kind}`);
         const after = createVertexStore([...store.byId.values(), ...built.newVertices]);
         const h = hierarchyOf(built.directDomain.shape);
         expect(h).toEqual({

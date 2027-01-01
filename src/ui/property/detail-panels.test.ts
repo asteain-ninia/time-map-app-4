@@ -54,7 +54,7 @@ describe('detail-panels model (FR-99: 複数同時・個別開閉)', () => {
   });
 });
 
-// 増分 8E の手直し: その年に居ない地物のパネルは閉じる（隠さない）。
+// その年に居ない地物のパネルは閉じる（隠さない）。
 describe('keepPanelsPresent', () => {
   it('いまの年に居ない地物のパネルを閉じ、居る地物のパネルは残す', () => {
     const s = openPanel(openPanel(EMPTY_DETAIL_PANELS, fA, at0), fB, at0);

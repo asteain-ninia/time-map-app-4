@@ -1,6 +1,6 @@
 // P0-A — the committed-feature → U19 render-input bridge (CONVERGE-2).
 //
-// Proves the render接続 that was missing: a COMMITTED feature resolved at the
+// A COMMITTED feature resolved at the
 // current time becomes a U19 `EvaluatedFeature`, and moving the current time
 // changes which features appear. Built from the REAL domain factories via the
 // persistence fixtures (教訓 5.39: instantiate, never hand-write literals).
@@ -36,8 +36,8 @@ import { NAME_LAYOUT, type PlacedName } from '../../render/name-placement';
 import {
   DEFAULT_FILTER_STATE,
   FEATURE_KIND_AXIS,
-  setEmphasizedIds,
-  setEmphasizedKinds,
+  setFeatureEmphasized,
+  setKindEmphasized,
   setIndividualHidden,
   setKindVisible,
   setOpacity,
@@ -206,12 +206,12 @@ describe('buildCommittedFeatures', () => {
   });
 
   it('does NOT emit a 1-vertex line (描画されない＝EvaluatedLine にもしない, clip⊇draw⊇hit)', () => {
-    // bughunt: a degenerate single-vertex line (corrupt load / mid-edit transient) is
+    // A degenerate single-vertex line (corrupt load / mid-edit transient) is
     // structurally valid but renders to NOTHING — feature-layer.buildLinePrimitives
-    // needs ≥2 points. The bridge previously dropped a line only when raw.length===0,
-    // so a 1-vertex line became an EvaluatedLine that the renderer never drew yet the
-    // hit-test offered its (invisible) vertex for selection. The bridge must mirror the
-    // renderer's minimum-vertex rule and emit NO line for a sub-2-vertex line.
+    // needs ≥2 points. If the bridge dropped a line only when raw.length===0, a
+    // 1-vertex line would become an EvaluatedLine that the renderer never draws yet
+    // the hit-test offers its (invisible) vertex for selection. The bridge mirrors
+    // the renderer's minimum-vertex rule and emits NO line for a sub-2-vertex line.
     const v = createVertex(asVertexId('solo-v'), createCoordinate(10, 10));
     const lf = createLineFeature(
       asFeatureId('solo-line'),
@@ -247,7 +247,7 @@ describe('buildCommittedFeatures', () => {
     if (line && line.kind === 'line') expect(line.points).toHaveLength(2);
   });
 
-  // B128 / 設計案 2026-11-08 §2.2 の案 A: 選んでいる地物の上位領域は、今の深さで描かれて
+  // B128 / 設計案 §2.2 の案 A: 選んでいる地物の上位領域は、今の深さで描かれて
   // いないときは枠線だけで示す（塗らない）。今の深さで描かれているものは選択によって覆われない。
   describe('B128: 深さで開いている上位領域は枠線だけ', () => {
     const aggColor = createColorInfo(true, '#abcdef', '#fedcba', '#012345');
@@ -376,7 +376,7 @@ describe('buildCommittedFeatures', () => {
   });
 });
 
-// 不具合（マニュアルの見本 03・04 の録画）: 選んだ面が、上の集約地物の面に隠れて色が付かない。
+// 重ね順を誤ると、選んだ面が上の集約地物の面に隠れて色が付かない。
 // 必ず描く道筋（設計書 §D.6 の規則 1）の重ね順は「本来の深さから導出した順」（規則 3）なので、
 // 上位領域ほど下、選んだ地物がいちばん上でなければならない。
 describe('必ず描く道筋の重ね順（設計書 §D.6 の規則 3）', () => {
@@ -533,7 +533,7 @@ describe('必ず描く道筋の重ね順（設計書 §D.6 の規則 3）', () =
   });
 });
 
-// bughunt2 回帰: a camera-only frame must NOT rebuild the EvaluatedFeature[] batch.
+// A camera-only frame must NOT rebuild the EvaluatedFeature[] batch.
 // `ports.redraw()` re-reads the committed-features getter once per drawn frame; during a
 // sustained pan/zoom (FR-110 caps the rate, not the cost) the four inputs (root / time /
 // selectedId / displayControl) are all unchanged immutable store references, so the built
@@ -594,13 +594,13 @@ describe('buildCommittedFeatures output memo (bughunt2: camera-only frames reuse
   });
 });
 
-// bughunt3 回帰 (O(n) Map allocation per selection toggle): the area-presentation by-id
+// The area-presentation by-id
 // lookup is SELECTION-INDEPENDENT, so it must come from the resolution cache (keyed on
 // root/time/displayControl) and be REUSED across selection toggles — not re-allocated as a
 // fresh O(n) Map on each toggle's draw-cache miss. With 5000 area features and a rapid
-// hover cycle (a selectedId change per pointer-move) the old code built a 5000-entry Map
-// every move. This proves a selection toggle re-runs the draw but shares the SAME lookup
-// Map object, while still painting the new selection correctly (no degradation).
+// hover cycle (a selectedId change per pointer-move), rebuilding it would allocate a
+// 5000-entry Map every move. A selection toggle re-runs the draw but shares the SAME
+// lookup Map object, while still painting the new selection correctly.
 describe('buildCommittedFeatures area lookup (bughunt3: no Map rebuild per selection toggle)', () => {
   it('reuses the SAME area by-id lookup Map across a selection toggle', () => {
     const root = project();
@@ -611,7 +611,7 @@ describe('buildCommittedFeatures area lookup (bughunt3: no Map rebuild per selec
     const mapBefore = resolveDisplayFor(root, time, DISPLAY).areaFeaturesById;
 
     // A selection toggle: a different selectedId → the selection-keyed output memo MISSES
-    // and the draw presentation re-runs (this is the path that used to rebuild the Map).
+    // and the draw presentation re-runs (without rebuilding the lookup Map).
     const selected = 'leaf-1' as unknown as FeatureId;
     const withSelection = buildCommittedFeatures(root, time, selected, DISPLAY);
 
@@ -620,7 +620,7 @@ describe('buildCommittedFeatures area lookup (bughunt3: no Map rebuild per selec
     const mapAfter = resolveDisplayFor(root, time, DISPLAY).areaFeaturesById;
     expect(mapAfter).toBe(mapBefore);
 
-    // ...and the selection is still applied correctly (no behaviour regression).
+    // ...and the selection is still applied correctly.
     expect(withSelection.find((f) => f.id === 'leaf-1')?.selected).toBe(true);
 
     // Toggling back is again a reuse of the same lookup, with selection cleared.
@@ -720,7 +720,7 @@ describe('buildCommittedFeatures — FR-113 display filter', () => {
   // 瞬間に全ての面が選択色になり「今どれが選択中か」が分からなくなる (FR-82 と衝突)。
   it('FR-113 強調は他を淡くするだけで、強調地物を選択色に塗り替えない (FR-82 と混同しない)', () => {
     const root = project();
-    const filter = setEmphasizedIds(DEFAULT_FILTER_STATE, ['leaf-1' as unknown as FeatureId]);
+    const filter = setFeatureEmphasized(DEFAULT_FILTER_STATE, 'leaf-1' as unknown as FeatureId, true);
     const drawn = buildCommittedFeatures(root, YEAR, null, DISPLAY, filter);
     const leaf = drawn.find((f) => f.id === 'leaf-1');
     const pt = drawn.find((f) => f.id === 'pt-1');
@@ -736,7 +736,7 @@ describe('buildCommittedFeatures — FR-113 display filter', () => {
   it('種別強調で全ての面が選択色になったりしない — 選択中の地物だけが選択色 (退行ロック)', () => {
     const root = project();
     // 面を種別強調 ON + 点を選択中: 選択色を持つのは選択中の点だけ.
-    const filter = setEmphasizedKinds(DEFAULT_FILTER_STATE, [FEATURE_KIND_AXIS.Area]);
+    const filter = setKindEmphasized(DEFAULT_FILTER_STATE, FEATURE_KIND_AXIS.Area, true);
     const drawn = buildCommittedFeatures(
       root,
       YEAR,

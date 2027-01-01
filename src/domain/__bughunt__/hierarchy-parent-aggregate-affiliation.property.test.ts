@@ -10,7 +10,7 @@ import { asAnchorId } from '../ids';
 import { buildForest, directChildIds } from '../hierarchy/forest';
 import { resolveFeatureArea } from '../hierarchy/resolve-shape';
 import { areasEqualWithinTolerance } from '../hierarchy/fixtures-area-equality';
-import { buildAffiliationProposal } from '../affiliation/proposal';
+import { buildAffiliationProposalForTargets } from '../affiliation/proposal';
 import { parentCreate, parentExisting } from '../affiliation/decision';
 import { createIdGeneratorState } from '../id-generator';
 import { createAnchor, createAnchorSnapshot } from '../anchor';
@@ -275,9 +275,9 @@ describe(`affiliation — decorative periods never gate create→existing (seed=
           if (target === undefined || top === undefined) return;
 
           const idState = createIdGeneratorState(0, st.idCounter);
-          const result = buildAffiliationProposal(
+          const result = buildAffiliationProposalForTargets(
             st.features,
-            target,
+            [target],
             parentCreate({ name: 'mid' }, parentExisting(top)),
             { idState, now: makeNow(1), vertexStore: st.store },
           );

@@ -25,7 +25,7 @@ import {
 import { freshIdPorts as knifeIdPorts } from '../knife/fixtures';
 import { createOpenKnifeLine } from '../knife/knife-line';
 import { createInheritanceChoiceAt, toEditProposal } from '../knife/proposal';
-import { executeSplit, largestPieceIndex } from '../knife/split-geometry';
+import { prepareSplit, largestPieceIndex } from '../knife/split-geometry';
 import { checkConsistency, type DomainProject } from '../persistence/index';
 import { effectiveStateAt } from '../promotion/materialize-over-time';
 import { getCalendar } from '../time/calendar';
@@ -60,7 +60,7 @@ function childInAbsentYear() {
 /** 上位領域が存在しない年に、C を経度 15 度の縦の線で 2 つに分ける提案。 */
 function splitInAbsentYear() {
   const { c, store } = childInAbsentYear();
-  const result = executeSplit(c, store, createOpenKnifeLine([createCoordinate(15, 9), createCoordinate(15, 21)]));
+  const result = prepareSplit(c, store, createOpenKnifeLine([createCoordinate(15, 9), createCoordinate(15, 21)])).result;
   if (result === undefined) throw new Error('分けられない線');
   return splitOnScreen(b191Root(), ABSENT, {
     target: c,
@@ -117,20 +117,14 @@ describe('書く所は生の所属を写す（B191 の D8）', () => {
     expect(carried?.parentId).toBe(B191_PARENT);
   });
 
-  it('上位領域が存在しない年に分割すると、新しい片の提案は生の所属 P を写し、継承先の記録も P のまま', () => {
+  it('上位領域が存在しない年の分割で、提案と継承側・新しい片が生の所属 P を保ち、片の錨は 1550 年の 1 本（B191-3）', () => {
     const proposal = splitInAbsentYear();
     // 提案の組み立て（knife/proposal.ts の newFeatureOptional）は、読む側の答えでなく生の所属を写す。
     expect(proposal.newFeatures.map((f) => f.parentId)).toEqual([B191_PARENT]);
-
+    const piece = proposal.newFeatures[0]!.id;
     const next = applySplitProposal(b191Root(), toEditProposal(proposal, ABSENT), calendar);
     expect(featureAt(next, B191_ABSENT_YEAR, B191_CHILD)?.parentId).toBe(B191_PARENT);
     expect(featureAt(next, B191_RETURNED_YEAR, B191_CHILD)?.parentId).toBe(B191_PARENT);
-  });
-
-  it('上位領域が存在しない年に分割すると、新しい片の錨は 1550 年の 1 本で所属は P。P が戻る 1600 年の記録の一覧に載る（B191-3）', () => {
-    const proposal = splitInAbsentYear();
-    const piece = proposal.newFeatures[0]!.id;
-    const next = applySplitProposal(b191Root(), toEditProposal(proposal, ABSENT), calendar);
     // 片は 1550 年に居て、記録の所属は P（読む側では、その年は最上位）。
     const inAbsentYear = featureAt(next, B191_ABSENT_YEAR, piece);
     expect(inAbsentYear).toBeDefined();

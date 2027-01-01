@@ -279,8 +279,8 @@ describe('B324 の C-1 — 直轄領の交点を、はみ出した下位領域�
     const dd = directDomainId(one);
     const moved = moveVertex(one, C, 1100, 'c1', [45, 14]);
     // 直轄領は変わらない（1600 − 50）。下位領域の辺は交点 (40,10) で折れるので、減るのは親の外の三角形 (40,10)・
-    // (45,10)・(45,14) の 10 だけ。直す前は辺がまっすぐになり、親の中の三角形 (35,10)・(40,10)・(40,12) の 5 がどの
-    // 地物の土地でもない隙間になった（上位領域は 1635 で、直轄領と下位領域の和より 5 小さい）。
+    // (45,10)・(45,14) の 10 だけ。辺がまっすぐになると、親の中の三角形 (35,10)・(40,10)・(40,12) の 5 がどの
+    // 地物の土地でもない隙間になる（上位領域は 1635 で、直轄領と下位領域の和より 5 小さい）。
     expect(areaAt(moved, dd, 1100)).toBeCloseTo(1550, 6);
     expect(areaAt(moved, C, 1100)).toBeCloseTo(90, 6);
     expect(areaAt(moved, P, 1100)).toBeCloseTo(areaAt(moved, dd, 1100) + areaAt(moved, C, 1100), 6);
@@ -396,8 +396,8 @@ describe('B324 の C-1 — 直轄領の交点を、はみ出した下位領域�
       for (const who of [C, D]) {
         const moved = moveVertex(viaAdd(), who, 1100, 'c2', [45, 24]);
         const dd = directDomainId(moved);
-        // C は (40,20) で折れて 110、D も同じ頂点で折れて 90。直す前は D の辺がまっすぐで 80 になり、(40,20)・
-        // (45,20)・(45,24) の三角形 10 のうち親の外でない部分も含めて、どの地物の土地でもない隙間ができた。
+        // C は (40,20) で折れて 110、D も同じ頂点で折れて 90。D の辺がまっすぐだと 80 になり、(40,20)・
+        // (45,20)・(45,24) の三角形 10 のうち親の外でない部分も含めて、どの地物の土地でもない隙間ができる。
         expect(areaAt(moved, C, 1100)).toBeCloseTo(110, 6);
         expect(areaAt(moved, D, 1100)).toBeCloseTo(90, 6);
         expect(areaAt(moved, P, 1100)).toBeCloseTo(

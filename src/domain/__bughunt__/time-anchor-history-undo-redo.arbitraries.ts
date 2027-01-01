@@ -1,30 +1,4 @@
-// Bug-hunt property/model-based tests — focus: time-anchor-history-undo-redo.
-//
-// These tests drive the REAL anchor-series temporal-axis operations
-// (changeStart / setEnd / deleteAnchor / applyPastEdit) through the REAL
-// dual-stack history (execute / undo / redo) and assert, after every step:
-//
-//   - INV-1 strictly ascending, non-duplicate starts
-//   - INV-2 no overlap (each end <= next start)
-//   - INV-3 positive span (end strictly after start)
-//   - INV-5 non-empty series
-//   - no NaN / Infinity in any persisted coordinate / year scalar
-//   - parent references in each snapshot are valid (forest validity, trivially
-//     satisfied for the point-only snapshots used here)
-//   - save -> load == identity (JSON round-trip of the series)
-//
-// Metamorphic laws:
-//   - undo ∘ execute  == identity  (state restored to the pre-execute value)
-//   - redo restores the post-execute value exactly
-//   - full undo back to the root == the root state
-//   - save ∘ load == identity
-//
-// Determinism: pinned seed 4001, numRuns >= 300 (overriding the global seed in
-// src/test-setup.ts so this file is self-contained and reproducible).
-//
-// This file is a permanent asset. It exercises behavior through the public
-// command / history / series API; it must NOT be relaxed to paint a broken
-// existing behavior green.
+// seed は各定数で固定し、src/test-setup.ts の全体 seed に依らない。
 //
 // 検査の本体は time-anchor-history-undo-redo.property.test.ts と time-anchor-history-undo-redo-N.property.test.ts に割ってある。
 // vitest はファイル単位でしか並列に分配しないので、1 本に詰めると全件の待ち時間がその 1 本で決まる。
@@ -74,7 +48,6 @@ export function isFiniteNumber(n: number): boolean {
   return Number.isFinite(n);
 }
 
-/** No NaN / Infinity anywhere in the snapshot's coordinates / scalar attrs. */
 export function expectNoBadNumbers(s: AnchorSeries): void {
   for (const e of s.entries) {
     checkTimePointFinite(e.start);
@@ -100,23 +73,19 @@ export function checkTimePointFinite(t: TimeValue): void {
   }
 }
 
-/** Parent references in each snapshot point at a present feature (forest). */
 export function expectForestValid(s: AnchorSeries): void {
   for (const e of s.entries) {
     const ids = new Set<string>(e.anchor.snapshot.features.map((f) => f.id));
     for (const f of e.anchor.snapshot.features) {
       if (f.parentId !== undefined) {
         expect(ids.has(f.parentId)).toBe(true);
-        expect(f.parentId).not.toBe(f.id); // no self-parent
+        expect(f.parentId).not.toBe(f.id);
       }
     }
   }
 }
 
-/** resolveAt over any entry's start resolves to a present, valid entry. */
 export function expectSelectionValid(s: AnchorSeries): void {
-  // "selection is always valid": the anchor effective at each entry's own
-  // start must be present and must be a real entry of the series.
   const ids = new Set(s.entries.map((e) => e.anchor.id));
   for (const e of s.entries) {
     const r = resolveAt(s, e.start, cal);
@@ -146,10 +115,6 @@ export interface SerializedSeries {
 }
 
 export function serializeSeries(s: AnchorSeries): SerializedSeries {
-  // No signed-zero workaround here: `createCoordinate` (the single construction
-  // seam) now normalizes -0 -> +0, so the in-memory form is already byte-
-  // identical to the JSON-persisted form and a strict structural round-trip
-  // (Object.is on zeros) holds. The serialized coordinates are emitted verbatim.
   return {
     entries: s.entries.map((e) => ({
       anchorId: e.anchor.id,
@@ -180,12 +145,10 @@ export function deserializeSeries(data: SerializedSeries): AnchorSeries {
     const anchor: Anchor = createAnchor(asAnchorId(se.anchorId), snapshot);
     return createAnchorEntry(anchor, se.start, se.end);
   });
-  // IMPORTANT: do NOT re-normalize — a faithful load must reproduce the saved
-  // order/structure verbatim. Re-sorting here would mask a persistence bug.
+  // 再正規化しない。再整列すると保存の不具合を隠す。
   return { entries };
 }
 
-/** save -> JSON string -> parse -> load, then structural compare. */
 export function expectSaveLoadIdentity(s: AnchorSeries): void {
   const saved = JSON.stringify(serializeSeries(s));
   const reloaded = deserializeSeries(JSON.parse(saved) as SerializedSeries);
@@ -209,10 +172,7 @@ export function readSeries(s: AnchorSeries): unknown {
 
 // --- reversible command wrapping an anchor-series operation ------------------
 //
-// Lesson 5.20: a command captures the data it needs for undo/redo at execute
-// time. Here the whole pre- and post-series are captured as plain immutable
-// values (the series is small), so undo/redo are deterministic replays that do
-// not depend on re-deriving anything.
+// Lesson 5.20: undo/redo 用の前後の系列を実行時に値として捕捉し、再導出に依らない。
 
 export function makeSeriesCommand(
   label: string,
@@ -258,9 +218,8 @@ export const editOpArb: fc.Arbitrary<EditOp> = fc.oneof(
 );
 
 /**
- * Apply one abstract edit to a series, returning the new series ONLY when the
- * operation succeeds and actually changes the series. Returns undefined for a
- * rejected / no-op edit (so the harness does not push a ghost history entry).
+ * 成功して系列が実際に変わった場合だけ新しい系列を返す。却下・無変化では
+ * undefined を返し、履歴に空の項目を作らない。
  */
 export function applyEdit(s: AnchorSeries, op: EditOp): AnchorSeries | undefined {
   const idAt = (i: number) => s.entries[i % s.entries.length]!.anchor.id;
@@ -289,7 +248,6 @@ export function applyEdit(s: AnchorSeries, op: EditOp): AnchorSeries | undefined
     );
   }
   if (next === undefined) return undefined;
-  // Treat a structurally-identical result as a no-op (no history entry).
   if (JSON.stringify(viewSeries(next)) === JSON.stringify(viewSeries(s))) {
     return undefined;
   }
@@ -317,30 +275,15 @@ export function assertStepInvariants(s: AnchorSeries): void {
   expectSaveLoadIdentity(s);
 }
 
-// ===========================================================================
-// SEED 4002 expansion suite.
-//
-// A second, independently-pinned pass over the SAME real operations with a
-// different deterministic seed (4002) and a larger run budget, plus extra
-// metamorphic laws not covered by the 4001 suite:
-//   - changeStart followed by changeStart-back is an identity ONLY when the
-//     re-move is accepted and nothing collided away (we assert against the
-//     single source of truth + structural view).
-//   - a full random edit stream driven THROUGH the dual-stack history, then
-//     fully undone, returns to the root (re-checked here at 4002 so a seed-
-//     specific ordering bug would surface independently).
-//   - redo after a single undo restores the exact post-execute state across a
-//     random stream (history-level op∘undo∘redo coherence).
-// ===========================================================================
+// seed 4002: 4001 と別の seed で、changeStart の往復・全 undo・undo 後の redo を見る。
+// 隣の錨を壊した移動は元に戻せないので、往復の前提から外す。
 
 export const SEED_4002 = 4002;
 export const NUM_RUNS_4002 = 600;
 
 /**
- * True when every entry OTHER than `excludeId` is byte-identical (by start/end)
- * between two series. Used to detect whether a changeStart auto-reorganization
- * mutated a neighbor (overrun-shortening) or dropped an entry, which makes the
- * move non-reversible by spec.
+ * 対象以外の錨が開始・終了とも変わっていないか。changeStart が隣を縮めたり
+ * 落としたりすると、その移動は仕様上元に戻せないため、その検出に使う。
  */
 export function nonTargetEntriesEqual(
   a: AnchorSeries,
@@ -356,53 +299,19 @@ export function nonTargetEntriesEqual(
   return key(a) === key(b);
 }
 
-// ===========================================================================
-// SEED 24002 expansion suite — BOUNDED-LIMIT history + reference-model driver +
-// composite undo units. A NEW exploration distinct from the 4001/4002/4004/
-// 24001 passes (different seed, different command-space + interactions).
-//
-// Structural gaps the prior suites leave open:
-//
-//   1. EVERY prior suite gives the history a limit big enough that the undo
-//      stack is NEVER trimmed (createHistory(initial, 50|100|200) over <=30
-//      actions). So FR-74's "上限到達時は最古の操作から破棄する" — trimUndoStack
-//      dropping the OLDEST entries — and its interaction with the
-//      "full-undo returns to root" law are completely unexercised. A trim bug
-//      (off-by-one window, wrong end trimmed, redo not clearing on overflow,
-//      withLimit retroactively corrupting the stack) cannot be caught by the
-//      existing "undo all == root" tests because those never overflow. This
-//      suite drives a SMALL limit (1..4) so trimming is the common case, and
-//      verifies the history against an explicit REFERENCE MODEL of the expected
-//      undo/redo state stacks after every action (stateful / model-based).
-//
-//   2. withLimit must retroactively trim the oldest undo entries. The action
-//      is checked against the reference model.
-//
-//   3. Composite commands (createCompositeCommand) as a SINGLE indivisible undo
-//      unit (FR-73/FR-94) over a CHAIN of real series edits are never exercised
-//      on the time axis. A composite that bundles N accepted edits must undo as
-//      ONE step back to the pre-composite series and redo as ONE step forward to
-//      the post-chain series — never landing on an intermediate sub-edit state.
-//
-// All series invariants (INV-1..3,5,6 via validateSeries), no NaN/Infinity,
-// forest validity, selection validity, and save∘load==identity are re-asserted
-// after every reachable state, so this suite also re-covers the core contract
-// under the new (bounded, trimming) history regime.
-//
-// Determinism: pinned seed 24002, large run budget. Permanent asset; must NOT be
-// relaxed to paint a broken existing behavior green.
-// ===========================================================================
+// seed 24002: 小さい上限（1..4）で履歴を切り捨てながら、参照モデルと突き合わせる。
+// 上限が大きいと undo スタックが切り捨てられず、FR-74（上限到達時は最古の操作から
+// 破棄する）が一度も通らないため、上限を小さくして切り捨てを常態にする。
+// withLimit による遡及的な切り捨てもモデルと突き合わせる。
+// 複合コマンド（FR-73/FR-94）は、連なった編集を 1 回の undo 単位として扱う。
 
 export const SEED_24002 = 24002;
 export const NUM_RUNS_24002 = 500;
 
 // --- reference model of a bounded dual-stack history ------------------------
 //
-// The model mirrors execute/undo/redo/withLimit over PLAIN state
-// VALUES (the serialized series view), independent of the production History
-// implementation, so a divergence between the two is a real bug. The model
-// stores the undo stack as the sequence of (before -> after) state pairs and the
-// current pointer, trimming the oldest pair when the undo depth exceeds `limit`.
+// 製品の History とは独立に、系列の表示形の値だけで execute/undo/redo/withLimit を
+// 写す。食い違えば実バグになる。上限を超えた分は最古の組から切り捨てる。
 
 export interface ModelEntry {
   readonly before: unknown; // viewSeries(before)
@@ -425,7 +334,7 @@ export function modelExecute(m: Model, before: unknown, after: unknown): Model {
 
 export function modelUndo(m: Model): Model {
   const top = m.undo[m.undo.length - 1];
-  if (top === undefined) return m; // no-op
+  if (top === undefined) return m;
   return {
     current: top.before,
     undo: m.undo.slice(0, -1),
@@ -436,7 +345,7 @@ export function modelUndo(m: Model): Model {
 
 export function modelRedo(m: Model): Model {
   const top = m.redo[m.redo.length - 1];
-  if (top === undefined) return m; // no-op
+  if (top === undefined) return m;
   const undo = [...m.undo, top];
   const trimmed = undo.length > m.limit ? undo.slice(undo.length - m.limit) : undo;
   return {
@@ -454,8 +363,6 @@ export function modelWithLimit(m: Model, limit: number): Model {
   return { ...m, limit: clamped, undo };
 }
 
-/** Assert the production history agrees with the model on the observable state,
- * the undo/redo depths, and the canUndo/canRedo gates. */
 export function expectHistoryMatchesModel(h: History<AnchorSeries>, m: Model): void {
   expect(viewSeries(h.state)).toEqual(m.current);
   expect(h.undoStack.length).toBe(m.undo.length);
@@ -465,7 +372,6 @@ export function expectHistoryMatchesModel(h: History<AnchorSeries>, m: Model): v
   expect(h.limit).toBe(m.limit);
 }
 
-// Action space for the bounded-history stateful driver.
 export type BoundedAction =
   | { readonly t: 'edit'; readonly op: EditOp }
   | { readonly t: 'undo' }
@@ -482,47 +388,17 @@ export const boundedActionArb: fc.Arbitrary<BoundedAction> = fc.oneof(
   fc.record({ t: fc.constant('setLimit' as const), limit: fc.integer({ min: 1, max: 5 }) }),
 );
 
-// ===========================================================================
-// SEED 4004 expansion suite — RICH snapshots (rings + hierarchy forest).
-//
-// The 4001/4002 suites drive POINT-ONLY anchor snapshots, so the spec's
-// ring-alternation / non-self-intersection / containment and hierarchy-forest
-// (derived-aggregate = children) invariants are never exercised across the
-// undo/redo + save/load cycle. The anchor-series unit holds the snapshot
-// OPAQUELY (it never interprets shapes/hierarchy), so if undo/redo or the
-// JSON save→load boundary silently dropped or reordered shape rings, child
-// references, parent-ring links, or aliased vertex IDs, the point-only suites
-// would not catch it. This suite drives anchors whose snapshots carry:
-//   - LEAF features with a real, alternation-valid ring forest (territory →
-//     hole → territory …), and
-//   - AGGREGATE features whose direct children reference present features (the
-//     "derived aggregate = the set of its children" forest invariant),
-// through the SAME real history operations, asserting after every step:
-//   - INV-1..INV-3, INV-5 on the series (single source of truth),
-//   - ring alternation valid on every leaf shape (validateAlternation),
-//   - every ring's parentRingId resolves to a present ring (no dangling),
-//   - every aggregate childId resolves to a present feature in the same
-//     snapshot, and no feature is its own parent / own child,
-//   - no NaN / Infinity in any coordinate / year scalar,
-//   - a FULL-FIDELITY save → JSON → load round-trip reproduces the rich
-//     snapshot verbatim (shapes, ring parents, direct children, vertices included).
-// Metamorphic: undo∘execute == identity, full-undo == root, redo restores the
-// post-execute state — all over the rich snapshots.
-//
-// Determinism: pinned seed 4004, large run budget. Permanent asset; must not be
-// relaxed to paint a broken behavior green.
-// ===========================================================================
+// seed 4004: 輪と階層を持つ rich なスナップショットで undo/redo と保存・読込を通す。
+// 点だけのスナップショットでは、輪・子への参照・親の輪へのつながり・頂点 id が
+// 落ちたり並び替わったりしても分からない。錨の系列は中身を解釈しないためである。
 
 export const SEED_4004 = 4004;
 export const NUM_RUNS_4004 = 400;
 
 // --- rich snapshot generator (real factories; 教訓 5.39) --------------------
 
-/** A small alternation-valid ring forest: 1-2 top territories, each with an
- * optional hole, each hole with an optional nested (enclave) territory. Built
- * through the REAL U06 ring factories so it is structurally valid by
- * construction; geometry coordinates are placeholders (this targets the
- * STRUCTURAL alternation + parent-link invariants under undo/redo/persist). */
+/** 輪の森: 領地 1–2 個に、任意で穴、穴に任意で飛び地。実物の U06 の生成関数で作るので
+ * 構造は作り方から正しい。座標は仮の値で、見るのは構造だけである。 */
 export function ringForestArb(tag: string): fc.Arbitrary<Shape> {
   return fc
     .array(
@@ -557,9 +433,6 @@ export function ringForestArb(tag: string): fc.Arbitrary<Shape> {
     });
 }
 
-/** Build a rich snapshot: a leaf feature with a ring forest, plus an aggregate
- * feature whose direct children reference the leaf (derived-aggregate = children). All
- * vertices referenced by the rings are present in the vertex store. */
 export function richSnapshotArb(idTag: string): fc.Arbitrary<AnchorSnapshot> {
   return fc
     .tuple(
@@ -572,9 +445,7 @@ export function richSnapshotArb(idTag: string): fc.Arbitrary<AnchorSnapshot> {
       const color = createColorInfo(true, '#102030', '#405060', '#708090');
       const leafId = asFeatureId(`${idTag}-leaf`);
       const aggId = asFeatureId(`${idTag}-agg`);
-      const leaf = createLeafFeature(leafId, attrs, color, shape);
-      // Aggregate's direct children reference the present leaf — the forest invariant
-      // (derived aggregate == the set of its children) is satisfiable.
+      const leaf = createLeafFeature(leafId, attrs, color, shape, { parentId: aggId });
       const agg = createAggregateFeature(aggId, attrs, color);
       // One vertex per ring-vertex id so every ring reference resolves.
       const verts = shape.rings.flatMap((r) =>
@@ -586,7 +457,6 @@ export function richSnapshotArb(idTag: string): fc.Arbitrary<AnchorSnapshot> {
     });
 }
 
-/** A valid, non-empty anchor series whose anchors carry RICH snapshots. */
 export function richAnchorSeriesArb(): fc.Arbitrary<AnchorSeries> {
   return fc
     .uniqueArray(fc.integer({ min: -300, max: 300 }), {
@@ -609,8 +479,6 @@ export function richAnchorSeriesArb(): fc.Arbitrary<AnchorSeries> {
 
 // --- rich-snapshot invariant checks ----------------------------------------
 
-/** Ring alternation valid + every parentRingId resolves (no dangling parent)
- * for every leaf shape in every snapshot of the series. */
 export function expectRingHierarchyValid(s: AnchorSeries): void {
   for (const e of s.entries) {
     for (const f of e.anchor.snapshot.features) {
@@ -626,14 +494,13 @@ export function expectRingHierarchyValid(s: AnchorSeries): void {
       for (const r of shape.rings) {
         if (r.parentRingId !== undefined) {
           expect(ringIds.has(r.parentRingId)).toBe(true);
-          expect(r.parentRingId).not.toBe(r.id); // no self-parent ring
+          expect(r.parentRingId).not.toBe(r.id);
         }
       }
     }
   }
 }
 
-/** Hierarchy forest: the feature parent forest (parentId) has no dangling / self links. */
 export function expectAggregateForestValid(s: AnchorSeries): void {
   for (const e of s.entries) {
     const features = e.anchor.snapshot.features;
@@ -649,11 +516,8 @@ export function expectAggregateForestValid(s: AnchorSeries): void {
 
 // --- full-fidelity save / load (rings + vertices) ----------------
 
-/** A faithful save→JSON→load that preserves the FULL feature objects (shape
- * rings, parentRingId, parentId) and the vertex store.
- * Unlike the point-only serializer above, this round-trips the whole snapshot,
- * so a dropped/reordered ring or a lost parent link would surface as
- * a structural inequality rather than passing silently. */
+/** 特徴の全体（輪・親の輪・親）を保存→JSON→読込でそのまま往復させる。
+ * 輪が落ちたり親へのつながりが切れたりすれば、構造の不一致として現れる。 */
 export function expectRichSaveLoadIdentity(s: AnchorSeries): void {
   const toPlain = (series: AnchorSeries) =>
     series.entries.map((e) => ({
@@ -667,8 +531,7 @@ export function expectRichSaveLoadIdentity(s: AnchorSeries): void {
     }));
   const plain = toPlain(s);
   const reloaded = JSON.parse(JSON.stringify(plain)) as typeof plain;
-  // Rebuild a series from the reloaded plain data WITHOUT re-normalizing (a
-  // faithful load must reproduce the saved structure verbatim).
+  // 再正規化しない（保存した形をそのまま再現する）。
   const rebuilt: AnchorSeries = {
     entries: reloaded.map((pe) => {
       const verts = pe.vertices.map((pv) =>
@@ -686,7 +549,6 @@ export function expectRichSaveLoadIdentity(s: AnchorSeries): void {
     }),
   };
   expect(toPlain(rebuilt)).toEqual(plain);
-  // The reload must still satisfy every structural invariant.
   expectRingHierarchyValid(rebuilt);
   expectAggregateForestValid(rebuilt);
 }
@@ -700,9 +562,8 @@ export function assertRichStepInvariants(s: AnchorSeries): void {
   expectRichSaveLoadIdentity(s);
 }
 
-/** Apply an abstract edit (reusing the 4001 EditOp space) to a rich series,
- * returning a changed series or undefined for a rejected / no-op edit. pastEdit
- * inserts a RICH snapshot so inserted anchors keep the rich shape. */
+/** rich な系列への編集。pastEdit では rich なスナップショットを入れるので、
+ * 入った錨も rich な形を保つ。 */
 export function applyRichEdit(s: AnchorSeries, op: EditOp): AnchorSeries | undefined {
   const idAt = (i: number) => s.entries[i % s.entries.length]!.anchor.id;
   let next: AnchorSeries | undefined;
@@ -721,7 +582,6 @@ export function applyRichEdit(s: AnchorSeries, op: EditOp): AnchorSeries | undef
     const r = deleteAnchor(s, idAt(op.target), cal);
     next = r.ok ? r.series : undefined;
   } else {
-    // pastEdit: build a fresh rich snapshot deterministically from the seed.
     const tag = `pe${op.seed}`;
     const leafId = asFeatureId(`${tag}-leaf`);
     const aggId = asFeatureId(`${tag}-agg`);
@@ -735,7 +595,7 @@ export function applyRichEdit(s: AnchorSeries, op: EditOp): AnchorSeries | undef
       createTerritoryRing(tRid, tV),
       createHoleRing(hRid, hV, tRid),
     ]);
-    const leaf = createLeafFeature(leafId, attrs, color, shape);
+    const leaf = createLeafFeature(leafId, attrs, color, shape, { parentId: aggId });
     const agg = createAggregateFeature(aggId, attrs, color);
     const verts = [...tV, ...hV].map((vid, i) =>
       createVertex(vid, createCoordinate((op.seed + i) % 180, (op.seed + i) % 90)),
@@ -755,49 +615,17 @@ export function applyRichEdit(s: AnchorSeries, op: EditOp): AnchorSeries | undef
   return next;
 }
 
-// ===========================================================================
-// SEED 24001 expansion suite — MIXED-GRANULARITY time points + new interactions.
-//
-// Independently-pinned (seed 24001), a NEW exploration distinct from the
-// 4001/4002/4004 passes. Two structural gaps motivate this suite:
-//
-//   1. EVERY existing suite builds anchor starts/ends with `timePointYear`
-//      only. The calendar comparison contract (compare → normalize over WHOLE
-//      DAYS) treats a year-only point as Jan-1 of that year, so two anchors a
-//      year apart are always >= 365 days apart and a sub-year ordering can
-//      never be generated. This suite drives anchors whose starts AND ends are
-//      year / yearMonth / yearMonthDay points, so changeStart / setEnd /
-//      applyPastEdit must order, dedup-by-start, and shorten-overrun using the
-//      day-level normalized comparison — e.g. two distinct entries whose starts
-//      share a year but differ by month, an end set to the same MONTH as the
-//      next start, or a changeStart that crosses a neighbor by a single day.
-//      A bug that compared by year scalar (rather than via normalize) or that
-//      mishandled a same-year tie under dedup would surface only here.
-//
-//   2. NEW interaction patterns the 4001/4002 streams do not cover:
-//        - resolveAt over ARBITRARY probe times spanning the whole timeline
-//          (not only entry starts): the resolved anchor must always be a real
-//          present entry, never a phantom (selection-always-valid, strengthened
-//          to off-anchor probes including mid-interval, gap, and post-end).
-//        - history BRANCH DIVERGENCE: execute → undo → execute. The second
-//          execute must DROP the redo stack (FR-74), and the post-divergence
-//          state + every invariant must hold; a stale redo entry must not be
-//          replayable onto the diverged branch.
-//
-// Determinism: pinned seed 24001, large run budget. Permanent asset; must NOT
-// be relaxed to paint a broken existing behavior green.
-// ===========================================================================
+// seed 24001: 年・年月・年月日の混ざった時刻で錨の開始と終了を作る。
+// 年だけの時刻はその年の1月1日として比べられるため、同じ年の中で順序が付く場合や、
+// 隣を1日だけ越える場合が作れない。日単位の比較で順序・重複・はみ出しの短縮を見る。
+// 錨の開始以外への resolveAt と、undo 後の新しい編集で redo が落ちること（FR-74）も見る。
 
 export const SEED_24001 = 24001;
 export const NUM_RUNS_24001 = 500;
 
 /**
- * A mixed-granularity TimePoint generator that always yields a calendar-VALID
- * point (routed implicitly through the same day-counts `validate` enforces): a
- * year in a tight band so anchors can land in the same year, plus an optional
- * month (1..12) and an optional day (1..28 — always valid in every Gregorian
- * month, including February, leap or not). Sub-year resolution lets the suite
- * generate same-year-different-month anchors that year-only points cannot.
+ * 暦に合う時刻だけを作る。年は狭い範囲（-30..30）にして同じ年に錨が入りやすくし、
+ * 日は 1..28 にして、どの月でも（2月でも）合うようにする。
  */
 export const mixedTimePointArb: fc.Arbitrary<TimePoint> = fc.oneof(
   fc.record({ year: fc.integer({ min: -30, max: 30 }) }).map((r) => timePointYear(r.year)),
@@ -817,11 +645,8 @@ export const mixedTimePointArb: fc.Arbitrary<TimePoint> = fc.oneof(
 );
 
 /**
- * A valid, non-empty anchor series whose entry STARTS span mixed granularity.
- * Distinct points are generated, sorted by the real calendar comparison, and a
- * subset get a bounded end placed at the next entry's start (gapless adjacency
- * at day resolution) — then funneled through the real normalizeSeries so the
- * result is guaranteed valid even where two generated points share a year.
+ * 開始が混ざった粒度の系列。重ならない時刻を日単位の比較で並べ、一部には次の開始と
+ * 同じ終了を付ける。最後に normalizeSeries を通すので、同じ年が重なっても正しくなる。
  */
 export function mixedAnchorSeriesArb(): fc.Arbitrary<AnchorSeries> {
   return fc
@@ -840,8 +665,7 @@ export function mixedAnchorSeriesArb(): fc.Arbitrary<AnchorSeries> {
         const entries: AnchorEntry[] = sorted.map((start, i) => {
           const anchor = makeAnchor(i + 1, `-mx${i}`);
           const next = sorted[i + 1];
-          // Bounded end == next start (INV-2 boundary) when chosen and a next
-          // exists; otherwise open-ended. normalizeSeries repairs any residual.
+          // 終了は次の開始と同じにする（INV-2 の境界）。次が無い錨は開いたまま。
           const end = wantEnd[i] && next !== undefined ? next : null;
           return createAnchorEntry(anchor, start, end);
         });
@@ -850,39 +674,30 @@ export function mixedAnchorSeriesArb(): fc.Arbitrary<AnchorSeries> {
     });
 }
 
-/** Strict structural comparison used only to dedupe generated points so the
- * uniqueArray comparator removes calendar-equal points (same normalized day),
- * which would otherwise be collapsed by normalizeSeries and shrink the series. */
+/** 生成した時刻の重複除去用。暦の上で同じ日になる時刻を除かないと、
+ * normalizeSeries で潰れて系列が縮む。 */
 export function compareMixedForUnique(a: TimePoint, b: TimePoint): boolean {
   return compareTP(a, b) === 0;
 }
 
-/** Calendar comparison shorthand for the local generators. */
 export function compareTP(a: TimePoint, b: TimePoint): number {
   return compare(a, b, cal);
 }
 
-/** A probe-time generator spanning the timeline (well before the earliest start
- * to well after the latest), at mixed granularity, for off-anchor resolveAt. */
 export const probeTimeArb: fc.Arbitrary<TimePoint> = mixedTimePointArb;
 
-/** resolveAt at an ARBITRARY probe must yield either `absent` or a `present`
- * entry that is a REAL member of the series (never a phantom anchor id), and a
- * present resolution's interval must actually contain the probe (start<=probe,
- * and probe<end when bounded). This strengthens selection-validity to
- * off-anchor probe times (mid-interval / gap / post-end). */
+/** 任意の探査時刻への resolveAt は、absent か、実在する錨への present のどちらかで、
+ * present なら区間が探査時刻を含み（開始は含み、終了は含まない）、開始が探査時刻
+ * 以下で最も大きい錨でなければならない。 */
 export function expectProbeSelectionValid(s: AnchorSeries, probe: TimePoint): void {
   const ids = new Set(s.entries.map((e) => e.anchor.id));
   const r = resolveAt(s, probe, cal);
   if (r.kind === 'present') {
     expect(ids.has(r.entry.anchor.id)).toBe(true);
-    // start is inclusive: probe must be at or after the resolved start.
     expect(compare(r.entry.start, probe, cal)).toBeLessThanOrEqual(0);
-    // end is exclusive: a bounded resolved entry must end strictly after probe.
     if (r.entry.end !== null) {
       expect(compare(probe, r.entry.end, cal)).toBeLessThan(0);
     }
-    // The resolved entry must be the one with the GREATEST start <= probe.
     for (const e of s.entries) {
       if (compare(e.start, probe, cal) <= 0) {
         expect(compare(e.start, r.entry.start, cal)).toBeLessThanOrEqual(0);
@@ -891,9 +706,6 @@ export function expectProbeSelectionValid(s: AnchorSeries, probe: TimePoint): vo
   }
 }
 
-/** Apply one abstract edit using MIXED-granularity time points. Mirrors
- * applyEdit but draws start/end from the mixed arbitrary's value space (passed
- * in pre-resolved on the EditOp). */
 export type MixedEditOp =
   | { readonly kind: 'changeStart'; readonly target: number; readonly start: TimePoint }
   | { readonly kind: 'setEnd'; readonly target: number; readonly end: TimePoint | null }
@@ -952,50 +764,14 @@ export const mixedActionArb: fc.Arbitrary<MixedAction> = fc.oneof(
   fc.constant({ t: 'redo' as const }),
 );
 
-// ===========================================================================
-// SEED 24003 expansion suite — IN-PLACE past-edit replacement + algebraic laws
-// (idempotency / inverse / commutativity).
-//
-// A NEW exploration distinct from the 4001/4002/4004/24001/24002 passes
-// (different seed 24003, different command-space + interactions). Structural
-// gaps the prior suites leave open:
-//
-//   1. applyPastEdit has TWO branches (anchor-series.ts §5.7): INSERT a new
-//      anchor when no entry starts exactly at baseTime, and REPLACE-IN-PLACE the
-//      snapshot when an entry already starts there. EVERY prior suite drives
-//      pastEdit with a FRESH per-seed anchor id, so baseTime essentially never
-//      coincides with an existing start (years are drawn from a wide band) — the
-//      REPLACE branch (which appends the edited entry LAST so the keep-last dedup
-//      lets it win, and must NOT change the entry count, start, or end) is
-//      effectively unexercised through undo/redo + save/load. A bug there (e.g.
-//      the in-place `map` form regression called out in the §5.7 comment, which
-//      would drop the edit on a duplicate-id series, or a start/end mutation on
-//      replace) would slip past the existing streams. This suite targets the
-//      EXACT start of a randomly chosen existing entry so the REPLACE branch is
-//      the common case, asserting: count/start/end preserved, ONLY the snapshot
-//      changed, and full undo/redo + save/load fidelity.
-//
-//   2. Algebraic laws on the temporal-axis operations that no prior suite states:
-//        - IDEMPOTENCY: setEnd(null) twice == once (clearing an already-open end
-//          is a no-op); a REPLACE past-edit with the SAME snapshot twice == once.
-//        - INVERSE / no-resurrection: deleteAnchor(id) then deleteAnchor(id)
-//          again must REJECT with anchorNotFound (a deleted id is gone, never
-//          silently re-resolving to a different entry).
-//        - COMMUTATIVITY of delete: deleting two DISTINCT ids in either order
-//          yields the structurally-identical series (delete is order-independent
-//          on the time axis; a normalization ordering bug would break this).
-//
-// All series invariants (validateSeries), no NaN/Infinity, forest/selection
-// validity, and save∘load==identity are re-asserted after every reachable state.
-//
-// Determinism: pinned seed 24003, large run budget. Permanent asset; must NOT be
-// relaxed to paint a broken existing behavior green.
-// ===========================================================================
+// seed 24003: applyPastEdit の置き換え側を通す。既にある錨の開始ちょうどを狙う。
+// 狙わないと、広い範囲から引いた年が既存の開始と重なることはまず無く、置き換え側
+// （個数・開始・終了を変えず中身だけ替える）が通らない。
+// 冪等性・削除後の再出現なし・削除の順序によらないことも、ここで見る。
 
 export const SEED_24003 = 24003;
 export const NUM_RUNS_24003 = 500;
 
-/** Structural-view equality of two series (object-identity-independent). */
 export function seriesViewEqual(a: AnchorSeries, b: AnchorSeries): boolean {
   return JSON.stringify(viewSeries(a)) === JSON.stringify(viewSeries(b));
 }
@@ -1013,65 +789,19 @@ export function entrySnapshotView(e: AnchorEntry): unknown {
   };
 }
 
-// ===========================================================================
-// SEED 24004 expansion suite — MULTI-FEATURE shared history + op∘inverse-op +
-// pointer-walk coherence + grow/shrink limit model.
-//
-// A NEW exploration distinct from every prior pass (4001/4002/4004/24001/24002/
-// 24003 and the earlier 1000-6000 sweep). Seed 24004 is fresh. Four structural
-// gaps motivate this suite; none is exercised by any existing suite in this file:
-//
-//   1. EVERY prior suite drives a SINGLE anchor series through the history, so
-//      the history's domain-state root is always one feature's timeline. In the
-//      real app a single undo/redo stack threads the WHOLE document (many
-//      features' timelines) as one state value (FR-73). If a command captured
-//      shared/aliased structure, or undo/redo restored the wrong half of a
-//      composite state, a single-series suite could never catch it. This suite
-//      makes the history state a PAIR of two independent series and routes each
-//      edit to one of the two by a generated selector, asserting after every
-//      step that BOTH series satisfy the full contract and that undo/redo
-//      restores BOTH halves exactly (no cross-feature bleed).
-//
-//   2. op∘inverse-op == identity on the INSERT axis: applyPastEdit at a year
-//      with no existing anchor INSERTS a new entry; deleteAnchor of that exact
-//      inserted id must restore the original series structurally. No prior suite
-//      states this insert/delete inverse (24003 covers in-place REPLACE + a
-//      delete no-resurrection law, but never insert-then-delete reversibility).
-//      The 4001 suite's only op∘inverse law is setEnd(x)∘setEnd(null).
-//
-//   3. History POINTER-WALK coherence: a history with N applied edits is a
-//      straight line of N+1 states (root + one per edit) as long as no new edit
-//      intervenes. A random walk of ONLY undo/redo must therefore always land on
-//      the SAME state that occupies the resulting pointer position — recorded
-//      independently when the line was built. A pointer/stack-splice bug (wrong
-//      end popped, redo pushing onto the wrong stack) surfaces as a walk landing
-//      on a mismatched recorded state. No prior suite records the full line and
-//      replays an arbitrary undo/redo walk against it.
-//
-//   4. withLimit GROW-then-SHRINK against the reference model: 24002 only ever
-//      sets a limit in [1,5] from an already-small base, so growing the limit
-//      above the current stack depth (a no-op trim) and then shrinking it below
-//      the live redo-bearing depth is never exercised together. Here the base
-//      history uses a generous limit, edits overflow nothing, then withLimit is
-//      driven both up and down with a populated redo stack, checked against the
-//      model (redo stack must survive a limit change; only the undo stack trims).
-//
-// All series invariants (validateSeries), no NaN/Infinity, forest/selection
-// validity, and save∘load==identity are re-asserted after every reachable state.
-//
-// Determinism: pinned seed 24004, large run budget. Permanent asset; must NOT be
-// relaxed to paint a broken existing behavior green.
-// ===========================================================================
+// seed 24004: 2つの系列を1つの履歴に載せる。実物では文書全体が1つの状態値として
+// 1本の undo/redo スタックを通る（FR-73）ため、片方だけでは、共有した構造の
+// 取り違えや複合状態の片側だけの復元は分からない。
+// 入れた錨を消すと元に戻ること、undo/redo だけの往復が記録した状態の列の同じ位置に
+// 着くこと、withLimit を広げてから縮めても redo スタックが残ることも見る。
 
 export const SEED_24004 = 24004;
 export const NUM_RUNS_24004 = 500;
 
 // --- multi-feature (pair) history state -------------------------------------
 //
-// The history root is a PAIR of independent anchor series (two features sharing
-// one undo/redo stack, as the real document does). A reversible command wraps a
-// whole before/after PAIR, exactly like makeSeriesCommand but over the pair, so
-// undo/redo must restore BOTH halves with no cross-talk.
+// 履歴の状態は独立な2系列の組。組全体の前後を1つのコマンドに包むので、undo/redo は
+// 両半分をそのまま戻さなければならない。
 
 export interface SeriesPair {
   readonly a: AnchorSeries;
@@ -1098,7 +828,6 @@ export function assertPairInvariants(p: SeriesPair): void {
   assertStepInvariants(p.b);
 }
 
-// An edit targeting one of the two series in the pair.
 export interface PairAction {
   readonly t: 'edit' | 'undo' | 'redo';
   readonly which?: 'a' | 'b';
@@ -1115,63 +844,15 @@ export const pairActionArb: fc.Arbitrary<PairAction> = fc.oneof(
   fc.constant({ t: 'redo' as const }),
 );
 
-// ===========================================================================
-// SEED 34002 expansion suite — MIXED-GRANULARITY edits driven through a
-// BOUNDED-LIMIT dual-stack history checked against a REFERENCE MODEL, plus a
-// COMPOSITE branch-divergence law and a 3-hop changeStart inverse law.
-//
-// A NEW exploration distinct from every prior pass in this file (seeds 4001 /
-// 4002 / 4004 / 24001 / 24002 / 24003 / 24004) and from the earlier
-// 1000-6000 / 21000-26000 sweep. Seed 34002 is fresh. The novelty is the CROSS
-// of two axes that were each covered separately but never together, plus laws
-// no prior suite states:
-//
-//   1. CROSS: mixed-granularity (year / yearMonth / yearMonthDay) edits AND a
-//      SMALL trimming history limit AND the explicit reference model. The 24001
-//      suite drives mixed granularity but with a generous, never-trimming limit
-//      and NO reference model (it only checks self-consistency via undo/redo).
-//      The 24002 suite drives the reference model with a small trimming limit
-//      but ONLY year-only EditOps, so the calendar's day-level normalize is
-//      never on the trimming path. Here, mixed-granularity edits (which exercise
-//      same-year dedup, sub-year overrun-shortening, and day-resolution
-//      ordering) flow through a 1..4-limit history whose undo stack is CONSTANTLY
-//      trimmed, and the production history is checked against an independent
-//      model at every step. A trim bug that only manifests when the dropped
-//      undo unit carried a sub-year start/end change (e.g. a mis-keyed dedup on
-//      a same-year tie inside the replayed command) would surface only here.
-//
-//   2. COMPOSITE branch divergence (FR-73/FR-74 together): execute a composite
-//      of N mixed edits as ONE undo unit, undo it (whole chain to redo), then
-//      execute a DIFFERENT composite from the pre-chain root. The second
-//      composite must DROP the redo branch entirely (the first composite can
-//      never be replayed onto the diverged branch), the post-divergence state +
-//      every invariant must hold, and the diverged composite must still undo as
-//      ONE step back to the root. No prior suite combines composites with
-//      branch divergence.
-//
-//   4. 3-hop changeStart inverse on the temporal axis: changeStart to year P,
-//      then to year Q, then back to the ORIGINAL start, with mixed-granularity
-//      targets. When NO neighbor was destructively shortened across the two
-//      forward hops (verified directly against each hop's result, mirroring the
-//      4002 single-hop guard), the composed move must restore the exact original
-//      series. A path-dependence / accumulation bug across multiple hops that a
-//      single-hop round-trip cannot see would surface here.
-//
-// All series invariants (validateSeries — INV-1..3,5,6), no NaN/Infinity,
-// forest validity, selection validity, and save∘load==identity are re-asserted
-// after every reachable state.
-//
-// Determinism: pinned seed 34002, large run budget. Permanent asset; must NOT be
-// relaxed to paint a broken existing behavior green.
-// ===========================================================================
+// seed 34002: 粒度の混ざった編集を、小さい上限で切り捨てる履歴に通し、参照モデルと
+// 突き合わせる。粒度の混ざった編集だけ、切り捨てだけでは、切り捨てられた undo 単位が
+// 年未満の開始・終了の変更を持っていた場合の不具合が通らない。
+// 複合コマンドの分岐（FR-73/FR-74）と、changeStart を3回たどって戻すことも見る。
+// 戻す前提は、途中で隣が壊れていないこと。
 
 export const SEED_34002 = 34002;
 export const NUM_RUNS_34002 = 700;
 
-// A bounded-history action space over MIXED-granularity edits, including the
-// edit, undo/redo, and setLimit —
-// the full command surface driven against the reference model with a small,
-// constantly-trimming limit.
 export type MixedBoundedAction =
   | { readonly t: 'edit'; readonly op: MixedEditOp }
   | { readonly t: 'undo' }
@@ -1180,7 +861,7 @@ export type MixedBoundedAction =
 
 export const mixedBoundedActionArb: fc.Arbitrary<MixedBoundedAction> = fc.oneof(
   mixedEditOpArb.map((op) => ({ t: 'edit' as const, op })),
-  mixedEditOpArb.map((op) => ({ t: 'edit' as const, op })), // Keep edits frequent.
+  mixedEditOpArb.map((op) => ({ t: 'edit' as const, op })),
   fc.constant({ t: 'undo' as const }),
   fc.constant({ t: 'undo' as const }), // weight drain ops higher to churn stacks
   fc.constant({ t: 'redo' as const }),
@@ -1188,59 +869,15 @@ export const mixedBoundedActionArb: fc.Arbitrary<MixedBoundedAction> = fc.oneof(
   fc.record({ t: fc.constant('setLimit' as const), limit: fc.integer({ min: 1, max: 6 }) }),
 );
 
-// ===========================================================================
-// SEED 34003 expansion suite — fc.commands STATEFUL model over a BOUNDED-LIMIT
-// history carrying RICH snapshots (ring forest + hierarchy forest), with
-// OFF-ANCHOR probe-selection re-checked on every reachable state.
-//
-// This is a NEW exploration distinct from every prior pass in this file. The
-// prior suites either:
-//   - drive a manual `fc.array(actionArb)` loop (4001/4002/4004/24001/34002), or
-//   - check the bounded reference model on POINT-ONLY snapshots (24002/34002), or
-//   - check rich ring/hierarchy invariants on an UNBOUNDED history (4004).
-// NONE of them combine all three at once:
-//   (a) a real fast-check STATEFUL run (fc.commands + fc.modelRun) — the proper
-//       model-based generator, which interleaves edit/undo/redo/
-//       setLimit/composite in dependency order and SHRINKS the failing command
-//       sequence (fc.array cannot shrink an interdependent stream as tightly);
-//   (b) a SMALL undo-limit (1..3) so FR-74 trimming is the common case, with the
-//       production History checked against the same reference Model used by the
-//       24002/34002 suites — but now under RICH snapshots, so a trim/undo/redo
-//       bug that drops or reorders shape rings / aggregate direct children / parent
-//       links would surface as a model divergence AND a structural-invariant
-//       failure simultaneously; and
-//   (c) OFF-ANCHOR resolveAt probe-selection validity (expectProbeSelectionValid)
-//       re-asserted on every reachable state — selection must stay valid not just
-//       at anchor starts but at mid-interval / gap / post-end probe times, across
-//       the trimming history regime.
-//
-// Plus a composite command bundling a CHAIN of rich edits driven as ONE undo
-// unit through the SMALL-limit history (FR-73/FR-94) and reconciled with the
-// model (a composite is exactly one modelExecute step).
-//
-// Invariants re-asserted after EVERY reachable state (assertRichStepInvariants):
-//   INV-1..3,5,6 (validateSeries), ring alternation + parent-ring links,
-//   aggregate child/parent forest, no NaN/Infinity, rich save∘load == identity.
-// Metamorphic laws (history level): model agreement at every step ⇒ undo∘execute
-//   == identity, redo restores post-execute, full retained-undo == oldest
-//   retained pre-state, composite undo/redo are single steps.
-//
-// Determinism: pinned seed 34003, large run budget. Permanent asset; must NOT be
-// relaxed to paint a broken existing behavior green.
-// ===========================================================================
+// seed 34003: fc.commands による状態を持つコマンド列で、rich なスナップショットを
+// 小さい上限（1..3）の履歴に通し、参照モデルと突き合わせる。
+// fc.array の手回しと違い、依存し合うコマンド列を縮小できる。
+// 切り捨てで輪・子・親へのつながりが落ちれば、モデルとの食い違いと構造の検査の
+// 両方に現れる。錨の開始以外への探査も毎回見る。
+// 複合コマンド（FR-73/FR-94）はモデルでは1歩として扱う。
 
 export const SEED_34003 = 34003;
 export const NUM_RUNS_34003 = 500;
-
-// --- the stateful "real" system under test ----------------------------------
-//
-// The real system is a bounded-limit History<AnchorSeries> carrying RICH
-// snapshots. The fc-model is the plain-value reference Model (already defined
-// above for the 24002 suite). Each fc.Command mutates BOTH and then asserts:
-//   - production history agrees with the reference model (state + stack depths +
-//     canUndo/canRedo gates + limit), and
-//   - the reachable rich series satisfies every structural invariant, and
-//   - off-anchor probe selection is valid.
 
 export interface RichSut {
   history: History<AnchorSeries>;
@@ -1270,7 +907,6 @@ export class RichEditCommand implements RichFcCommand {
     const before = sut.history.state;
     const after = applyRichEdit(before, this.op);
     if (after === undefined) {
-      // Rejected / no-op rich edit: neither history nor model may change.
       reconcile(m, sut);
       return;
     }
@@ -1292,7 +928,6 @@ export class RichCompositeCommand implements RichFcCommand {
     return true;
   }
   run(m: RichModelState, sut: RichSut): void {
-    // Fold the ops into a chain of real sub-commands, skipping rejected/no-ops.
     const subCommands: Command<AnchorSeries>[] = [];
     let cursor = sut.history.state;
     const before = cursor;
@@ -1303,7 +938,7 @@ export class RichCompositeCommand implements RichFcCommand {
       cursor = after;
     }
     if (subCommands.length === 0) {
-      reconcile(m, sut); // nothing to bundle: no change
+      reconcile(m, sut);
       return;
     }
     const postChain = cursor;
@@ -1311,7 +946,6 @@ export class RichCompositeCommand implements RichFcCommand {
     sut.history = execute(sut.history, composite).history;
     // A composite is exactly ONE model step: before -> post-chain.
     m.model = modelExecute(m.model, viewSeries(before), viewSeries(postChain));
-    // The composite must have landed exactly on the post-chain state.
     expect(viewSeries(sut.history.state)).toEqual(viewSeries(postChain));
     reconcile(m, sut);
   }
@@ -1366,7 +1000,7 @@ export class SetLimitCommand implements RichFcCommand {
 export const richCommandsArb: fc.Arbitrary<Iterable<RichFcCommand>> = fc.commands(
   [
     editOpArb.map((op): RichFcCommand => new RichEditCommand(op)),
-    editOpArb.map((op): RichFcCommand => new RichEditCommand(op)), // Keep edits frequent.
+    editOpArb.map((op): RichFcCommand => new RichEditCommand(op)),
     fc
       .array(editOpArb, { minLength: 1, maxLength: 4 })
       .map((ops): RichFcCommand => new RichCompositeCommand(ops)),
@@ -1381,84 +1015,14 @@ export const richCommandsArb: fc.Arbitrary<Iterable<RichFcCommand>> = fc.command
   { maxCommands: 40 },
 );
 
-// ===========================================================================
-// SEED 34004 expansion suite — fc.commands STATEFUL model over a BOUNDED-LIMIT
-// history driven by MIXED-GRANULARITY edits, reconciled against the reference
-// Model, with OFF-ANCHOR probe-selection re-checked on every reachable state.
-//
-// A NEW exploration distinct from every prior pass in this file (seeds 4001 /
-// 4002 / 4004 / 24001 / 24002 / 24003 / 24004 / 34002 / 34003) and from the
-// earlier 1000-6000 / 21000-26000 sweep. Seed 34004 is fresh. The novelty is the
-// THREE-WAY CROSS of axes that prior suites cover only pairwise, plus two
-// temporal-axis algebraic laws no prior suite states under MIXED granularity:
-//
-//   1. CROSS that no suite makes: a real fast-check STATEFUL run (fc.commands +
-//      fc.modelRun) AND mixed-granularity (year / yearMonth / yearMonthDay)
-//      edits AND a SMALL trimming undo-limit (1..3) AND the explicit reference
-//      Model. The closest prior suites each drop one axis:
-//        - 24001 drives mixed granularity but with a generous never-trimming
-//          limit, no reference model, and a MANUAL fc.array loop (no fc.commands
-//          shrinking of an interdependent stream).
-//        - 34002 drives mixed granularity + reference model + small trimming
-//          limit, but via a MANUAL fc.array loop — NOT fc.commands, so an
-//          interdependent failing stream cannot be shrunk as tightly.
-//        - 34003 is a true fc.commands run against the model under a small limit,
-//          but uses POINT-ONLY / rich snapshots built from YEAR-ONLY EditOps, so
-//          the calendar's day-level normalize (same-year dedup, sub-year
-//          overrun-shortening) is never on the trimming/undo/redo path.
-//      Here the fc.commands generator interleaves mixed-granularity edit /
-//      undo / redo / setLimit / composite in
-//      dependency order over a constantly-trimming 1..3-limit history, and the
-//      production History is reconciled with an independent Model at every step.
-//      A trim/undo/redo bug whose dropped undo unit carried a SUB-YEAR start/end
-//      change (a mis-keyed same-year dedup inside the replayed command, or an
-//      off-by-one window when the trimmed unit's normalize differs at day
-//      resolution) would surface ONLY in this cross — and fc.commands would
-//      shrink it to the minimal interdependent sequence.
-//
-//   2. OFF-ANCHOR probe-selection validity (expectProbeSelectionValid) re-checked
-//      on EVERY reachable state of the stateful run, not just at anchor starts:
-//      across the trimming history, undo/redo, and composite branches, resolveAt
-//      at a fixed mid-interval / gap / post-end probe must always resolve to a
-//      REAL present member (never a phantom) whose interval truly contains the
-//      probe. 34002 (mixed + model) never probes off-anchor; 34003 probes but on
-//      year-only EditOps. This is the first off-anchor probe over the mixed
-//      trimming-history regime driven statefully.
-//
-//   3. Two temporal-axis algebraic laws under MIXED granularity that no prior
-//      suite states at this granularity:
-//        - setEnd INVERSE: from a cleared (open-ended) baseline, setEnd(end)
-//          then setEnd(null) must restore the open-ended baseline structurally
-//          (op∘inverse-op == identity on the end axis) — the 4001 suite states
-//          this only for YEAR-ONLY ends; here `end` is a mixed-granularity point
-//          so a same-year / sub-year end that ties a neighbor's start exercises
-//          the day-level INV-2 shorten on the set and its clean removal on the
-//          clear.
-//        - delete NO-RESURRECTION under mixed granularity: deleting an id then
-//          deleting it again must REJECT with anchorNotFound (a deleted mixed-
-//          granularity anchor is gone, never silently re-resolving onto a
-//          same-year neighbor). 24003 states this for year-only series only.
-//
-// All series invariants (validateSeries — INV-1..3,5,6), no NaN/Infinity, forest
-// validity, selection validity, and save∘load==identity are re-asserted after
-// every reachable state (assertStepInvariants), plus the model agreement
-// (state + stack depths + canUndo/canRedo gates + limit) at every fc.command.
-//
-// Determinism: pinned seed 34004, large run budget. Permanent asset; must NOT be
-// relaxed to paint a broken existing behavior green.
-// ===========================================================================
+// seed 34004: fc.commands で、粒度の混ざった編集を小さい上限（1..3）の履歴に通し、
+// 参照モデルと突き合わせる。状態を持つコマンド列・粒度の混在・切り捨て・モデルの4つが
+// そろうのはここだけである。
+// 錨の開始以外への探査も、切り捨てのある履歴で毎回見る。
+// 終了を付けて外す往復と、削除後の再出現なしも、粒度の混ざった時刻で見る。
 
 export const SEED_34004 = 34004;
 export const NUM_RUNS_34004 = 600;
-
-// --- the stateful "real" system under test (mixed-granularity, bounded) ------
-//
-// The real system is a bounded-limit History<AnchorSeries> carrying POINT-ONLY
-// snapshots but driven by MIXED-granularity edits. The fc-model is the plain-
-// value reference Model (defined for the 24002 suite). Each fc.Command mutates
-// BOTH and then reconciles: production history agrees with the reference model
-// (state + stack depths + gates + limit), the reachable series satisfies every
-// structural invariant, AND off-anchor probe selection is valid.
 
 export interface MixedSut {
   history: History<AnchorSeries>;
@@ -1480,13 +1044,13 @@ export function reconcileMixed(m: MixedModelState, sut: MixedSut): void {
 export class MixedEditCommand implements MixedFcCommand {
   constructor(private readonly op: MixedEditOp) {}
   check(): boolean {
-    return true; // an edit is always attempted; a no-op simply pushes nothing.
+    return true;
   }
   run(m: MixedModelState, sut: MixedSut): void {
     const before = sut.history.state;
     const after = applyMixedEdit(before, this.op);
     if (after === undefined) {
-      reconcileMixed(m, sut); // rejected / no-op: neither side changes.
+      reconcileMixed(m, sut);
       return;
     }
     sut.history = execute(
@@ -1517,15 +1081,13 @@ export class MixedCompositeCommand implements MixedFcCommand {
       cursor = after;
     }
     if (subCommands.length === 0) {
-      reconcileMixed(m, sut); // nothing to bundle.
+      reconcileMixed(m, sut);
       return;
     }
     const postChain = cursor;
     const composite = createCompositeCommand('bughunt/mixed-edit-chain', subCommands);
     sut.history = execute(sut.history, composite).history;
-    // A composite is exactly ONE model step: before -> post-chain.
     m.model = modelExecute(m.model, viewSeries(before), viewSeries(postChain));
-    // The composite must have landed exactly on the post-chain state.
     expect(viewSeries(sut.history.state)).toEqual(viewSeries(postChain));
     reconcileMixed(m, sut);
   }
@@ -1536,7 +1098,7 @@ export class MixedCompositeCommand implements MixedFcCommand {
 
 export class MixedUndoCommand implements MixedFcCommand {
   check(): boolean {
-    return true; // undo on an empty stack is a defined no-op.
+    return true;
   }
   run(m: MixedModelState, sut: MixedSut): void {
     sut.history = undo(sut.history).history;
@@ -1550,7 +1112,7 @@ export class MixedUndoCommand implements MixedFcCommand {
 
 export class MixedRedoCommand implements MixedFcCommand {
   check(): boolean {
-    return true; // redo on an empty stack is a defined no-op.
+    return true;
   }
   run(m: MixedModelState, sut: MixedSut): void {
     sut.history = redo(sut.history).history;
@@ -1580,7 +1142,7 @@ export class MixedSetLimitCommand implements MixedFcCommand {
 export const mixedCommandsArb: fc.Arbitrary<Iterable<MixedFcCommand>> = fc.commands(
   [
     mixedEditOpArb.map((op): MixedFcCommand => new MixedEditCommand(op)),
-    mixedEditOpArb.map((op): MixedFcCommand => new MixedEditCommand(op)), // Keep edits frequent.
+    mixedEditOpArb.map((op): MixedFcCommand => new MixedEditCommand(op)),
     fc
       .array(mixedEditOpArb, { minLength: 1, maxLength: 4 })
       .map((ops): MixedFcCommand => new MixedCompositeCommand(ops)),
@@ -1593,60 +1155,15 @@ export const mixedCommandsArb: fc.Arbitrary<Iterable<MixedFcCommand>> = fc.comma
   { maxCommands: 44 },
 );
 
-// ===========================================================================
-// SEED 44001 expansion suite — fc.commands STATEFUL model over a BOUNDED-LIMIT
-// history that combines, for the FIRST time in this file, RICH snapshots (ring
-// forest + hierarchy/aggregate forest) WITH MIXED-granularity time edits, plus
-// a brand-new SAVE→LOAD CHECKPOINT command driven THROUGH the dual-stack
-// history, and a changeStart∘changeStart-back inverse law over the rich+mixed
-// axis. This is a genuinely distinct exploration from every prior pass:
-//
-//   - 34003 = rich snapshots BUT year-only EditOp (changeStart/setEnd use
-//     timePointYear; no month/day starts ever reach the rich series).
-//   - 34004 = mixed-granularity edits BUT point-only snapshots (no rings, no
-//     aggregate forest, so a trim/undo bug that drops a ring or childId at a
-//     sub-year start cannot surface there).
-//   - NONE combine rich snapshots + mixed-granularity starts in ONE stateful
-//     run, and NONE drive a save→load round-trip as a real HISTORY edit (so an
-//     undo/redo that does not survive a persistence checkpoint mid-stream is
-//     untested everywhere else).
-//
-// New commands in the action space (interleaved/shrunk by fc.commands):
-//   (a) RichMixedEdit — changeStart/setEnd/delete/
-//       pastEdit where every time is drawn from mixedTimePointArb and every
-//       inserted/replaced snapshot is a RICH ring+aggregate forest.
-//   (b) RichMixedComposite — a CHAIN of rich+mixed edits as ONE undo unit.
-//   (c) CheckpointCommand — serialize the current rich series to JSON, reload
-//       it verbatim (NO re-normalize) and assert structural identity without
-//       changing the history. The other edit and undo/redo commands continue
-//       to exercise the state before and after the checkpoint.
-//   (d) undo / redo / setLimit (small limit ⇒ FR-74 trimming common).
-//
-// Reconciled after EVERY reachable state: production history == reference Model
-// (state + stack depths + canUndo/canRedo gates + limit); rich structural
-// invariants (INV-1..3,5,6, ring alternation + parent-ring links, aggregate
-// child/parent forest, no NaN/Infinity, rich save∘load == identity); AND
-// off-anchor probe-selection validity.
-//
-// Extra metamorphic law (separate property): changeStart(t) then changeStart
-// back to the ORIGINAL start is an identity ON THE TARGET ENTRY when the
-// re-move is accepted and nothing collided away (asserted against the single
-// source of truth + structural view), driven THROUGH execute/undo so a history
-// round-trip is folded in.
-//
-// Determinism: pinned seed 44001, large run budget. Permanent asset; must NOT
-// be relaxed to paint a broken existing behavior green.
-// ===========================================================================
+// seed 44001: rich なスナップショットと粒度の混ざった編集を、fc.commands で
+// 小さい上限の履歴に通す。rich だけ、粒度の混在だけでは、年未満の開始を持つ錨で
+// 輪や子が落ちる不具合が通らない。
+// 保存→読込の照合を途中に挟み、その前後でも編集と undo/redo が続くことを見る。
+// changeStart の往復も、隣が壊れていない場合に限って見る。
 
 export const SEED_44001 = 44001;
 export const NUM_RUNS_44001 = 600;
 
-// --- rich + mixed-granularity series generator ------------------------------
-//
-// Distinct mixed-granularity start points (year / year-month / year-month-day),
-// each anchor carrying a RICH ring+aggregate snapshot, funneled through the real
-// normalizeSeries so the result is guaranteed valid even where two generated
-// points share a year.
 export function richMixedAnchorSeriesArb(): fc.Arbitrary<AnchorSeries> {
   return fc
     .uniqueArray(mixedTimePointArb, {
@@ -1668,9 +1185,6 @@ export function richMixedAnchorSeriesArb(): fc.Arbitrary<AnchorSeries> {
     });
 }
 
-/** Apply one MIXED-granularity edit that, for pastEdit, inserts a RICH snapshot
- * (ring forest + aggregate forest). Mirrors applyMixedEdit's time handling and
- * applyRichEdit's snapshot construction, combining both for the first time. */
 export function applyRichMixedEdit(s: AnchorSeries, op: MixedEditOp): AnchorSeries | undefined {
   const idAt = (i: number) => s.entries[i % s.entries.length]!.anchor.id;
   let next: AnchorSeries | undefined;
@@ -1684,8 +1198,6 @@ export function applyRichMixedEdit(s: AnchorSeries, op: MixedEditOp): AnchorSeri
     const r = deleteAnchor(s, idAt(op.target), cal);
     next = r.ok ? r.series : undefined;
   } else {
-    // pastEdit at a mixed-granularity time, inserting a RICH snapshot built
-    // deterministically from the seed (territory + hole + leaf + aggregate).
     const tag = `rmpe${op.seed}`;
     const leafId = asFeatureId(`${tag}-leaf`);
     const aggId = asFeatureId(`${tag}-agg`);
@@ -1699,7 +1211,7 @@ export function applyRichMixedEdit(s: AnchorSeries, op: MixedEditOp): AnchorSeri
       createTerritoryRing(tRid, tV),
       createHoleRing(hRid, hV, tRid),
     ]);
-    const leaf = createLeafFeature(leafId, attrs, color, shape);
+    const leaf = createLeafFeature(leafId, attrs, color, shape, { parentId: aggId });
     const agg = createAggregateFeature(aggId, attrs, color);
     const verts = [...tV, ...hV].map((vid, i) =>
       createVertex(vid, createCoordinate((op.seed + i) % 180, (op.seed + i) % 90)),
@@ -1719,10 +1231,8 @@ export function applyRichMixedEdit(s: AnchorSeries, op: MixedEditOp): AnchorSeri
   return next;
 }
 
-/** Save→JSON→load the FULL rich series verbatim (no re-normalize), returning the
- * reloaded series. The faithful reload must reproduce the saved structure (rings,
- * parentRingId, aggregate direct children, parentId, vertices) exactly, so this is the
- * persistence round-trip exercised as a value transformation. */
+/** rich な系列全体を再正規化せずに保存→JSON→読込する。輪・親の輪・子・親・頂点まで
+ * そのまま戻らなければならない。 */
 export function checkpointReload(s: AnchorSeries): AnchorSeries {
   const toPlain = (series: AnchorSeries) =>
     series.entries.map((e) => ({
@@ -1783,7 +1293,7 @@ export class RichMixedEditCommand implements RichMixedFcCommand {
     const before = sut.history.state;
     const after = applyRichMixedEdit(before, this.op);
     if (after === undefined) {
-      reconcileRichMixed(m, sut); // rejected / no-op
+      reconcileRichMixed(m, sut);
       return;
     }
     sut.history = execute(
@@ -1836,8 +1346,7 @@ export class CheckpointCommand implements RichMixedFcCommand {
   run(m: RichMixedModelState, sut: RichMixedSut): void {
     const before = sut.history.state;
     const reloaded = checkpointReload(before);
-    // save∘load == identity: the reload MUST be structurally identical.
-    // Loading a checkpoint for comparison does not execute an editing command.
+    // 保存→読込の照合だけ行い、編集コマンドは実行しない。
     expect(viewSeries(reloaded)).toEqual(viewSeries(before));
     reconcileRichMixed(m, sut);
   }
@@ -1892,7 +1401,7 @@ export class RichMixedSetLimitCommand implements RichMixedFcCommand {
 export const richMixedCommandsArb: fc.Arbitrary<Iterable<RichMixedFcCommand>> = fc.commands(
   [
     mixedEditOpArb.map((op): RichMixedFcCommand => new RichMixedEditCommand(op)),
-    mixedEditOpArb.map((op): RichMixedFcCommand => new RichMixedEditCommand(op)), // Keep edits frequent.
+    mixedEditOpArb.map((op): RichMixedFcCommand => new RichMixedEditCommand(op)),
     fc
       .array(mixedEditOpArb, { minLength: 1, maxLength: 4 })
       .map((ops): RichMixedFcCommand => new RichMixedCompositeCommand(ops)),

@@ -1,14 +1,10 @@
-// B105 / B107 — 幅いっぱいの面の分け残しが、保存して読み直しても同じ面積であること。
-//
-// 集合演算は一直線上の点を消す。幅の広い面の差分では、まっすぐな辺が経度 180 度以上の 1 本に
-// なる。そのまま頂点にすると、読み直しが最短方向で繋ぐので別の形になる（中核の処理の案の面積が
-// 3,985 → 387 に崩れていた。実アプリでは崩れた面が重なって見え、重なりの板で止まっていた）。期待の面積はどれも、手で組んだ形から書いている（実装の出力を写さない）。
+// 集合演算で一直線上の点が消えると、経度差が 180 度を超え、読み直した辺が逆向きになる。
 
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
 import { parentExisting } from '../affiliation/decision';
-import { buildAffiliationProposal } from '../affiliation/proposal';
+import { buildAffiliationProposalForTargets } from '../affiliation/proposal';
 import { createColorInfo } from '../attributes';
 import { createCoordinate, type WorldCoordinate } from '../coordinate';
 import {
@@ -84,7 +80,7 @@ function readBack(dd: LeafFeature, store: VertexStore): GeoMultiPolygon {
 function affiliate(parent: BuiltLeaf, childRing: GeoRing) {
   const child = outerRingLeaf('C', childRing);
   const store = createVertexStore([...parent.vertices, ...child.vertices]);
-  const result = buildAffiliationProposal([parent.feature, child.feature], C, parentExisting(P), {
+  const result = buildAffiliationProposalForTargets([parent.feature, child.feature], [C], parentExisting(P), {
     idState: createIdGeneratorState(),
     now: NOW,
     vertexStore: store,
@@ -92,7 +88,7 @@ function affiliate(parent: BuiltLeaf, childRing: GeoRing) {
   return { result, store };
 }
 
-describe('B105 幅いっぱいの面の分け残し', () => {
+describe('B105 幅いっぱいの面の直轄領', () => {
   it('所属変更: 面積が保たれ、長い辺が無く、親の頂点の id を全部引き継ぐ', () => {
     const parent = outerRingLeaf('P', WIDE);
     const { result, store } = affiliate(parent, CHILD_BOX);
@@ -100,7 +96,7 @@ describe('B105 幅いっぱいの面の分け残し', () => {
     const dd = result.proposal.nextFeatures.find(
       (f): f is LeafFeature => f.kind === FEATURE_KIND.Leaf && isDirectDomainLeaf(f),
     );
-    if (dd === undefined) throw new Error('分け残しが無い');
+    if (dd === undefined) throw new Error('直轄領が無い');
     const after = createVertexStore([...store.byId.values(), ...result.proposal.newVertices]);
     const mp = readBack(dd, after);
     expect(netArea(mp)).toBeCloseTo(WIDE_AREA - CHILD_AREA, 5);
@@ -124,7 +120,7 @@ describe('B105 幅いっぱいの面の分け残し', () => {
     const dd = features.find(
       (f): f is LeafFeature => f.kind === FEATURE_KIND.Leaf && isDirectDomainLeaf(f),
     );
-    if (dd === undefined) throw new Error('分け残しが無い');
+    if (dd === undefined) throw new Error('直轄領が無い');
     expect(netArea(readBack(dd, store))).toBeCloseTo(
       WIDE_AREA - CHILD_AREA,
       5,
@@ -182,13 +178,13 @@ describe('B105 幅いっぱいの面の分け残し', () => {
     const dd = features1.result.proposal.nextFeatures.find(
       (f): f is LeafFeature => f.kind === FEATURE_KIND.Leaf && isDirectDomainLeaf(f),
     );
-    if (dd === undefined) throw new Error('分け残しが無い');
+    if (dd === undefined) throw new Error('直轄領が無い');
     const store = createVertexStore([
       ...features1.store.byId.values(),
       ...features1.result.proposal.newVertices,
       ...child2.vertices,
     ]);
-    // 分け残しに子を 1 つ足した形の集約地物: 分け残し（2 つの穴になる前の形）+ 子 1 + 子 2。
+    // 直轄領に子を 1 つ足した形の集約地物: 直轄領（2 つの穴になる前の形）+ 子 1 + 子 2。
     const aggregate = createAggregateFeature(P, parent.feature.attributes, COLOR);
     const features: Feature[] = [
       aggregate,
@@ -199,7 +195,7 @@ describe('B105 幅いっぱいの面の分け残し', () => {
     const res = resolveFeatureArea(buildForest(features), store, P);
     if (res.status !== 'ok') throw new Error('解決できない');
     expect(countLongEdgesInMultiPolygon(res.area)).toBe(0);
-    // 子 2 は分け残しの上に重なるので、和は親の形そのもの。
+    // 子 2 は直轄領の上に重なるので、和は親の形そのもの。
     expect(netArea(res.area)).toBeCloseTo(WIDE_AREA, 5);
     expect(netArea(alignMultiPolygon(res.area))).toBeCloseTo(WIDE_AREA, 5);
   });
@@ -232,7 +228,7 @@ describe('B105 幅いっぱいの面の分け残し', () => {
 });
 
 describe('B107 経度 +180 で保存された頂点の id', () => {
-  it('分け残しへ引き継ぎ、頂点の体（+180）も変えない', () => {
+  it('直轄領へ引き継ぎ、頂点の体（+180）も変えない', () => {
     const parent = outerRingLeaf('P', box(150, 0, 180, 20), { keepPlus180: true });
     const child = outerRingLeaf('C', box(160, 5, 165, 8), { parentId: P });
     const built = coreOf(parent, [child]);
@@ -248,7 +244,7 @@ describe('B107 経度 +180 で保存された頂点の id', () => {
 });
 
 describe('一直線上の点の引き継ぎ（隣と共有していた頂点）', () => {
-  it('まっすぐな辺の途中の頂点の id が、分け残しに残る', () => {
+  it('まっすぐな辺の途中の頂点の id が、直轄領に残る', () => {
     // 集合演算が消す点。隣がこの頂点を引いていると、消えたら隣を動かしても付いてこない。
     const parent = outerRingLeaf('P', [c(0, 0), c(5, 0), c(10, 0), c(10, 10), c(0, 10)]);
     const child = outerRingLeaf('C', box(2, 2, 4, 4), { parentId: P });

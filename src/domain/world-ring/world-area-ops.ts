@@ -16,13 +16,12 @@ import { gridInteriorParameter } from '../geo/grid-edge';
 import { longEdgeSplitPoints, longEdgeStartIndexes } from '../geo/long-edge';
 import { planarRingSignedAreaX2 } from '../geo/planar-area';
 import { LONGITUDE_PERIOD, samePointKey, storedCoordinate } from '../geo/seam';
-import { BOOLEAN_OP, difference, intersection, isOk, settledDifference, settledIntersection, union, type BooleanOp } from '../geometry/boolean-ops';
+import { BOOLEAN_OP, difference, intersection, isOk, settledCut, settledDifference, settledIntersection, union, type BooleanOp } from '../geometry/boolean-ops';
 import { insertBoundaryVertices } from '../geometry/insert-boundary-vertices';
 import { locatePointInMultiPolygon, POINT_LOCATION, segmentRelation, SEGMENT_RELATION, segmentsIntersect } from '../geometry/predicates';
 import { quantizeCoordinate, QUANTIZE_SCALE, toCell } from '../geometry/quantize';
-import { RING_CONTAINMENT } from '../geometry/ring-relation';
+import { parentsByContainment, RING_CONTAINMENT } from '../geometry/ring-relation';
 import type { GeoMultiPolygon, GeoRing } from '../geometry/types';
-import { parentsByContainment } from '../promotion/direct-domain';
 import { POLE_SIDE } from '../ring';
 import { alongMeridian, isPole, isPoleLineEdge } from './pole-corner';
 import {
@@ -537,17 +536,41 @@ export function* combineWorldAreasSteps(op: BooleanOp, a: WorldArea, b: WorldAre
   }
 }
 
-function* combineSteps(op: BooleanOp, a: WorldArea, b: WorldArea): Generator<void, WorldArea | undefined, void> {
+/** 集合演算へ渡す 2 つの面と、結果へ戻す元の頂点。 */
+interface Developed {
+  readonly originals: readonly WorldCoordinate[];
+  readonly along: PointsAlong;
+  readonly operands: readonly [GeoMultiPolygon, GeoMultiPolygon];
+}
+
+function developedOperands(a: WorldArea, b: WorldArea): Developed {
   const originals = [...pointsOf(a), ...pointsOf(b)];
   const along = pointsAlong(originals);
-  const operands = [a, b].map((area) => withPointsOnEdges(operandArea(area, DEVELOPED.west, DEVELOPED.east), along));
+  const developed = (area: WorldArea): GeoMultiPolygon => withPointsOnEdges(operandArea(area, DEVELOPED.west, DEVELOPED.east), along);
+  return { originals, along, operands: [developed(a), developed(b)] };
+}
+
+function* combineSteps(op: BooleanOp, a: WorldArea, b: WorldArea): Generator<void, WorldArea | undefined, void> {
+  const developed = developedOperands(a, b);
+  const [subject, clip] = developed.operands;
   yield;
-  const direct = KERNEL[op](operands[0]!, operands[1]!);
-  const calculated = isOk(direct) || op === BOOLEAN_OP.Union ? direct : SETTLED[op](operands[0]!, operands[1]!);
+  const direct = KERNEL[op](subject, clip);
+  const calculated = isOk(direct) || op === BOOLEAN_OP.Union ? direct : SETTLED[op](subject, clip);
   if (!isOk(calculated)) return undefined;
-  if (calculated.result.length === 0) return [];
+  return yield* areaOfCalculated(op, calculated.result, a, b, developed);
+}
+
+/** 集合演算の結果 `calculated` から、1 周分の面を組む。 */
+function* areaOfCalculated(
+  op: BooleanOp,
+  calculated: GeoMultiPolygon,
+  a: WorldArea,
+  b: WorldArea,
+  { originals, along }: Developed,
+): Generator<void, WorldArea | undefined, void> {
+  if (calculated.length === 0) return [];
   yield;
-  const edges = boundaryEdges(calculated.result, along, false);
+  const edges = boundaryEdges(calculated, along, false);
   yield;
   // 引く側の外周は、残る土地の外周ではない。
   const prior = priorRingsOf(op === BOOLEAN_OP.Difference ? a : [...a, ...b]);
@@ -555,12 +578,36 @@ function* combineSteps(op: BooleanOp, a: WorldArea, b: WorldArea): Generator<voi
     // 丸めた交点のために、元の頂点が辺からわずかにずれることがある。輪につながらないときだけ、
     // 1 目盛り以内の点も戻す。
     return areaFromEdges(edges, originals, prior) ??
-      areaFromEdges(withoutOpposites(boundaryEdges(calculated.result, along, true)), originals, prior);
+      areaFromEdges(withoutOpposites(boundaryEdges(calculated, along, true)), originals, prior);
   }
   // 境が 1 本も無ければ、全部が土地か、全部が海。
   const probe = createCoordinate(WINDOW_WEST + LONGITUDE_PERIOD / 2, 0);
-  if (locatePointInMultiPolygon(probe, calculated.result) === POINT_LOCATION.Outside) return [];
+  if (locatePointInMultiPolygon(probe, calculated) === POINT_LOCATION.Outside) return [];
   return [{ outer: WHOLE_WORLD_RING, holes: [] }];
+}
+
+/**
+ * 面 `a` を、面 `b` の内側と外側（この順）に分ける。2 つの片が同じ切り口を同じ座標で持つように、
+ * 共通部分と差を同じ計算で求める。度のままの計算がどちらかを断ったら、両方を格子の整数で組み直す。
+ * 片方だけを組み直すと、ほぼ平行な辺の交点が 1〜2 目盛り食い違う。差は組み直して求めることがある
+ * ので、使う側は広さを確かめること。
+ */
+export function cutWorldArea(a: WorldArea, b: WorldArea): readonly [WorldAreaResult, WorldAreaResult] {
+  const ops = [BOOLEAN_OP.Intersection, BOOLEAN_OP.Difference] as const;
+  try {
+    const developed = developedOperands(a, b);
+    const [subject, clip] = developed.operands;
+    const direct = [intersection(subject, clip), difference(subject, clip)] as const;
+    const calculated = direct.every(isOk) ? direct : settledCut(subject, clip);
+    const side = (i: 0 | 1): WorldAreaResult => attempt(() => {
+      const result = calculated[i];
+      return isOk(result) ? finishProcessSteps(areaOfCalculated(ops[i], result.result, a, b, developed)) : undefined;
+    });
+    return [side(0), side(1)];
+  } catch (error) {
+    const refusal = refusalOf(error);
+    return [refusal, refusal];
+  }
 }
 
 const written = (area: WorldArea | undefined): WorldAreaResult =>

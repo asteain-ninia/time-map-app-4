@@ -20,6 +20,7 @@ import { idToString, type FeatureId } from '../../domain/ids';
 import type { DomainProject } from '../../domain/persistence/index';
 import type { TimePoint } from '../../domain/time/time-point';
 import { getCalendar } from '../../domain/time/calendar';
+import { selectActiveFeature } from '../../domain/selection';
 import { deferredIntentStillCurrent } from '../shell/deferred-intent';
 import type { StatusMessageStore } from '../shell/status-message';
 import { DEFERRED_INTENT_CHANGED, SIDEBAR_CONTENT_STRINGS } from '../shell/strings';
@@ -886,6 +887,7 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
 
   const startEdit = useLatestHandler(
     (featureId: FeatureId, field: 'name' | 'kindLabel'): void => {
+      if (store.getState().refuseEditDuringLoad()) return;
       if (!editable) {
         onRefusal?.(LEDGER_STRINGS.editRefusedViewOnly, unlockAction());
         return;
@@ -980,6 +982,8 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
 
   const commitEdit = useLatestHandler(
     (featureId: FeatureId, field: 'name' | 'kindLabel', value: string): void => {
+      // 読み込み中は確定を断るだけにし、入力中の内容と焦点を保つ。
+      if (store.getState().refuseEditDuringLoad()) return;
       const unchanged = value === editingRef.current?.initialValue;
       setEditing(null);
       if (!editable) {
@@ -1354,13 +1358,16 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
                         : {})}
                       onClick={() => {
                         if (row.hidden) return;
-                        // 年を先に動かし、選択と視点はその続きとして渡す。下書きの確認で年が
-                        // 止まったら、どちらも動かない。時間軸の範囲の外の年なら、年は動かさず
-                        // 選ぶだけにする。
+                        // 年と選択を一緒に動かし、視点はその続きとして渡す。確認で止まったら、どれも
+                        // 動かない。時間軸の範囲の外の年なら、年は動かさず選ぶだけにする。
                         moveToHistoryRow(
                           row.start,
-                          () => selectFeature(row.featureId),
-                          () => store.getState().setActiveFeature(row.featureId),
+                          () => onFocusFeatureCamera?.(row.featureId),
+                          () => {
+                            const live = store.getState();
+                            live.requestSelection(selectActiveFeature(live.selection, row.featureId));
+                          },
+                          { selectAfterMove: row.featureId },
                         );
                       }}
                     >

@@ -1,10 +1,9 @@
-// U37 / U20: 「測る」の帯（設計書 §C.4。増分 5 の手直し C3・司令塔の決定 (4)）の検査。
+// U37 / U20: 「測る」の帯（設計書 §C.4。司令塔の決定 (4)）の検査。
 //
 // **何を守るか**: 測るは `ToolId` の軸ではないが、利用者から見ればレールの 12 個目の
 // ボタンで始める作業である。押したボタンと帯の中身が食い違わないこと ―― 測っている
 // あいだ帯が「✦ 選択」「地図か地物一覧から選ぶ」のままにならないこと ―― を固定する。
 
-/// <reference types="@testing-library/jest-dom" />
 
 import { act, render } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';

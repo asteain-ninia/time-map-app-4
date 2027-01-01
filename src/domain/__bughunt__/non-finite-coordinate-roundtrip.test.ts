@@ -1,26 +1,22 @@
-// Bug-hunt regression: non-finite coordinate save→load asymmetry (NOW FIXED).
+// Non-finite coordinates must not cross the save→load boundary.
 //
-// FINDING (original defect): the domain value factories accepted non-finite
-// numbers WITHOUT a guard — createCoordinate / withVertexCoordinate+shift
-// (src/domain/editing/move.ts) all did raw arithmetic. But the persistence
-// boundary cannot carry them:
+// The persistence boundary cannot carry non-finite numbers:
 //   - JSON.stringify(Infinity | NaN)  ===  "null"   (JSON has no Inf/NaN)
 //   - the Zod schema's finiteNumber (.finite()) then REJECTS null
 //     → parseManifest returned the Invalid outcome (the WHOLE file failed to load).
 //
-// So a project containing a non-finite coordinate (reachable upstream via a
-// divide-by-zero in a projection / drag computation, or a corrupted import) was
-// NOT round-trip-safe: it either differed in memory (NaN !== NaN) or silently
-// corrupted to null on save and then made the ENTIRE manifest un-loadable —
+// So if the domain value factories accepted non-finite numbers without a
+// guard, a project containing one (reachable upstream via a divide-by-zero in a
+// projection / drag computation, or a corrupted import) would not be
+// round-trip-safe: it would either differ in memory (NaN !== NaN) or silently
+// corrupt to null on save and then make the ENTIRE manifest un-loadable —
 // total data loss for that project, with no targeted error.
 //
-// FIX (root cause, single construction seam): `createCoordinate` now throws a
-// RangeError on a non-finite scalar — the same fail-loud stance the downstream
-// `quantizeCoordinate` already takes — so the bad value can never be born,
-// persisted, or silently differ from itself. `editing/move.ts#shift` routes
-// through that same seam, so a non-finite delta also fails at birth.
-//
-// These tests now ASSERT THE FIXED BEHAVIOUR and are the regression anchor.
+// Therefore `createCoordinate` throws a RangeError on a non-finite scalar — the
+// same fail-loud stance the downstream `quantizeCoordinate` takes — so the bad
+// value can never be born, persisted, or silently differ from itself.
+// `editing/move.ts#shift` routes through that same seam, so a non-finite delta
+// also fails at birth.
 
 import { describe, it } from 'vitest';
 

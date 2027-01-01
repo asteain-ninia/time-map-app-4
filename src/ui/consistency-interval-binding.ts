@@ -70,7 +70,7 @@ import { featureByIdAt, featuresAt, liveExistenceIndex } from './live-lookup';
 import { UI_COMMAND_LABEL, type UiCommandLabel } from './shell/command-result';
 import { sameRingOutlines } from '../domain/shape-record';
 import { createTerminalShapeCache } from '../domain/spatial/index';
-import { collectRawIds } from '../domain/promotion/materialize-over-time';
+import { collectRawIds } from '../domain/project-ids';
 import {
   FEATURE_KIND,
   isDirectDomainLeaf,
@@ -99,6 +99,7 @@ import {
   runStepped,
   checkTimeOver,
   bindPortsToProposal,
+  type UnboundConsistencyPorts,
   createAccumulatingApplyWithProgress,
 } from './consistency-binding';
 import type { ProgressRequest } from './shell/process-progress';
@@ -690,7 +691,7 @@ export function editRecordSteps(
       // 自動配色を無効にして保存するときは、無効にした時点で表示されていた色を残す。前の操作で塗り
       // 直された色に合わせると、その色が手動で設定した色になってしまう。
       const { fillColor, fillOpacity, selectedColor, selectedOpacity } = step.attributes;
-      const attributes = shown?.color.autoColorEnabled === true && !step.attributes.autoColorEnabled
+      const attributes = shown?.color.autoColorEnabled === true && step.attributes.autoColorEnabled === false
         ? { ...rebased, fillColor, fillOpacity, selectedColor, selectedOpacity }
         : rebased;
       state = applyEditProposal(
@@ -810,22 +811,23 @@ function recordStepsCommand(
 export function intervalChangeOf(
   root: DomainRoot,
   intents: readonly IntervalBoundaryIntent[],
-): { readonly before: TimeInterval; readonly after: TimeInterval } | null {
+): { readonly before: TimeInterval; readonly after: TimeInterval; readonly series: AnchorSeries } | null {
   const [first] = intents;
   const edited = first === undefined ? null : editRecordSteps(root, intents);
   if (first === undefined || edited === null || !edited.ok) return null;
-  const spanIn = (state: DomainRoot, anchorId: AnchorId): TimeInterval | null => {
-    const entries = state.histories.find((h) => h.featureId === first.featureId)?.series.entries ?? [];
+  const spanIn = (series: AnchorSeries | undefined, anchorId: AnchorId): TimeInterval | null => {
+    const entries = series?.entries ?? [];
     const i = entries.findIndex((e) => e.anchor.id === anchorId);
     return i < 0 ? null : { start: entries[i]!.start, end: effectiveEnd(entries, i, calendar) };
   };
-  const before = spanIn(root, first.anchorId);
+  const before = spanIn(root.histories.find((h) => h.featureId === first.featureId)?.series, first.anchorId);
   // 動かした歴史の錨が残っていなければ、その期間を受け持つ歴史の錨を読む
   // （{@link stepOnAnchorAt}）。
   const probe = stepOnAnchorAt(edited.finalState, [...intents, first], intents.length);
-  const after = 'op' in probe ? spanIn(edited.finalState, probe.anchorId) : null;
-  if (before === null || after === null) return null;
-  return sameTimePoint(before.start, after.start) && sameTimePoint(before.end, after.end) ? null : { before, after };
+  const series = edited.finalState.histories.find((h) => h.featureId === first.featureId)?.series;
+  const after = 'op' in probe ? spanIn(series, probe.anchorId) : null;
+  if (before === null || after === null || series === undefined) return null;
+  return sameTimePoint(before.start, after.start) && sameTimePoint(before.end, after.end) ? null : { before, after, series };
 }
 
 /** 操作を順に確定した後の根（自動配色まで。記録はしない）。 */
@@ -964,14 +966,13 @@ export function createLiveIntervalBinding(access: DomainRootAccess): LiveInterva
     worldCirclingViolationsIntroduced(access.getRoot(), finalState).map((violation) => ({
       ...violation, operation: EDIT_OPERATION.ResolveInterval,
     }));
-  const portsFor = (proposal: EditProposal<IntervalSnapshot>): ConsistencyPorts<DomainRoot, IntervalSnapshot> => ({
+  const portsFor = (proposal: EditProposal<IntervalSnapshot>): UnboundConsistencyPorts<IntervalSnapshot> => ({
     applyProposal: (current, p) => editedFrom(current, p.snapshot).finalState,
     checkTime: checkTimeOver,
     checkConstraints: (resultState) =>
       vertexDivergencesIntroduced(access.getRoot(), resultState, proposal.anchorTime, proposal.featureId),
     detectSpatial: () => [],
     checkBeforeCommit: circlingViolations,
-    applyResolution: () => undefined,
     makeCommand: (baseline, finalState, touched) =>
       recordStepsCommand(
         baseline, editedFrom(baseline, proposal.snapshot), finalState, proposal.featureId,
@@ -1014,7 +1015,7 @@ export function createLiveIntervalBinding(access: DomainRootAccess): LiveInterva
       )?.end ?? null;
   };
   /** 重なりの解決の［適用］が確定に使う処理。 */
-  const resolvePortsFor = (proposal: EditProposal<IntervalSnapshot>): ConsistencyPorts<DomainRoot, IntervalSnapshot> => ({
+  const resolvePortsFor = (proposal: EditProposal<IntervalSnapshot>): UnboundConsistencyPorts<IntervalSnapshot> => ({
     ...portsFor(proposal),
     // 前の記録から引き継いだだけの形は、期間を動かした直後の形と比べる。編集で作った形は、
     // 編集の前と比べる。

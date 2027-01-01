@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { createBasicAttributes, createColorInfo } from '../attributes';
 import { createCoordinate } from '../coordinate';
+import { createVertexStore } from '../vertex';
 import { alignMultiPolygon } from '../geo/index';
 import type { GeoMultiPolygon } from '../geometry/index';
 import {
@@ -11,7 +12,7 @@ import {
   checkSplittable,
   collectOpenPieces,
   splitIntoChords,
-  executeSplit,
+  prepareSplit,
   largestPieceIndex,
   pieceAreasKm2,
   smallestPieceIndex,
@@ -66,14 +67,25 @@ describe('checkSplittable — cut through existing vertices (FR-77 grid-snap; �
 });
 
 describe('checkSplittable — rejection cases (受け入れ基準4)', () => {
-  it('rejects an aggregate target (FR-44 / 教訓5.25)', () => {
+  it('B161: rejects an aggregate target (FR-44 / 教訓5.25)', () => {
     const { store } = unitSquare();
     const res = checkSplittable(aggregate(), store, createOpenKnifeLine([c(5, -5), c(5, 15)]));
     expect(res.status).toBe(SPLIT_CHECK_STATUS.NotSplittable);
     if (res.status === SPLIT_CHECK_STATUS.NotSplittable) {
       expect(res.reason).toBe(SPLIT_REJECT.NotTerminal);
       expect(res.message).toBe(SPLIT_REJECT_MESSAGE[SPLIT_REJECT.NotTerminal]);
+      expect(res.message).toBe('集約地物は分割できません。末端地物を選択してください。');
     }
+  });
+
+  it('B161: 頂点を解決できない面を分割するときも同じ文を返す', () => {
+    const { feature } = unitSquare();
+    const res = checkSplittable(feature, createVertexStore([]), createOpenKnifeLine([c(5, -5), c(5, 15)]));
+    expect(res).toEqual({
+      status: SPLIT_CHECK_STATUS.NotSplittable,
+      reason: SPLIT_REJECT.Unresolvable,
+      message: '対象面の形状を取得できませんでした。',
+    });
   });
 
   it('rejects a line that does not pierce the face (貫通せず)', () => {
@@ -106,9 +118,6 @@ describe('checkSplittable — rejection cases (受け入れ基準4)', () => {
 describe('checkSplittable — OPEN cut must transit outside→outside (FR-90; Codex H1)', () => {
   it('rejects a cut wholly INSIDE the face (no boundary transit)', () => {
     const { feature, store } = unitSquare();
-    // [2,5]→[8,5] lives entirely inside [0,10]²: it has interior points but never
-    // crosses the boundary, so it cannot divide the face. The old interior-contact
-    // gate accepted it and manufactured a split along the extrusion edges.
     const res = checkSplittable(feature, store, createOpenKnifeLine([c(2, 5), c(8, 5)]));
     expect(res.status).toBe(SPLIT_CHECK_STATUS.NotSplittable);
     if (res.status === SPLIT_CHECK_STATUS.NotSplittable) {
@@ -128,11 +137,7 @@ describe('checkSplittable — OPEN cut must transit outside→outside (FR-90; Co
 });
 
 describe('checkSplittable — tilted / bent OPEN cut has NO phantom vertices (第8波 flagship)', () => {
-  // The clip-construction invariant (openLineToClip): the ONLY boundary a resulting
-  // piece may show inside the target is the USER'S drawn line. So every vertex of every
-  // piece must lie either on an ORIGINAL square edge OR on a DRAWN cut segment; any other
-  // vertex is a phantom the extrusion manufactured (the old single-normal offset chamfered
-  // corners into false diagonals / triangle pieces on axis-non-parallel + bent cuts).
+  // 分割で生じる頂点は、元の外周か分断線の上にしかない。
   const SQUARE_EDGES: ReadonlyArray<readonly [ReturnType<typeof c>, ReturnType<typeof c>]> = [
     [c(0, 0), c(10, 0)],
     [c(10, 0), c(10, 10)],
@@ -185,9 +190,6 @@ describe('checkSplittable — tilted / bent OPEN cut has NO phantom vertices (�
 
   it('an axis-NON-parallel straight cut splits into two pieces (no invalid-shape rejection)', () => {
     const { feature, store } = unitSquare();
-    // Diagonal [2,-1]→[8,11] enters the bottom edge and exits the top edge; a legitimate
-    // straight bisection. The old single-normal offset copy landed on the wrong side and
-    // the boolean op degenerated → wrongly rejected as invalid-shape.
     const res = checkSplittable(feature, store, createOpenKnifeLine([c(2, -1), c(8, 11)]));
     expect(res.status).toBe(SPLIT_CHECK_STATUS.Splittable);
     if (res.status === SPLIT_CHECK_STATUS.Splittable) {
@@ -200,9 +202,6 @@ describe('checkSplittable — tilted / bent OPEN cut has NO phantom vertices (�
 
   it('an L-shaped cut splits into 2 pieces with NO phantom diagonal vertices', () => {
     const { feature, store } = unitSquare();
-    // Enter bottom @ x=5, bend at (5,5), exit right edge @ y=5. Every piece vertex must
-    // sit on a square edge or on the drawn L; the old offset connectors chamfered the
-    // (0,0)/(10,10) corners into false diagonals and spun off phantom triangle pieces.
     const cutPts = [[5, -2], [5, 5], [12, 5]] as const;
     const res = checkSplittable(
       feature,
@@ -250,11 +249,7 @@ describe('checkSplittable — tilted / bent OPEN cut has NO phantom vertices (�
 describe('checkSplittable — degenerate / looping OPEN cut', () => {
   it('rejects a truly zero-extent line (every point on one grid node) as DegenerateLine', () => {
     const { feature, store } = unitSquare();
-    // Two clicks within one U06 grid cell collapse onto the SAME node under snapCutLine,
-    // leaving <2 distinct vertices — no usable cut. The honest reason is 分断線の点が足りません
-    // (not 貫通せず/不正形状). This is the surviving bug-hunt2 degeneracy guard: with the
-    // 第8波 frame clip, a NON-collapsed polyline can never yield a zero-area clip, so the
-    // guard now fires only for input with no spatial extent at all.
+    // 同じ格子に収まる 2 点は、吸着すると 1 点になる。
     const line = createOpenKnifeLine([c(3, 3), c(3, 3.00000001)]);
     const res = checkSplittable(feature, store, line);
     expect(res.status).toBe(SPLIT_CHECK_STATUS.NotSplittable);
@@ -266,14 +261,7 @@ describe('checkSplittable — degenerate / looping OPEN cut', () => {
 
   it('correctly splits a U-shaped OPEN cut whose first and last points coincide', () => {
     const { feature, store } = unitSquare();
-    // A U-shaped OPEN polyline whose ENDS are the SAME node (2,-5): it enters the [0,10]²
-    // bottom edge at (2,0), traces up-across-down inside, and exits the bottom at (8,0) —
-    // a genuine outside→through→outside transit carving the notch [2,8]×[0,5]. The OLD
-    // single-normal offset made the endpoint chord dx=dy=0 → a ZERO-AREA clip that vanished
-    // and was rejected as a degeneracy artifact. The 第8波 frame clip extends each END
-    // SEGMENT along its OWN direction (last→left, first→down) and closes on the far frame,
-    // so this cut is now honestly resolved into its two pieces (notch + remainder), with
-    // NO phantom vertices — every piece vertex lands on the square edge or the drawn U.
+    // 両端が同じ点でも、底辺の異なる 2 点を通るため、面を二つに分けられる。
     const line = createOpenKnifeLine([c(2, -5), c(2, 5), c(8, 5), c(8, -5), c(2, -5)]);
     const res = checkSplittable(feature, store, line);
     expect(res.status).toBe(SPLIT_CHECK_STATUS.Splittable);
@@ -370,10 +358,7 @@ describe('collectOpenPieces — n-way direct invariants (HB3-5/19; ported from s
 
 describe('checkSplittable — antimeridian seam alignment (R3; Codex seam-mismatch)', () => {
   it('splits a seam-crossing target (stored 170°..−170°) with a cut drawn at +180°', () => {
-    // A thin box crossing the world seam, stored in representative form: its outer
-    // ring jumps 170° → −170°. The cut is drawn on the +180° replica. Before the
-    // fix the target kept its stored branch while only the line was unwrapped, so
-    // the two were ~360° apart and the boolean ops saw no overlap → false 貫通せず.
+    // 日付変更線をまたぐ面と分断線は、経度の範囲をそろえないと一周分ずれる。
     const { feature, store } = squareLeaf('seam', [
       c(170, 0),
       c(-170, 0),
@@ -389,13 +374,11 @@ describe('checkSplittable — antimeridian seam alignment (R3; Codex seam-mismat
   });
 });
 
-describe('executeSplit — mid-edge ENDPOINT contact is a 共有辺途中切断点 (FR-95; Codex M1)', () => {
+describe('prepareSplit — mid-edge ENDPOINT contact is a 共有辺途中切断点 (FR-95; Codex M1)', () => {
   it('records a cut where a cut-line VERTEX lands partway along an existing edge', () => {
     const { feature, store } = unitSquare();
-    // A "V" whose middle vertex (5,0) lands exactly mid-way on the bottom edge
-    // (0,0)-(10,0). That contact is an Endpoint (not Proper) and was dropped; it is
-    // a real mid-edge cut node a 共有相手 edge would need.
-    const result = executeSplit(feature, store, createOpenKnifeLine([c(3, 15), c(5, 0), c(7, 15)]));
+    // 分断線の折れ曲がりが下辺の途中に接するため、辺を共有する相手にも頂点が要る。
+    const result = prepareSplit(feature, store, createOpenKnifeLine([c(3, 15), c(5, 0), c(7, 15)])).result;
     expect(result).toBeDefined();
     if (!result) return;
     const bottomCut = result.edgeCuts.find(
@@ -408,7 +391,7 @@ describe('executeSplit — mid-edge ENDPOINT contact is a 共有辺途中切断�
     const { feature, store } = unitSquare();
     // Diagonal through corner (0,0): the corner contact is an Endpoint AT an existing
     // vertex — no new node needed, so (0,0) must not appear as an edge cut.
-    const result = executeSplit(feature, store, createOpenKnifeLine([c(-5, -5), c(8, 15)]));
+    const result = prepareSplit(feature, store, createOpenKnifeLine([c(-5, -5), c(8, 15)])).result;
     expect(result).toBeDefined();
     if (!result) return;
     const cornerCut = result.edgeCuts.find(
@@ -419,15 +402,9 @@ describe('executeSplit — mid-edge ENDPOINT contact is a 共有辺途中切断�
 
   it('does NOT record a cut for a PROPER crossing that quantizes onto an existing corner', () => {
     const { feature, store } = unitSquare();
-    // A slanted segment (-1,-2)→(1,2.0000001) crosses the bottom edge (0,0)-(10,0)
-    // PROPERLY (interiors cross, not at a line vertex) at x ≈ -2.5e-8, which the U06
-    // grid (1e7 cells/deg) quantizes onto the existing corner (0,0). The old Proper
-    // branch recorded that as a mid-edge cut, yielding an EdgeCutPoint AT an existing
-    // vertex — a zero-length edge / duplicate-coordinate node on the 共有相手 edge
-    // (bug-hunt: knife/split-geometry computeEdgeCuts). It must be skipped just like
-    // the Endpoint-at-vertex case. The clean exit through the top edge stays a real cut.
+    // 下辺との交点だけが丸めで既存の角と重なるように、分断線をわずかに傾ける。
     const line = createOpenKnifeLine([c(-1, -2), c(1, 2.0000001), c(6, 15)]);
-    const result = executeSplit(feature, store, line);
+    const result = prepareSplit(feature, store, line).result;
     expect(result).toBeDefined();
     if (!result) return;
     const cornerCut = result.edgeCuts.find(
@@ -475,13 +452,13 @@ describe('closed-line split (受け入れ基準3 — interior vs exterior)', () 
   });
 });
 
-describe('executeSplit produces 共有辺途中切断点情報 (FR-95)', () => {
+describe('prepareSplit produces 共有辺途中切断点情報 (FR-95)', () => {
   it('records a mid-edge cut where the open line crosses an existing edge', () => {
     const { feature, store } = unitSquare();
     // Vertical cut at x=5 crosses the bottom edge (0,0)-(10,0) at (5,0) and the
     // top edge (10,10)-(0,10) at (5,10) — both mid-edge crossings.
     const line = createOpenKnifeLine([c(5, -5), c(5, 15)]);
-    const result = executeSplit(feature, store, line);
+    const result = prepareSplit(feature, store, line).result;
     expect(result).toBeDefined();
     if (result) {
       expect(result.edgeCuts.length).toBe(2);
@@ -497,21 +474,21 @@ describe('executeSplit produces 共有辺途中切断点情報 (FR-95)', () => {
 
   it('has no edge cuts for a closed cut line', () => {
     const { feature, store } = unitSquare();
-    const result = executeSplit(
+    const result = prepareSplit(
       feature,
       store,
       createClosedKnifeLine([c(3, 3), c(7, 3), c(7, 7), c(3, 7)]),
-    );
+    ).result;
     expect(result).toBeDefined();
     if (result) expect(result.edgeCuts.length).toBe(0);
   });
 });
 
-describe('executeSplit / smallestPieceIndex', () => {
+describe('prepareSplit / smallestPieceIndex', () => {
   it('re-validates and returns the same two sides (教訓5.26)', () => {
     const { feature, store } = unitSquare();
     const line = createOpenKnifeLine([c(3, -5), c(3, 15)]); // off-center → asymmetric
-    const result = executeSplit(feature, store, line);
+    const result = prepareSplit(feature, store, line).result;
     expect(result).toBeDefined();
     if (result) {
       const smaller = smallestPieceIndex(result, KNIFE_TEST_GEO);
@@ -523,7 +500,7 @@ describe('executeSplit / smallestPieceIndex', () => {
 
   it('returns undefined for a non-splittable input', () => {
     const { feature, store } = unitSquare();
-    expect(executeSplit(feature, store, createOpenKnifeLine([c(-5, -5), c(15, -5)]))).toBeUndefined();
+    expect(prepareSplit(feature, store, createOpenKnifeLine([c(-5, -5), c(15, -5)])).result).toBeUndefined();
   });
 });
 
@@ -531,7 +508,7 @@ describe('executeSplit / smallestPieceIndex', () => {
 //
 // 保存形式は「隣り合う頂点は最短方向で繋がっている」と仮定して経度を連続量へ戻すので、
 // 1 辺で 180 度以上を渡る形は保存して読み直すと必ず別の形になる。追加の道具では既に
-// 断っているので、ナイフでも同じ検査に通す (増分 3 の手直し / 教訓 5.29 単一真実源)。
+// 断っているので、ナイフでも同じ検査に通す (教訓 5.29)。
 
 /** 横に長いが 1 辺はどれも 90 度以下 ―― それ自体は保存できる面。 */
 function wideLeaf() {
@@ -571,7 +548,7 @@ function splitProposalVertexIds(
   store: ReturnType<typeof squareLeaf>['store'],
   line: ReturnType<typeof createOpenKnifeLine>,
 ): ReadonlySet<string> {
-  const result = executeSplit(feature, store, line);
+  const result = prepareSplit(feature, store, line).result;
   if (result === undefined) throw new Error('切れない');
   const proposal = assembleSplitProposal({
     target: feature,
@@ -589,7 +566,7 @@ function splitProposalVertexIds(
 }
 
 /**
- * 緯度 -90 の線を通って経度 -180..179 を一周する面（実データの area-188 の形）。南の辺は 90 度ごとの
+ * 緯度 -90 の線を通って経度 -180..179 を一周する面（東の端が経度 180 度に届かない、幅いっぱいの面）。南の辺は 90 度ごとの
  * 頂点で戻るので、1 辺はどれも 90 度以下。面積は北の折れ線と緯度 -90 の間の台形 4 つ。
  */
 function polarCapLeaf() {
@@ -695,15 +672,13 @@ describe('分けるの線を世界の外から引いても、片は世界の中�
   });
 });
 
-// 審査の指摘（B325）: 断片の大小を赤道長 40075・扁平率 0 の固定値で比較していたため、扁平率の大きい
-// 惑星では、既定の継承先と小さい方の枠が、板に表示する面積の大小と逆になっていた。現在は板の面積と
-// 同じ `pieceAreasKm2`（プロジェクトの惑星）で比較する。
+// 扁平率が大きいと、球で比べた場合と断片の面積の大小が逆になる。
 describe.each([0, 0.1, 0.3])(
   '扁平率 %s の惑星で、経度 0〜10・緯度 0〜80 の面を緯度 35 で横に切る',
   (flattening) => {
     it('既定の継承先と小さい方の枠が、板に出す面積の大小と同じ', () => {
       const { feature, store } = squareLeaf('k', [c(0, 0), c(10, 0), c(10, 80), c(0, 80)]);
-      const res = executeSplit(feature, store, createOpenKnifeLine([c(-5, 35), c(15, 35)]));
+      const res = prepareSplit(feature, store, createOpenKnifeLine([c(-5, 35), c(15, 35)])).result;
       expect(res).toBeDefined();
       const geo = createGeoParams(40075, flattening);
       const pieces = res!.pieces;
@@ -734,7 +709,7 @@ describe('B312: 同じ面積の片の既定は一直線上の頂点の位置で�
       c(collinearLon, 15),
       c(0, 15),
     ]);
-    const res = executeSplit(feature, store, createOpenKnifeLine([c(cutLon, -5), c(cutLon, 20)]));
+    const res = prepareSplit(feature, store, createOpenKnifeLine([c(cutLon, -5), c(cutLon, 20)])).result;
     expect(res).toBeDefined();
     return res!;
   };

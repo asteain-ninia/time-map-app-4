@@ -15,7 +15,7 @@ import {
   type TimeInterval,
 } from '../../domain/affiliation/series-intervals';
 import { FEATURE_KIND, type Feature } from '../../domain/feature';
-import { directDomainReading, existenceIndexOf, existenceIntervals, recordedChildrenWithin } from '../../domain/hierarchy/existence';
+import { directDomainReading, existenceIndexOf, existenceIntervals, recordedChildrenUntil } from '../../domain/hierarchy/existence';
 import type { FeatureId } from '../../domain/ids';
 import type { FeatureHistory } from '../../domain/persistence/serialize';
 import type { Calendar } from '../../domain/time/calendar';
@@ -141,11 +141,12 @@ export function buildUnendConfirmation(args: {
     }
   }
 
-  // 戻らない下位領域。終わらせる前はこの地物の下にあったのに、試した結果の延ばした期間では、
-  // この地物を指していないもの。
+  // 戻らない下位領域。終わる直前までこの地物の下にあったのに、試した結果の延ばした期間では、
+  // この地物を指していないもの。終わるより古い年に別の所へ移っていた下位領域は、終わりを外しても
+  // 何も変わらないので言わない。
   const childLines: string[] = [];
   if (self?.kind === FEATURE_KIND.Aggregate) {
-    const children = recordedChildrenWithin(beforeIndex, intent.featureId, [{ start: entry.start, end: extended.start }]);
+    const children = recordedChildrenUntil(beforeIndex, intent.featureId, extended.start);
     for (const childId of children) {
       const own = previewHistories.find((h) => h.featureId === childId);
       const sources = own !== undefined ? [own] : previewHistories;

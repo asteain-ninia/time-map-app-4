@@ -1,4 +1,4 @@
-// 増分 8E（G-10）: 背景地図の縦横比の判定・問い・差し替えの手続きへのつなぎ。
+// G-10: 背景地図の縦横比の判定・問い・差し替えの手続きへのつなぎ。
 
 import { describe, expect, it, vi } from 'vitest';
 
@@ -60,7 +60,7 @@ describe('basemapAspectQuestion（判定は decideBasemapReplacement の 1 本�
   });
 });
 
-// 増分 8E の手直し（反証 2-4）: 補正で絵が地図の中で縮んで見える向きを板が言う。
+// 補正で絵が地図の中で縮んで見える向きを板が言う。
 describe('correctShiftAxis', () => {
   it('縦長すぎる画像（3:2）は横に余白を足すので、横方向に縮んで見える', () => {
     const q = basemapAspectQuestion({ widthPx: 300, heightPx: 200 })!;

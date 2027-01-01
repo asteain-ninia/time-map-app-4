@@ -1,8 +1,8 @@
 // 混在の合体（結合）で、結合の後も続く結ぶ対象（末端地物 T）が、後の年に集約地物になって、結合で消える結ぶ対象
 // （集約地物 R）だけを下位領域に持つ形。R が結合で居なくなると T はその年から下位領域を全て失い、T だけを下位領域に
-// 持つ上位領域 X も存在しなくなる。直す前は、自動で消える上位領域の計画（`planMergeParentChanges`）が結ぶ対象を
-// 全部見る相手から外していたので、T も X も計画に載らず、X はどの年にも存在しない記録として残った（保存の前の確認が
-// 聞き、開き直すと修復を聞かれる。ダイアログの予告も何も言わなかった）。
+// 持つ上位領域 X も存在しなくなる。自動で消える上位領域の計画（`planMergeParentChanges`）が
+// 結ぶ対象を全部見る相手から外すと、T も X も計画に載らず、X はどの年にも存在しない記録として
+// 残る（保存の前の確認が聞き、開き直すと修復を聞かれる。ダイアログの予告も何も言わない）。
 //
 // 見本は画面と同じ道で作る: 所属変更は `createLiveAffiliationBinding`、「この年で終了する」は
 // `endHereTargetOf` → `createLiveIntervalBinding`、合体（結合）は `createLiveMergeBinding`。
@@ -28,7 +28,7 @@ import { checkConsistency, neverExistingRecords } from '../../domain/persistence
 import { CAL, projectOf } from '../../domain/persistence/fixtures';
 import { checkBeforeSave } from '../../domain/persistence/pre-save';
 import { manifestToProject, projectsEqual, serialize } from '../../domain/persistence/serialize';
-import { collectRawIds } from '../../domain/promotion/materialize-over-time';
+import { collectRawIds } from '../../domain/project-ids';
 import { timePointYear } from '../../domain/time/time-point';
 import { createLiveAffiliationBinding, createLiveMergeBinding } from '../consistency-binding';
 import type { DomainRoot } from '../consistency-context';

@@ -1,4 +1,4 @@
-// 板を閉じたら、開いた所（押したボタン）へ焦点を戻す（バグ狩り 2026-11-08 の 3 回目 1-8）。
+// 板を閉じたら、開いた所（押したボタン）へ焦点を戻す。
 import { StrictMode, useRef, useState } from 'react';
 import { describe, expect, it } from 'vitest';
 import { act, fireEvent, render, screen } from '@testing-library/react';

@@ -1,11 +1,3 @@
-// 吸着した頂点の吸着先が後の年に別の位置へ動くとき、吸着した地物も **その年から先は一緒に動く**
-// （所有者の裁定 2026-11-08。G1・B154）。
-//
-// 中心の検査は「操作の順番によらない」: 「先に吸着してから後の年に吸着先を動かした」記録（共有頂点の移動が
-// その id を引く全部の記録へ錨を挿して一緒に動かす＝FR-30 の連動）と、「先に後の年で吸着先を動かしてから
-// 前の年で吸着した」記録が、錨の開始・終わり・id、引く頂点の id、頂点の座標まで同じになること。
-// 吸着の作り方は 3 つ（追加の道具、「頂点」の道具、辺に足した頂点）で、それぞれ両方の順で作って比べる。
-
 import { describe, expect, it } from 'vitest';
 
 import { createAnchor } from '../anchor';
@@ -16,7 +8,7 @@ import { createLeafFeature, referencedVertexIds } from '../feature';
 import { asAnchorId, asFeatureId, asRingId, asVertexId } from '../ids';
 import { manifestToProject, parseManifest, PARSE_OUTCOME, serialize } from '../persistence/index';
 import type { DomainProject, FeatureHistory } from '../persistence/serialize';
-import { collectRawIds } from '../promotion/materialize-over-time';
+import { collectRawIds } from '../project-ids';
 import { createShape, createTerritoryRing } from '../ring';
 import { getCalendar } from '../time/calendar';
 import { timePointYear, timePointYearMonthDay, type TimePoint } from '../time/time-point';
@@ -202,10 +194,6 @@ describe('「頂点」の道具で吸着した頂点は、吸着先が後の年�
   });
 });
 
-// 吸着先の頂点そのものが、より新しい年に別の頂点へ吸着し直される（id の付け替え）。所有者の答え（2026-11-08
-// 午後）は「ついて行く」: 吸着した頂点はその年から付け替え先の id を参照し、付け替え先の座標を持つ。その先の付け
-// 替え先の動きにも追従する。先に吸着していた場合は、付け替えの適用がその id を参照するすべての記録を付け
-// 替えるので、同じ状態になる。
 describe('吸着先の頂点が後の年に別の頂点へ吸着し直される: 吸着した頂点もその年から付け替え先を引く（順番によらない）', () => {
   it('追加の道具で吸着した頂点: 付け替えの年から付け替え先の id を引き、付け替え先がさらに動けばそれにも追う', () => {
     const s0 = add(add(emptyProject(), 0, K), 0, E);
@@ -531,10 +519,6 @@ describe('辺に足した頂点を吸着で共有先へ付けたとき、共有�
   });
 });
 
-// B213（所有者の答え 2026-11-22、案 A）: 吸着し直したかどうかを記録の形から推測していたため、次の
-// ケースではより古い年に吸着した地物を後から追加すると結果が異なった（先に追加していれば、付け替えの
-// 適用がその地物も付け替える）。現在は吸着の適用が残す情報だけを参照するので、どのケースも先に追加した場合と
-// 同じ記録になる。
 describe('B213: 吸着し直しは書き置きで読む（後から足しても先に足した場合と同じ記録）', () => {
   // 線 A・N の端 d が共有され、3000 年に A の d を線 E の e へ吸着し直す（snapDE）。
   const El = line('E', [['e', 11, 5], ['e1', 20, 5]]);

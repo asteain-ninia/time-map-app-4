@@ -51,7 +51,7 @@ interface BuildOpts {
   readonly emphasizedByAxis?: ReadonlySet<FeatureId>;
   /** FR-57: いま見ている年に錨があるか (「この年に歴史の錨を作成」の有効/無効だけを決める任意の入力)。 */
   readonly hasAnchorAtCurrentTime?: boolean;
-  /** 対象の印（増分 7）。 */
+  /** 対象の印。 */
   readonly marked?: ReadonlySet<FeatureId>;
 }
 

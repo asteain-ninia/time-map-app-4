@@ -1,5 +1,5 @@
-// U26 component a11y test (jsdom): the継承先選択モーダル keyboard handling
-// (第5次バグハント MEDIUM / a11y). Verifies focus-on-mount, Esc = 分断線へ戻る, and the
+// U26 component a11y test (jsdom): the継承先選択モーダル keyboard handling.
+// Verifies focus-on-mount, Esc = 分断線へ戻る, and the
 // Tab / Shift+Tab focus trap (背面へ抜けない) added via the shared trap helper.
 
 import { describe, expect, it, vi } from 'vitest';
@@ -75,8 +75,8 @@ describe('InheritorModal keyboard a11y (第5次バグハント / a11y)', () => {
     expect(onCancel).not.toHaveBeenCalled();
   });
 
-  // 範囲8・止める指摘: 暗い覆いを押すとフォーカスが body へ移り、Escape が画面にもツールにも
-  // 届かなくなっていた。覆いを押したらフォーカスを画面へ戻す。
+  // 暗い覆いを押してフォーカスが body へ移ると、Escape が画面にもツールにも
+  // 届かなくなる。覆いを押したらフォーカスを画面へ戻す。
   it('覆いを押すと焦点が画面へ戻り、Escape が効く', () => {
     const onBack = vi.fn();
     renderModal({ onBack });
@@ -111,9 +111,9 @@ describe('InheritorModal keyboard a11y (第5次バグハント / a11y)', () => {
     expect(document.activeElement).toBe(last);
   });
 
-  // HB4-1: this suite only ever exercised keyboard behaviour, so「四角だけ出る」
-  // (every piece falling outside the viewBox) went unnoticed. One drawing
-  // assertion over the now northern-hemisphere fixture closes that gap here too.
+  // Keyboard behaviour alone would not catch「四角だけ出る」(every piece falling
+  // outside the viewBox). One drawing assertion over the northern-hemisphere
+  // fixture closes that gap here too.
   it('每片が viewBox 内に描かれる (HB4-1 —「四角だけ出る」回帰ロック)', () => {
     renderModal();
     const raw = screen.getByTestId('knife-preview').getAttribute('viewBox') ?? '';
@@ -127,7 +127,7 @@ describe('InheritorModal keyboard a11y (第5次バグハント / a11y)', () => {
       const d = screen.getByTestId(`knife-preview-${String(i)}`).getAttribute('d') ?? '';
       // 数値パターンは指数表記を受けること: `pathFor` は `${-c.lat}` 補間なので
       // |lat| < 1e-6 の頂点は `-1e-7` と出る。`-?[\d.]+` だとそれを `-1` と誤読し、
-      // 下の内包アサーションが嘘をつく(HB4-1 レビュー指摘 #3)。
+      // 下の内包アサーションが嘘をつく。
       const num = String.raw`-?[\d.]+(?:[eE][-+]?\d+)?`;
       const ys = [...d.matchAll(new RegExp(String.raw`[ML]\s*${num}\s+(${num})`, 'g'))].map((m) =>
         Number(m[1]),
@@ -171,7 +171,7 @@ describe('InheritorModal — 増分 8B（V10 / N-09）', () => {
       />,
     );
     const path = screen.getByTestId('knife-preview-0');
-    // 外周と穴の 2 本の部分路（M が 2 つ）。旧版は外周 1 本だけだった。
+    // 外周と穴の 2 本の部分路（M が 2 つ）。外周 1 本だけにすると穴が描かれない。
     expect((path.getAttribute('d') ?? '').match(/M/g)).toHaveLength(2);
     expect(path.getAttribute('fill-rule')).toBe('evenodd');
   });

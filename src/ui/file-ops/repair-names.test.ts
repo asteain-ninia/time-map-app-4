@@ -1,6 +1,6 @@
 // 修復ダイアログの呼び名（増分 8D の手直し / N-22・設計書 §H.1）。
 //
-// 名前のある地物は名前で、名前が空・ID と同じ地物は「名前のない面（1500年に作成）」の形で
+// 名前のある地物は名前で、名前が空・ID と同じ地物は「名前のない地物（1500年に作成）」の形で
 // 1 件ずつ見分けられるように呼ぶ。歴史の行は「〈名前〉の歴史」、孤立した歴史は中に入っている
 // 地物の名前で呼ぶ。同じ名前の地物は作成年で見分ける。
 
@@ -69,15 +69,15 @@ describe('buildRepairNamer', () => {
   const namer = buildRepairNamer(PROJECT);
 
   it('名前はいちばん新しい年のもの・年は最初に現れた年・種類は面/線/点', () => {
-    expect(namer.featureInfo(id('f-1'))).toEqual({ name: 'アルラーク国', kindLabel: '面', createdAt: timePointYear(1200) });
+    expect(namer.featureInfo(id('f-1'))).toEqual({ name: 'アルラーク国', kindLabel: '地物', createdAt: timePointYear(1200) });
     expect(namer.featureInfo(id('f-3'))).toEqual({ name: null, kindLabel: '線', createdAt: timePointYear(1600) });
     expect(namer.featureInfo(id('f-4')).kindLabel).toBe('点');
-    expect(namer.featureInfo(id('f-5')).kindLabel).toBe('面');
+    expect(namer.featureInfo(id('f-5')).kindLabel).toBe('地物');
     expect(namer.featureInfo(id('nowhere'))).toEqual({ name: null, kindLabel: '地物', createdAt: null });
   });
 
-  it('名前が空・ID と同じなら「名前のない面（1500年に作成）」（設計書 §H.1）', () => {
-    expect(repairTargetLabel(namer.featureInfo(id('f-2')))).toBe('名前のない面（1500年に作成）');
+  it('名前が空・ID と同じなら「名前のない地物（1500年に作成）」（設計書 §H.1）', () => {
+    expect(repairTargetLabel(namer.featureInfo(id('f-2')))).toBe('名前のない地物（1500年に作成）');
     expect(repairTargetLabel(namer.featureInfo(id('f-3')))).toBe('名前のない線（1600年に作成）');
     expect(repairTargetLabel(namer.featureInfo(id('f-1')))).toBe('アルラーク国');
   });
@@ -100,7 +100,7 @@ describe('buildRepairNamer', () => {
       detail: 'owner-feature-absent',
     };
     expect(describeInconsistency(inc, namer)).toBe(
-      `${INCONSISTENCY_LABELS[INCONSISTENCY.OrphanHistory]}（対象: 持ち主のない歴史（中の地物: ラヴィエンド・ウィル同君王国、北州、名前のない面（1000年に作成） ほか 1 件））`,
+      `${INCONSISTENCY_LABELS[INCONSISTENCY.OrphanHistory]}（対象: 持ち主のない歴史（中の地物: ラヴィエンド・ウィル同君王国、北州、名前のない地物（1000年に作成） ほか 1 件））`,
     );
   });
 
@@ -184,7 +184,7 @@ describe('buildRepairNamer', () => {
       featureNames: ['f-2', 'f-3'],
     };
     expect(describeInconsistency(inc, namer)).toBe(
-      `${INCONSISTENCY_LABELS[INCONSISTENCY.TerminalExclusion]}（対象: 名前のない面（1500年に作成）、名前のない線（1600年に作成））`,
+      `${INCONSISTENCY_LABELS[INCONSISTENCY.TerminalExclusion]}（対象: 名前のない地物（1500年に作成）、名前のない線（1600年に作成））`,
     );
   });
 });
@@ -199,7 +199,7 @@ describe('修復ダイアログの呼び名は重なり解決と同じ規則を�
   const namer = buildRepairNamer(PROJECT);
 
   it('見えない文字だけの名前は名前と見なさず、紀元前の年は「紀元前300年」と書く', () => {
-    expect(repairTargetLabel(namer.featureInfo(id('z-1')))).toBe('名前のない面（紀元前300年に作成）');
+    expect(repairTargetLabel(namer.featureInfo(id('z-1')))).toBe('名前のない地物（紀元前300年に作成）');
   });
 
   it('同じ名前を年で見分けるときも、年の書き方は同じ', () => {

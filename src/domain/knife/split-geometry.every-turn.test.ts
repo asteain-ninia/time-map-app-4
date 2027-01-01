@@ -9,7 +9,7 @@ import type { GeoMultiPolygon } from '../geometry/index';
 import { coord, drawn, hole, leaf, store, territory } from '../ring-edit/fixtures';
 import { box, type Point } from './fixtures';
 import { createClosedKnifeLine, createOpenKnifeLine } from './knife-line';
-import { checkSplittable, executeSplit, SPLIT_CHECK_STATUS, SPLIT_REJECT } from './split-geometry';
+import { checkSplittable, prepareSplit, SPLIT_CHECK_STATUS, SPLIT_REJECT } from './split-geometry';
 
 type Kind = 'open' | 'closed';
 interface Ring {
@@ -45,11 +45,11 @@ const knife = (kind: Kind, line: readonly Point[], shift = 0) => {
   const points = drawn(line.map(([lon, lat]): Point => [lon + shift, lat]));
   return kind === 'open' ? createOpenKnifeLine(points) : createClosedKnifeLine(points);
 };
-/** 下見が描く片（`checkSplittable`）と確定が使う片（`executeSplit`）。切れなければ断りの理由。 */
+/** 下見が描く片（`checkSplittable`）と確定が使う片（`prepareSplit(...).result`）。切れなければ断りの理由。 */
 function split(rings: readonly Ring[], kind: Kind, line: readonly Point[], shift = 0) {
   const { feature, vertices } = country(rings);
   const check = checkSplittable(feature, vertices, knife(kind, line, shift));
-  const result = executeSplit(feature, vertices, knife(kind, line, shift));
+  const result = prepareSplit(feature, vertices, knife(kind, line, shift)).result;
   if (check.status !== SPLIT_CHECK_STATUS.Splittable) {
     expect(result).toBeUndefined();
     return { reason: check.reason, pieces: undefined, cuts: [] };

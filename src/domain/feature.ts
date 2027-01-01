@@ -387,11 +387,6 @@ export function visibleFeatureName(feature: Pick<Feature, 'id' | 'attributes'>):
   return name;
 }
 
-/** 最上位か（上位領域が無いか）。 */
-export function isTopLevel(feature: Feature): boolean {
-  return feature.parentId === undefined;
-}
-
 // ここから下の `with…` は、地物の種類を変えずに 1 つの欄を書き換える。`undefined` を渡すと、
 // 任意の欄は無くなる。
 
@@ -502,16 +497,17 @@ export function withColor<F extends Feature>(feature: F, color: F['color']): F {
 }
 
 /**
- * 入力欄などの値から、色を作り直す。境界色を使うのは面情報だけで、`values` に無ければ、いまの
- * 境界色を残す。
+ * 入力欄などの値から、色を作り直す。境界色と自動配色の許可を使うのは面情報だけで、
+ * `values` に無ければ、いまの値を残す。
  */
 export function withColorValues(
   feature: Feature,
-  values: CommonColorInfo & { readonly borderColor?: Color | undefined },
+  values: CommonColorInfo & { readonly autoColorEnabled?: boolean | undefined; readonly borderColor?: Color | undefined },
 ): Feature {
   const common = pointLineColorOf(values);
   return isAreaFeature(feature)
-    ? withColor(feature, { ...common, borderColor: values.borderColor ?? feature.color.borderColor })
+    ? withColor(feature, { autoColorEnabled: values.autoColorEnabled ?? feature.color.autoColorEnabled, ...common,
+        borderColor: values.borderColor ?? feature.color.borderColor })
     : withColor(feature, common);
 }
 

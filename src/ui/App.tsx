@@ -8,20 +8,17 @@ import { useStore } from 'zustand';
 import { EditProcessHost, type StartEditProcess } from './EditProcessHost';
 import { readAddDrawingSelectionBaseline, readProjectDrawing, usePausedChange, useProjectDrawing } from './shell/project-drawing';
 import { ImpactConfirmDialog } from './shell/ImpactConfirmDialog';
-import { activeHeldDrawingTarget, deleteTargetsHeldDrawing, drawingReplacedWhileWaiting, selectionDisplacesDrawing, type HeldDrawingTarget } from './shell/draft-selection';
+import { activeHeldDrawingTarget, selectionDisplacesDrawing } from './shell/draft-selection';
 
-import { createSessionStore, TIME_CHANGE_SOURCE, type MoveTime, type SessionStore } from './state/store';
+import { createSessionStore, type MoveTime } from './state/store';
 import { EDIT_MODE, type ToolId } from './state/session';
-import { TOOL_ID, TOOL_KEY_COMMANDS, isAddTool } from './shell/tools';
+import { TOOL_ID, isAddTool } from './shell/tools';
 import {
   APP_STRINGS,
-  DRAFT_DISCARD_STRINGS,
-  SENTENCE_END,
   STATUS_STRINGS,
 } from './shell/strings';
 import { resolveGoverningSeries } from './time/governing-series';
-import { DRAFT_LOSS_CAUSE, type DraftLossCause } from './shell/useDraftTimeGate';
-import { DRAG_CANCEL_CAUSE, type DragYearHost } from './map/drag-year';
+import { useDraftLossNotices, useResultNotices, type DeleteToolResult } from './useEditNotices';
 import {
   AGGREGATE_MOVE_BLOCK,
   aggregateMoveAt,
@@ -34,7 +31,7 @@ import {
   type AggregateMoveBlock,
   type CarriedEdit,
 } from './map/aggregate-move';
-import { AppShell, SIDEBAR_SECTION, isEditingCommand } from './shell';
+import { AppShell, SIDEBAR_SECTION } from './shell';
 import { buildSidebarContent } from './shell/SidebarContent';
 import { DetailPanels } from './property';
 import { closePanel } from './property/detail-panels';
@@ -45,6 +42,7 @@ import { Timeline } from './timeline/Timeline';
 import { formatTimePoint } from './timeline/time-display';
 import { CommandRegistry } from './shell/commands';
 import { deferredIntentStillCurrent } from './shell/deferred-intent';
+import { navigationDraftGuard } from './property/navigation-draft-guard';
 import './shell/shell.css';
 import './property/property.css';
 import './file-ops/file-ops.css';
@@ -57,7 +55,8 @@ import { ErrorBoundary } from './discovery/index';
 import { useDiagnosticLogger } from './discovery/useDiagnosticLogger';
 import { DisplayOptionsSlot } from './discovery/DisplayOptions';
 import { JumpPalette } from './discovery/JumpPalette';
-import { LEDGER_COMMAND, LedgerCommandStore } from './discovery/ledger-commands';
+import { LedgerCommandStore } from './discovery/ledger-commands';
+import { useLedgerCommands } from './useLedgerCommands';
 import { LedgerFilterFocusStore } from './discovery/ledger-focus';
 import { LEDGER_STRINGS } from './discovery/strings';
 import type { DomainProject } from '../domain/persistence/index';
@@ -71,12 +70,12 @@ import {
 } from './file-ops/index';
 import { useBasemapReplace } from './file-ops/useBasemapReplace';
 import { useWindowCloseGuard } from './file-ops/useWindowCloseGuard';
+import { useDocumentLoadGuard } from './file-ops/useDocumentLoadGuard';
 import type { ZoomRange } from '../render/camera';
 
 import type { ScreenToWorld } from './shell/tool-ports';
 import type { AddHostPorts } from './add/host-ports';
 import { AddDraftStore } from './add/add-draft-store';
-import { ADD_STRINGS, type SaveNavigationKind } from './add/strings';
 import { ToolOptionBar } from './shell/ToolOptionBar';
 import type { Camera as RenderCameraInput, Viewport } from '../render';
 import {
@@ -105,7 +104,6 @@ import {
 import { useSurveyLineCommands } from './survey/useSurveyLineCommands';
 import './survey/survey.css';
 import { HelpToolsController } from './help-tools/HelpToolsController';
-import { buildMarkedHighlight } from '../render/reaffiliation-batch';
 import { ConflictResolutionModal } from './conflict/ConflictResolutionModal';
 import './conflict/conflict.css';
 import { participantFillColor } from './conflict/participant-color';
@@ -137,13 +135,7 @@ import {
   featureByIdAt,
   featuresAt,
 } from './live-lookup';
-import {
-  buildVertexDeletePlan,
-  reappearsAfterSliceDelete,
-  sliceDeleteEmptiedNotice,
-  runEditDelete,
-  type EditDeleteSelection,
-} from './vertex-delete';
+import { isVertexDeleteSelection, reappearsAfterSliceDelete, sliceDeleteEmptiedNotice } from './vertex-delete';
 import { createLiveExistenceResolver } from './live-existence';
 import { createLiveGrabbabilityResolver } from './live-grabbability';
 import type { ZoomDirection } from './map/keyboard-zoom';
@@ -152,17 +144,14 @@ import { AppIdentity } from './shell/AppIdentity';
 import { StatusBarContent } from './shell/StatusBarContent';
 import {
   StatusMessageStore,
-  moveTrailerKey,
-  stageDraftDiscardMoveTrailer,
   type StatusMessage,
 } from './shell/status-message';
-import { RESULT_STRINGS } from './shell/command-result';
-import { markedDrawInputs } from './discovery/marked-shapes';
+import { useMarkedHighlight } from './discovery/useMarkedHighlight';
 import { buildWindowTitle, fileNameOf } from './shell/status-format';
 import type { SaveStatus } from './file-ops/save-context';
 import { OptionBar } from './shell/OptionBar';
 import { ClippedNotice } from './shell/ClippedNotice';
-import { OptionBarStore, type OptionBarAction } from './shell/option-bar';
+import { OptionBarStore } from './shell/option-bar';
 import { PersistentOptionSlot } from './shell/PersistentOptionSlot';
 import {
   FOCUS_OWNER,
@@ -184,16 +173,11 @@ import { startAppSettingsSync, type AppSettingsPrefsPort, type AppSettingsSync }
 import { DepthOptions } from './map/DepthOptions';
 import { MapViewControls } from './map/MapViewControls';
 import { VertexCandidateList } from './map/VertexCandidateList';
-import { VertexCandidateStore } from './map/vertex-candidates';
+import { VertexCandidateStore, type VertexSelectionView } from './map/vertex-candidates';
 import { HandleCapNotice } from './map/HandleCapNotice';
 import './map/grid-toggle.css';
 import { buildForest, leafDescendantIds } from '../domain/hierarchy/forest';
-import { forecastDeleteForRoot } from './delete-forecast';
-import {
-  PROPERTY_STRINGS,
-  buildDeleteImpactView,
-  type DeleteImpactView,
-} from './property/index';
+import { PROPERTY_STRINGS } from './property/index';
 import { PropertyDraftStatusStore } from './property/draft-status';
 import { LedgerDraftStatusStore } from './discovery/ledger-draft-status';
 import { SettingsDraftStatusStore } from './settings/settings-draft-status';
@@ -206,6 +190,7 @@ import {
   type MenuItemKind,
 } from '../domain/context-menu/index';
 import { launchMenuItem } from './context-menu-launch';
+import { CONTEXT_MENU_ITEM_MESSAGES } from '../domain/context-menu/item-messages';
 import { maybeComposeAutoRecolor } from './coloring/recolor-binding';
 import { createDetailValuesReader } from './property/derived-values';
 import { projectSettingsOfRoot } from './file-ops/ui-settings-bridge';
@@ -222,7 +207,6 @@ import type { MountTransients } from './map/mount/shared';
 import {
   createSharedIdMint,
   createAddBootstrap,
-  absentSelectionAt,
 } from './tool-bootstraps';
 import { asRingId, asVertexId, idToString } from '../domain/ids';
 import { featureDisplayName } from '../domain/feature';
@@ -234,10 +218,9 @@ import {
 import type { TimePoint } from '../domain/time/time-point';
 import {
   createVertexDeleteBinding,
-  setConsistencyProcessGate,
   type LiveConsistencyBinding,
 } from './consistency-binding';
-import { tryCreateDeleteFeatureCommandForRoot, type DeleteFeatureCommand } from './delete-feature-command';
+import type { DeleteFeatureCommand } from './delete-feature-command';
 import { useBulkKindLabelCommands } from './useBulkKindLabelCommands';
 import type { FeatureId, RingId, VertexId } from '../domain/ids';
 import type { FeatureSnapshot as RingFeatureSnapshot } from '../domain/editing/index';
@@ -250,7 +233,7 @@ import { useToolDrawSinks } from './map/useToolDrawSinks';
 import { useDetailPanels } from './property/useDetailPanels';
 import { useToolPreviewNotices } from './useToolPreviewNotices';
 import { captureCurrentFor, type ConflictPending, editConflictPending, useConflictHandlers } from './useConflictHandlers';
-import { projectedHeldDrawingLoss, useToolHost } from './useToolHost';
+import { useToolHost } from './useToolHost';
 import {
   useAnchorIntervalDispatch,
   usePropertyEditDispatch,
@@ -264,32 +247,19 @@ import { useEndHere } from './property/useEndHere';
 import { useContextMenuActions } from './useContextMenuActions';
 import { useEditHistory, useUndoRedoCommands } from './state/useEditHistory';
 import { createDraftVanishGuard } from './property/draft-vanish-guard';
+import { useToolCommands } from './shell/useToolCommands';
 import { useViewCommands } from './shell/useViewCommands';
 import { setShellLocked } from './shell/useShell';
 import { useFocusCamera } from './map/useFocusCamera';
 import { useMapDisplayCommands } from './map/useMapDisplayCommands';
-import {
-  AppConfirmDialogs,
-  type PendingFeatureDelete,
-  type PendingVertexDelete,
-} from './shell/AppConfirmDialogs';
+import { AppConfirmDialogs } from './shell/AppConfirmDialogs';
+import { useFeatureDelete, useDeleteFunnel, useDeleteRequest, useResolveDeleteImpact } from './useDeleteFlow';
 import { useKeyboardHolders, useKeyboardOwnership } from './shell/useKeyboardOwnership';
 import { ActiveFeatureMarker, SessionModeMarker } from './e2e/AppStateMarkers';
 
 // 文書のルート。保存と読み込みの対象と同じ {@link DomainProject}。追加・分割などのツールは型引数で
 // 受け取り、中身には触れない。
 type DomainRoot = DomainProject;
-
-function deleteWouldLoseHeldDrawing(
-  before: SessionStore<DomainRoot>,
-  featureId: FeatureId,
-  command: Command<DomainRoot>,
-  held: HeldDrawingTarget | null,
-  drawing: ReturnType<typeof readProjectDrawing>,
-): boolean {
-  return held !== null && deleteTargetsHeldDrawing(featureId, held, before.activeTool, drawing) &&
-    projectedHeldDrawingLoss({ ...before, domain: command.execute(before.domain).state }, held);
-}
 
 export function App(): JSX.Element {
   // ストアが選択の見直しなどで参照する、現在のルートへの参照。ストアを作成する時点ではストア自身を
@@ -380,13 +350,11 @@ export function App(): JSX.Element {
   const draftingToolsRef = useRef<readonly DraftingTool[]>([]);
   /** 確認の板が開いた瞬間に呼ぶ、地図の入力の口（地図が載っているあいだだけ入っている）。 */
   const boardOpenedRef = useRef<(() => void) | null>(null);
-  // ドラッグ中の年（`map/drag-year.ts`）。地図の入力の側が呼び、ここで再生と状態行につなぐ。
-  const dragYearHostRef = useRef<DragYearHost | null>(null);
-  const stopPlaybackRef = useRef<(() => boolean) | null>(null);
   // レールの外から年を移る口。実体は時刻レールが入れ、移ったことを状態行へ言う。
   const moveTimeRef = useRef<MoveTime | null>(null);
   const moveTime = useCallback<MoveTime>(
-    (time, source, andThen) => (moveTimeRef.current ?? store.getState().setCurrentTime)(time, source, andThen),
+    (time, source, andThen, options) =>
+      (moveTimeRef.current ?? store.getState().setCurrentTime)(time, source, andThen, options),
     [store],
   );
   // 読み込みを始めた瞬間に呼ぶ、地図の入力の口（地図が載っているあいだだけ入っている）。
@@ -436,7 +404,9 @@ export function App(): JSX.Element {
   vertexCandidateStoreRef.current ??= new VertexCandidateStore();
   const vertexCandidateStore = vertexCandidateStoreRef.current;
   /** 候補一覧から選んだ頂点を選択にする（マウント後に結線される late-bound）。 */
-  const selectVertexRef = useRef<((featureId: FeatureId, vertexId: VertexId) => void) | null>(
+  const selectVertexRef = useRef<
+    ((featureId: FeatureId, vertexId: VertexId, shiftBase?: VertexSelectionView) => void) | null
+  >(
     null,
   );
 
@@ -528,184 +498,22 @@ export function App(): JSX.Element {
       sync();
     };
   }, [store]);
-  // 引いている最中にファイルを開いた・新規にした（描画のあとで言う）。
-  const dragCancelledByLoadRef = useRef(false);
-  const loadStartNonceRef = useRef(0);
-  const onLoadActivity = useCallback(
-    (active: boolean): void => {
-      const nonce = store.getState().projectLoadNonce;
-      if (active) {
-        loadStartNonceRef.current = nonce;
-        loadStartedRef.current?.();
-        return;
-      }
-      // 中止か失敗なら反映は無いので、反映の後に出す文は要らない。
-      if (nonce !== loadStartNonceRef.current) return;
-      dragCancelledByLoadRef.current = false;
-      // もう断っていないので、断りの文を残さない。
-      if (statusMessageStore.get()?.text === APP_STRINGS.editRefusedDuringLoad) statusMessageStore.clear();
-    },
-    [store, statusMessageStore],
+  const { onLoadActivity, dragCancelledByLoadRef } = useDocumentLoadGuard(
+    store, registry, statusMessageStore, loadStartedRef,
   );
-  // 読み込み中に断った操作を状態行に出す。確定の経路には、記録の後で成功の文を出すものがあるので、
-  // 同じ処理が終わってから上書きする。
-  useEffect(
-    () =>
-      store.getState().addLoadRefusalListener(() => {
-        queueMicrotask(() => {
-          if (store.getState().documentLoadActive) {
-            statusMessageStore.notice(APP_STRINGS.editRefusedDuringLoad);
-          }
-        });
-      }),
-    [store, statusMessageStore],
-  );
-  useEffect(
-    () =>
-      registry.setDispatchGate((id) => isEditingCommand(id) && store.getState().refuseEditDuringLoad()),
-    [registry, store],
-  );
-  useEffect(
-    () =>
-      setConsistencyProcessGate(() =>
-        store.getState().refuseEditDuringLoad() ? APP_STRINGS.editRefusedDuringLoad : null,
-      ),
-    [store],
-  );
-  const dragLoadNonce = useStore(store, (s) => s.projectLoadNonce);
-  useEffect(() => {
-    if (!dragCancelledByLoadRef.current) return;
-    dragCancelledByLoadRef.current = false;
-    // 読み込みは状態行を消してから結果を出すので、いま出ている文は同じ読み込みのもの。
-    // 上書きせず後ろへ続ける。
-    statusMessageStore.noticeAfter(APP_STRINGS.dragCancelledByProject);
-  }, [dragLoadNonce, statusMessageStore]);
-  // 下書きを捨てたときの文。続けて選択を解除したときは、同じ文の後ろへ続ける。
-  const selectionDiscardNoticeRef = useRef<string | null>(null);
-  // 終了や歴史の錨の作成で選択が変わると、次の描画で下書きの破棄の知らせが届く。それを確定の結果の
-  // 後ろへ続けるために控える。
-  const operationResultRef = useRef<StatusMessage | null>(null);
-  // すべての年からの削除でツールが同じ面を手放す描画では、削除を知らせた文を残す。
-  const deleteResultRef = useRef<DeleteToolResult | null>(null);
-  const onToolDraftDiscarded = useCallback(
-    (count: number) => {
-      const text = ADD_STRINGS.draftDiscarded(count);
-      const operationResult = operationResultRef.current;
-      if (operationResult !== null && statusMessageStore.get() === operationResult) {
-        statusMessageStore.noticeAfter(text);
-        operationResultRef.current = statusMessageStore.get();
-      } else {
-        statusMessageStore.notice(text);
-      }
-      selectionDiscardNoticeRef.current = statusMessageStore.get()?.text ?? null;
-    },
-    [statusMessageStore],
-  );
-  // 設定の補正で出した文とその年（同じ補正で起きたことを、同じ文の後ろへ続けるために覚える）。
-  const rangeClampNoticeRef = useRef<{ readonly text: string; readonly timeKey: string } | null>(null);
-  /**
-   * 年の補正と同時に起きたこと（チェックが外れた、対象を手放した）を、同じ年にいる間なら補正の
-   * 文の後ろへ続ける。別々に出すと、補正の文が上書きされて読めない。
-   */
-  const noticeAfterRangeClamp = useCallback(
-    (text: string, time: TimePoint): void => {
-      const clamp = rangeClampNoticeRef.current;
-      const timeKey = moveTrailerKey(time);
-      if (clamp === null || clamp.timeKey !== timeKey || statusMessageStore.get()?.text !== clamp.text) {
-        statusMessageStore.notice(text);
-        return;
-      }
-      const joined = `${clamp.text}${text}`;
-      rangeClampNoticeRef.current = { text: joined, timeKey };
-      statusMessageStore.notice(joined);
-    },
-    [statusMessageStore],
-  );
-  /**
-   * 確定（設定の［保存］・取り消し・やり直し）を実行し、途中で年の補正の文が出ていたら、
-   * 結果の文の後で出し直す。補正の文は処理の途中で出るので、そのままでは結果の文に上書きされる。
-   */
-  const keepRangeClampNotice = useCallback(
-    (commit: () => void): void => {
-      const before = rangeClampNoticeRef.current;
-      commit();
-      const clamp = rangeClampNoticeRef.current;
-      if (clamp !== null && clamp !== before) statusMessageStore.notice(clamp.text);
-    },
-    [statusMessageStore],
-  );
-  // 年の移動・設定の補正・読み込みで捨てた下書きを知らせる。年の移動では、移動の知らせに
-  // 上書きされないよう、後ろへ続ける文としても控える。
-  const onToolDraftLost = useCallback(
-    (what: string, cause: DraftLossCause, time: TimePoint) => {
-      switch (cause) {
-        case DRAFT_LOSS_CAUSE.TimeMoved:
-          statusMessageStore.notice(what);
-          stageDraftDiscardMoveTrailer(statusMessageStore, time, what);
-          return;
-        case DRAFT_LOSS_CAUSE.RangeClamped: {
-          const text = DRAFT_DISCARD_STRINGS.rangeClampedDiscarded(formatTimePoint(time), what);
-          rangeClampNoticeRef.current = { text, timeKey: moveTrailerKey(time) };
-          statusMessageStore.notice(text);
-          return;
-        }
-        case DRAFT_LOSS_CAUSE.ProjectSwitched:
-          // いま出ている文は同じ読み込みのものなので、上書きせず後ろへ続ける。複数の下書きを同時に
-          // 捨てても、全部読める。
-          statusMessageStore.noticeAfter(DRAFT_DISCARD_STRINGS.projectSwitchedDiscarded(what));
-          return;
-        case DRAFT_LOSS_CAUSE.SelectionMoved:
-        case DRAFT_LOSS_CAUSE.ToolSwitched:
-          selectionDiscardNoticeRef.current = what;
-          statusMessageStore.notice(what);
-          return;
-      }
-    },
-    [statusMessageStore],
-  );
-  const onAddPendingNavigationLost = useCallback((kind: SaveNavigationKind) => {
-    // 地物の追加の結果の後ろへ続け、保存自体は成功したという文も残す。
-    statusMessageStore.noticeAfter(ADD_STRINGS.saveNavigationNotApplied(kind));
-  }, [statusMessageStore]);
-  // ツールの対象がこの年に存在しなくなり、手放したことを知らせる。移動の知らせに
-  // 上書きされないよう、後ろへ続ける文としても控える。
-  const announceToolTargetGone = useCallback(
-    (targetId: FeatureId, goneText: string) => {
-      const s = store.getState();
-      const time = s.currentTime;
-      // 面がこの年に存在するなら、消えたのではなく非表示で描かれなくなっただけなので、文を分ける。
-      const hidden = featureByIdAt(s.domain, time, targetId) !== undefined;
-      const result = statusMessageStore.get();
-      const deletion = deleteResultRef.current;
-      if (!hidden && deletion !== null && deletion.targetId === targetId &&
-          deletion.domain === s.domain && deletion.time === time && deletion.message === result) {
-        deleteResultRef.current = null;
-        return;
-      }
-      const text = hidden ? APP_STRINGS.toolTargetReleasedHidden : goneText;
-      const shown = result?.text;
-      if (operationResultRef.current !== null && result === operationResultRef.current) {
-        statusMessageStore.noticeAfter(text);
-        operationResultRef.current = statusMessageStore.get();
-      } else if (hidden && shown !== undefined && shown === selectionDiscardNoticeRef.current) {
-        // 一覧で選んで下書きを捨てた直後なら、捨てたことが読めるように同じ文の後ろへ続ける。
-        statusMessageStore.notice(`${shown}${text}`);
-      } else {
-        noticeAfterRangeClamp(text, time);
-      }
-      statusMessageStore.stageMoveTrailer(moveTrailerKey(time), text);
-    },
-    [noticeAfterRangeClamp, statusMessageStore, store],
-  );
-  const onToolTargetGone = useCallback(
-    (targetId: FeatureId) => announceToolTargetGone(targetId, APP_STRINGS.toolTargetGoneByTime),
-    [announceToolTargetGone],
-  );
-  // 所属変更の対象は国（集約地物）のことが多いので、面でなく地物と書く。
-  const onReparentTargetGone = useCallback(
-    (targetId: FeatureId) => announceToolTargetGone(targetId, APP_STRINGS.toolFeatureTargetGoneByTime),
-    [announceToolTargetGone],
-  );
+  const {
+    dragYearHostRef,
+    stopPlaybackRef,
+    operationResultRef,
+    deleteResultRef,
+    onToolDraftDiscarded,
+    noticeAfterRangeClamp,
+    keepRangeClampNotice,
+    onToolDraftLost,
+    onAddPendingNavigationLost,
+    onToolTargetGone,
+    onReparentTargetGone,
+  } = useDraftLossNotices(store, statusMessageStore, dragCancelledByLoadRef);
 
   // 測量の線の右クリックメニューの項目と、線の削除・直前に消した線を戻す操作。
   const { restoreRemovedSurveyLine, surveyRestoreActionRef, surveyMenuItemsFor, removeSurveyLine } =
@@ -713,38 +521,8 @@ export function App(): JSX.Element {
 
   const { toolPointUndoAvailable, onToolPointUndoChange, undoToolPoint, hasToolPointUndo } = useToolPointUndo();
 
-  // 編集の結果を状態行へ渡す唯一の口。
-  const announceResult = useCallback(
-    (text: string): void => {
-      statusMessageStore.success(text);
-    },
-    [statusMessageStore],
-  );
-  /** 直前に出した結果の後ろへ文を続ける（{@link announceResult} の直後に使う）。 */
-  const announceAfterResult = useCallback(
-    (text: string): void => {
-      statusMessageStore.noticeAfter(text);
-    },
-    [statusMessageStore],
-  );
-
-  /**
-   * 断りの理由を、状態行の「直前の結果」と、長い文も読めるオプションバーの両方に出す。
-   * ツールを選んでいなくても出る。
-   */
-  const announceRefusal = useCallback(
-    (text: string | null, actions: readonly OptionBarAction[] = []): void => {
-      // `null` は前の断りを取り下げる。やり直して通ったのに理由が残ると、直っていないように読める。
-      // 状態行の「直前の結果」は消さない。
-      if (text === null) {
-        optionBarStore.setNextStep(null);
-        return;
-      }
-      statusMessageStore.failure(text);
-      optionBarStore.setNextStep(text, actions, null, true);
-    },
-    [statusMessageStore, optionBarStore],
-  );
+  const { announceResult, announceAfterResult, announceRefusal } =
+    useResultNotices(statusMessageStore, optionBarStore);
 
   // いまの保存先と最後に保存できた時刻。ウィンドウのタイトルと状態行が読む。
   const [saveStatus, setSaveStatus] = useState<SaveStatus>({
@@ -962,6 +740,10 @@ export function App(): JSX.Element {
   const propertyDraftStatusRef = useRef<PropertyDraftStatusStore | null>(null);
   propertyDraftStatusRef.current ??= new PropertyDraftStatusStore();
   const propertyDraftStatus = propertyDraftStatusRef.current;
+  useEffect(() => store.getState().setNavigationDraftGate(navigationDraftGuard(
+    store, propertyDraftStatus, calendar,
+    () => statusMessageStore.failure(PROPERTY_STRINGS.draftDiscardChangedContext),
+  )), [store, propertyDraftStatus, calendar, statusMessageStore]);
   // 地物一覧で編集中の下書き。文書を入れ替える前の確認の対象に入れるため、一覧とファイル操作で
   // 共有する。
   const ledgerDraftStatusRef = useRef<LedgerDraftStatusStore | null>(null);
@@ -1045,70 +827,7 @@ export function App(): JSX.Element {
     surveyDrawSink,
   } = useToolDrawSinks(rendererRef);
 
-  /**
-   * チェックを付けた地物を地図で強調する。ツールを降りても消えないよう、ツールの層とは別の
-   * 枠（`drawMarked`）に描く。形は確定済みの描画と同じ `leafShapeAt` で求める。
-   */
-  // 根と年を App で購読すると、年を動かすたびに App 全体が描き直しになる。だから
-  // `store.subscribe` で変化を拾う。
-  useEffect(() => {
-    const paint = (): void => {
-      const s = store.getState();
-      rendererRef.current?.drawMarked(
-        buildMarkedHighlight(markedDrawInputs(s.domain, s.currentTime, s.ledger.marked)),
-      );
-    };
-    paint();
-    let lastDomain = store.getState().domain;
-    let lastTime = store.getState().currentTime;
-    return store.subscribe((s) => {
-      if (s.domain === lastDomain && s.currentTime === lastTime) return;
-      const timeMoved = s.currentTime !== lastTime;
-      lastDomain = s.domain;
-      lastTime = s.currentTime;
-      // その年に存在しない地物のチェックを外す。存在しない地物を数えると、表示の件数と、
-      // まとめて直せる件数が食い違う。外した件数は、移動の知らせに上書きされないよう後ろへ続ける
-      // 文として控え、移動の知らせを通らない再生などのために、ここでも出す。
-      if (timeMoved) statusMessageStore.clearMoveTrailers();
-      // 年が同じでも、終了や取り消しで地物が存在しなくなればチェックを外す。状態行には操作の結果が
-      // 出るので、件数では上書きしない。チェックはストアから読む。描画のときの値では、
-      // 別のファイルを開いた直後に前のファイルのチェックを書き戻す。
-      const marked = s.ledger.marked;
-      if (marked.size > 0) {
-        const alive = new Set(featuresAt(s.domain, s.currentTime).map((f) => f.id));
-        const kept = [...marked].filter((id) => alive.has(id));
-        const dropped = marked.size - kept.length;
-        if (dropped > 0) s.setFeatureMarks(kept);
-        if (dropped > 0 && timeMoved) {
-          const text = APP_STRINGS.markDroppedByTime(dropped);
-          noticeAfterRangeClamp(text, s.currentTime);
-          statusMessageStore.stageMoveTrailer(moveTrailerKey(s.currentTime), text);
-        }
-      }
-      // 選択中の地物がこの年に存在しなければ、移動の通知に続けて通知する。再生の 1 コマごとには
-      // 通知しない。
-      if (timeMoved && s.lastTimeChangeSource !== TIME_CHANGE_SOURCE.Playback) {
-        const absent = absentSelectionAt(s.domain, s.selection.activeFeature, s.currentTime, calendar);
-        if (absent !== null) {
-          statusMessageStore.stageMoveTrailer(
-            moveTrailerKey(s.currentTime),
-            absent.merged === undefined
-              ? APP_STRINGS.selectionAbsentAtYear(absent.name, formatTimePoint(s.currentTime))
-              : APP_STRINGS.selectionAbsentMerged(
-                  absent.merged.name,
-                  absent.merged.side,
-                  formatTimePoint(s.currentTime),
-                  formatTimePoint(absent.merged.at),
-                ),
-            // 続けて別の地物を選び直したら、もう当てはまらない。
-            () => store.getState().activeFeature === s.activeFeature,
-          );
-        }
-      }
-      paint();
-    });
-    // チェックが変わったときは React から、根か年が変わったときは購読から描き直す。
-  }, [store, markedFeatures, statusMessageStore, noticeAfterRangeClamp, calendar]);
+  useMarkedHighlight(store, markedFeatures, rendererRef, statusMessageStore, noticeAfterRangeClamp, calendar);
 
   // ツールの層へ渡すカメラ操作のインターフェース。ref を通して参照するため参照は固定で、地図の
   // マウント前は何もしない。
@@ -1194,63 +913,6 @@ export function App(): JSX.Element {
     statusMessageStore.failure(editRejectionMessage(rejected));
   };
 
-  dragYearHostRef.current = {
-    pressBegan: () => {
-      if (stopPlaybackRef.current?.() === true) {
-        statusMessageStore.notice(APP_STRINGS.dragStoppedPlayback);
-      }
-    },
-    timeMoveRefused: (source) => {
-      // 引いている最中に再生を始めた（Space・ボタン）。最初の 1 コマで止める。
-      if (source === TIME_CHANGE_SOURCE.Playback && stopPlaybackRef.current?.() === true) {
-        statusMessageStore.notice(APP_STRINGS.dragStoppedPlayback);
-        return;
-      }
-      statusMessageStore.refusalKeepingAction(APP_STRINGS.dragHoldsTime);
-    },
-    cancelled: (cause, time) => {
-      // ストアへの書き込みの途中で呼ばれ、結果の文（「元に戻しました」など）はこの後に出る。
-      // 上書きされないよう、いまの処理が終わってから後ろへ続ける。
-      const sayAfterResult = (text: string): void => {
-        const before = statusMessageStore.get();
-        queueMicrotask(() => {
-          const now = statusMessageStore.get();
-          if (now === null || now === before) {
-            statusMessageStore.notice(text);
-            return;
-          }
-          const lead = now.text.endsWith(SENTENCE_END) ? now.text : `${now.text}${SENTENCE_END}`;
-          statusMessageStore.notice(`${lead}${text}`);
-        });
-      };
-      switch (cause) {
-        case DRAG_CANCEL_CAUSE.Time:
-          sayAfterResult(APP_STRINGS.dragCancelledByRange(formatTimePoint(time)));
-          return;
-        case DRAG_CANCEL_CAUSE.Project:
-          // 読み込みは反映の直後に状態行を消すので、描画の後で言う。
-          dragCancelledByLoadRef.current = true;
-          return;
-        case DRAG_CANCEL_CAUSE.LoadStarted:
-          // いま言い、反映まで進むと状態行が消えるので、もう一度言う。
-          statusMessageStore.notice(APP_STRINGS.dragCancelledByLoadStart);
-          dragCancelledByLoadRef.current = true;
-          return;
-        case DRAG_CANCEL_CAUSE.Document:
-          sayAfterResult(APP_STRINGS.dragCancelledByDocument);
-          return;
-        case DRAG_CANCEL_CAUSE.Board:
-          statusMessageStore.notice(APP_STRINGS.dragCancelledByBoard);
-          return;
-        case DRAG_CANCEL_CAUSE.WindowLeft:
-          statusMessageStore.notice(APP_STRINGS.dragCancelledByWindowLeft);
-          return;
-        case DRAG_CANCEL_CAUSE.LostRelease:
-          statusMessageStore.notice(APP_STRINGS.dragCancelledByLostRelease);
-          return;
-      }
-    },
-  };
   announceEdgeAddUnmovedRef.current = (ownerIsLine: boolean): void => {
     // 線の辺には「隣の地物の中へは引けない」の話が無い。
     statusMessageStore.failure(ownerIsLine ? APP_STRINGS.edgeAddNotPlacedLine : APP_STRINGS.edgeAddNotPlaced);
@@ -1372,30 +1034,13 @@ export function App(): JSX.Element {
     [store, sharedMint],
   );
 
-  // 確認を待っている地物の削除。Delete キー・右クリック・右サイドバーのどの経路も、同じ
-  // `DeleteConfirmDialog` を通す。
-  const [pendingDelete, setPendingDelete] = useState<PendingFeatureDelete | null>(null);
-  /** 影響の集計は下で定義するので、ref で参照する。 */
-  const resolveDeleteImpactRef = useRef<((featureId: FeatureId) => DeleteImpactView) | null>(
-    null,
-  );
-
-  /** いまの年の地物の名前。存在しなければ null、名前が無ければ ID。 */
-  const featureNameOf = useCallback(
-    (featureId: FeatureId): string | null => {
-      const s = store.getState();
-      const feature = featureByIdAt(s.domain, s.currentTime, featureId);
-      return feature !== undefined ? featureDisplayName(feature) : null;
-    },
-    [store],
-  );
-
   /** この 2 つの入口だけ、確定で右サイドバーの入力を失うかを先に見る。 */
   const commitWithPropertyDraftCheck = useCallback((
     command: Command<DomainRoot> & Partial<Pick<DeleteFeatureCommand, 'allYearsDeleteTarget'>>,
     at: TimePoint,
     onCommitted: () => void,
     closeBeforeAsking?: () => void,
+    onNotCommitted?: () => void,
   ): void => {
     const before = store.getState();
     if (before.refuseEditDuringLoad()) return;
@@ -1407,8 +1052,11 @@ export function App(): JSX.Element {
       if (ran) return false;
       ran = true;
       // コマンドは確認を開いた時点の記録に対するもの。その間に記録が変わっていたら適用しない。
-      if (!deferredIntentStillCurrent(before, store.getState(), onChanged, calendar)) return false;
-      if (!recordCommand(command, undefined, at, at, prepared)) return false;
+      if (!deferredIntentStillCurrent(before, store.getState(), onChanged, calendar) ||
+          !recordCommand(command, undefined, at, at, prepared)) {
+        onNotCommitted?.();
+        return false;
+      }
       onCommitted();
       if (command.allYearsDeleteTarget !== undefined) {
         const completed = store.getState();
@@ -1440,8 +1088,15 @@ export function App(): JSX.Element {
           (propertyDraftStatus.readSettingsDraftProbe()?.wouldLose(next ?? null, afterSeries?.series ?? null, before.currentTime) ?? false);
         if (losesInterval || losesVisibleValues || losesAbsentTarget) {
           // 断られた確定のために入力を捨てさせない。
-          if (propertyDraftStatus.askBeforeChange(owner, commit, { keepDraftIfRefused: true })) {
-            closeBeforeAsking?.();
+          // すでに別の確認が出ている場合、onKept がその場で呼ばれる。この要求の画面は閉じない。
+          let keptImmediately = false;
+          if (propertyDraftStatus.askBeforeChange(owner, commit, {
+            keepDraftIfRefused: true,
+            ...(onNotCommitted === undefined ? {} : {
+              onKept: () => { keptImmediately = true; onNotCommitted(); },
+            }),
+          })) {
+            if (!keptImmediately) closeBeforeAsking?.();
             return;
           }
         }
@@ -1450,183 +1105,17 @@ export function App(): JSX.Element {
     commit();
   }, [store, propertyDraftStatus, calendar, statusMessageStore, recordCommand]);
 
-  /** 確認が済んだ削除を、1 回の取り消しの単位として記録する。対象がもう無ければ何もしない。 */
-  const commitFeatureDelete = useCallback(
-    (featureId: FeatureId): void => {
-      const before = store.getState();
-      if (before.refuseEditDuringLoad()) return;
-      const name = featureNameOf(featureId);
-      // 壊れた記録では構築が投げることがある。形を無くす確定と同じ断りを状態行に出す。
-      const built = tryCreateDeleteFeatureCommandForRoot(before.domain, featureId);
-      if (built.kind === 'absent') return;
-      if (built.kind === 'refused') {
-        statusMessageStore.failure(built.message);
-        return;
-      }
-      const command = built.command;
-      const proceed = (): void => {
-        commitWithPropertyDraftCheck(command, before.currentTime, () => {
-          statusMessageStore.success(RESULT_STRINGS.deleted(name));
-        });
-      };
-      // 削除する地物を対象にしているツールだけに聞く。承認後も下書きは確定まで残す。
-      if (deleteWouldLoseHeldDrawing(before, featureId, command, endHereDrawingTarget.current, readProjectDrawing(store))) {
-        before.runAfterDraftSettled(() => {
-          // コマンドは頼まれた時点の記録に対するもの。ツールの確認を待つ間に記録が変わっていたら
-          // 適用しない。
-          if (deferredIntentStillCurrent(before, store.getState(),
-            () => statusMessageStore.failure(PROPERTY_STRINGS.draftDiscardChangedContext), calendar)) proceed();
-        }, true, 'action', true);
-      } else proceed();
-    },
-    [store, calendar, commitWithPropertyDraftCheck, featureNameOf, statusMessageStore],
+  const {
+    pendingDelete, setPendingDelete, commitFeatureDelete, requestFeatureDelete, featureNameOf, resolveDeleteImpactRef,
+  } = useFeatureDelete(store, calendar, propertyDraftStatus, statusMessageStore, endHereDrawingTarget, commitWithPropertyDraftCheck);
+  // 重なりの解決は他の編集と共通の状態へ渡す。
+  const openDeleteConflict = useCallback((pending: ConflictPending) => setConflictState(pending), []);
+  const runDeleteFunnel = useDeleteFunnel(
+    store, recordCommit, askBeforeToolCommit, startEditProcess, vertexDeleteBinding,
+    openDeleteConflict, requestFeatureDelete, announceEditRejectionRef, announceResult,
   );
-
-  /**
-   * 確認を待っている頂点の削除。残りの頂点では形が成り立たなくなると、地物ごと消えるので確認を
-   * 出す。
-   */
-  const [pendingVertexDelete, setPendingVertexDelete] = useState<PendingVertexDelete | null>(null);
-
-  const runDeleteFunnel = useCallback(
-    (selection: EditDeleteSelection): void => {
-      runEditDelete<DomainRoot>(selection, {
-        getRoot: () => store.getState().domain,
-        getTime: () => store.getState().currentTime,
-        startProcess: (proposal, onFinished) => startEditProcess(vertexDeleteBinding, proposal, onFinished),
-        recordCommit: (result, preference) => {
-          const commit = () => { recordCommit(result, preference, store.getState().currentTime); };
-          // 形として成り立たず地物が居なくなる削除は、その地物に入力があれば記録の前に聞く。
-          if (!askBeforeToolCommit(result, commit)) commit();
-        },
-        openConflict: (result, proposal, preference, clearVertexOwner, carriedIn) => {
-          if (result.status !== PROCESS_STATUS.ConflictsPending) return;
-          setConflictState({
-            pending: result,
-            applyResolutionsWithProgress: vertexDeleteBinding.applyResolutionsWithProgressFor(proposal),
-            captureCurrent: captureCurrentFor(store),
-            pausedTool: false,
-            drawnShape: false,
-            // 止まった時点の年を控える。確定するときの年ではなく、提案と同じ年で配色し直すため。
-            anchorTime: store.getState().currentTime,
-            ...(preference !== undefined ? { preference } : {}),
-            // 頂点だけが消えて地物が残るときは、確定で選択を外す持ち主を控える。
-            ...(clearVertexOwner !== undefined ? { clearVertexOwner } : {}),
-            // より新しい年の記録にも効く削除は、確定の文の前に、どの年まで効いたかを添える。
-            resolvedNote: (after, done) => {
-              const carried = carriedIn?.(after);
-              return carried === undefined
-                ? done
-                : APP_STRINGS.vertexDeleteCarriedForwardSentence(
-                    formatTimePoint(carried.from),
-                    formatTimePoint(carried.to),
-                    carried.anchorCount,
-                  );
-            },
-          });
-        },
-        clearVertexSelection: (featureId) =>
-          store.getState().replaceVertexSelection(featureId, []),
-        deleteFeatureAllAnchors: (featureId) => {
-          // 確認を出す前に、対象があるかを確かめる。無ければ確認も出さない。
-          const built = tryCreateDeleteFeatureCommandForRoot(store.getState().domain, featureId);
-          if (built.kind === 'absent') return;
-          if (built.kind === 'refused') {
-            statusMessageStore.failure(built.message);
-            return;
-          }
-          const command = built.command;
-          const view = resolveDeleteImpactRef.current?.(featureId);
-          if (view === undefined) return;
-          const before = store.getState();
-          const drawing = readProjectDrawing(store);
-          const draft = propertyDraftStatus.readReplacementDraft();
-          const onChanged = () => statusMessageStore.failure(PROPERTY_STRINGS.draftDiscardChangedContext);
-          const held = endHereDrawingTarget.current;
-          const heldDrawing = deleteWouldLoseHeldDrawing(before, featureId, command, held, drawing);
-          setPendingDelete({ featureId, name: featureNameOf(featureId), view, approve: () => {
-            if (!heldDrawing) {
-              commitFeatureDelete(featureId);
-              return;
-            }
-            if (!deferredIntentStillCurrent(before, store.getState(), onChanged, calendar)) return;
-            if (drawingReplacedWhileWaiting(drawing, readProjectDrawing(store)) ||
-                propertyDraftStatus.readReplacementDraft() !== draft) {
-              onChanged();
-              return;
-            }
-            commitFeatureDelete(featureId);
-          } });
-        },
-        // 頂点の削除が穴・飛び地の検査で断られたら、理由を状態行へ出す。
-        onRejected: (rejected) => announceEditRejectionRef.current?.(rejected),
-        // より新しい年の錨にも効いた削除は、どの年まで効いたかを知らせる。
-        onCarriedForward: (carried) =>
-          announceResult(
-            APP_STRINGS.vertexDeleteCarriedForward(
-              formatTimePoint(carried.from),
-              formatTimePoint(carried.to),
-              carried.anchorCount,
-            ),
-          ),
-      });
-    },
-    [store, recordCommit, askBeforeToolCommit, startEditProcess, vertexDeleteBinding, featureNameOf, commitFeatureDelete, propertyDraftStatus, calendar, statusMessageStore, announceResult],
-  );
-
-  /**
-   * 削除の入口（Delete キー・編集メニュー・右クリック）。頂点を選んでいるときは確認を挟む。
-   * 地物だけのときは、`deleteFeatureAllAnchors` が影響の一覧を出すので、そのまま渡す。
-   */
-  const requestDelete = useCallback(
-    (selection: EditDeleteSelection): void => {
-      // 確認の板を出してから読み込みが終わると、新しい書類へ効く。板を出す前に断る。
-      if (store.getState().refuseEditDuringLoad()) return;
-      // 年を動かしても選択は保つので、この年に存在しない地物を選んでいることがある。
-      // そのときは理由を言って止める。頂点の選択は年を動かすと外れるので、頂点の削除は通す。
-      const noVertices = selection.vertexIds.size === 0 || selection.vertexOwner === null;
-      if (noVertices) {
-        const s = store.getState();
-        const absent = absentSelectionAt(s.domain, selection.activeFeature, s.currentTime, calendar);
-        if (absent !== null) {
-          statusMessageStore.failure(
-            APP_STRINGS.deleteRefusedAbsent(absent.name, formatTimePoint(s.currentTime)),
-          );
-          return;
-        }
-      }
-      if (selection.vertexIds.size > 0 && selection.vertexOwner !== null) {
-        const plan = buildVertexDeletePlan(
-          { getRoot: () => store.getState().domain, getTime: () => store.getState().currentTime },
-          { ownerFeatureId: selection.vertexOwner, vertexIds: selection.vertexIds },
-        );
-        if (plan === null) return;
-        if (plan.kind === 'refused') {
-          // 3 つ以上の面情報が集まる点は消さない（仮決定 28）。確認の板を出す前に理由を言う。
-          statusMessageStore.failure(plan.message);
-          return;
-        }
-        const s = store.getState();
-        setPendingVertexDelete({
-          selection,
-          at: s.currentTime,
-          wholeFeature: plan.kind === 'delete-feature',
-          shapeKept: plan.kind === 'survive' && plan.shapeKept,
-          reappearsAt:
-            plan.kind === 'delete-feature'
-              ? reappearsAfterSliceDelete(s.domain, plan.featureId, s.currentTime, calendar)
-              : null,
-          emptiedNotice:
-            plan.kind === 'delete-feature'
-              ? sliceDeleteEmptiedNotice(s.domain, plan.featureId, s.currentTime, calendar)
-              : [],
-        });
-        return;
-      }
-      runDeleteFunnel(selection);
-    },
-    [runDeleteFunnel, store, statusMessageStore, calendar],
-  );
+  const { pendingVertexDelete, setPendingVertexDelete, requestDelete } =
+    useDeleteRequest(store, calendar, statusMessageStore, runDeleteFunnel);
 
   useEffect(() => {
     const deleteSelected = (): void => {
@@ -1634,10 +1123,13 @@ export function App(): JSX.Element {
     };
     registry.register(COMMAND_ID.EditDelete, {
       run: deleteSelected,
+      guideHint: () => isVertexDeleteSelection(store.getState().selection)
+        ? CONTEXT_MENU_ITEM_MESSAGES.deleteVertex
+        : undefined,
       onRefused: reportViewOnlyRefusal,
       canRun: () => {
         const sel = store.getState().selection;
-        return (sel.vertexIds.size > 0 && sel.vertexOwner !== null) || sel.activeFeature !== null;
+        return isVertexDeleteSelection(sel) || sel.activeFeature !== null;
       },
     });
     return () => {
@@ -1670,7 +1162,7 @@ export function App(): JSX.Element {
         statusMessageStore.failure(APP_STRINGS.markSubtreeEmpty);
         return;
       }
-      s.setFeatureMarks(leaves);
+      s.setFeatureMarks(new Set([...s.ledger.marked, ...leaves]));
       statusMessageStore.success(APP_STRINGS.markSubtreeDone(leaves.length));
     },
     [store, statusMessageStore],
@@ -1705,13 +1197,14 @@ export function App(): JSX.Element {
    */
   const reparentMarked = useCallback(
     (featureIds: ReadonlySet<FeatureId>): void => {
+      if (store.getState().refuseEditDuringLoad()) return;
       store.getState().setFeatureMarks(featureIds);
       armEditTool(TOOL_ID.EditReparent);
     },
     [store, armEditTool],
   );
 
-  const { bulkKindTargets, setBulkKindTargets, openBulkKindLabel, commitBulkKindLabel } =
+  const { bulkKindDialog, closeBulkKindLabel, openBulkKindLabel, commitBulkKindLabel } =
     useBulkKindLabelCommands(store, commitWithPropertyDraftCheck, statusMessageStore);
 
   const {
@@ -1747,26 +1240,7 @@ export function App(): JSX.Element {
   } | null>(null);
   const reparentOpenNonceRef = useRef(0);
 
-  /**
-   * 「すべての年から削除」の前に見せる影響の一覧。確定と同じコマンドの結果から数える。
-   * 全部の錨を調べるので、押したときに 1 度だけ呼ぶ。
-   */
-  const resolveDeleteImpactFor = useCallback(
-    (featureId: FeatureId): DeleteImpactView => {
-      const s = store.getState();
-      return buildDeleteImpactView({
-        ...forecastDeleteForRoot(s.domain, featureId),
-        targetName: featureNameOf(featureId) ?? idToString(featureId),
-        nameOf: (id) => {
-          const feature = featureByIdAt(s.domain, s.currentTime, id);
-          return feature !== undefined ? featureDisplayName(feature) : recordedNameOf(id) ?? null;
-        },
-      });
-    },
-    [store, featureNameOf, recordedNameOf],
-  );
-  // 上の漏斗から呼べるようにする（宣言の順を入れ替えずに済ませる）。
-  resolveDeleteImpactRef.current = resolveDeleteImpactFor;
+  const resolveDeleteImpactFor = useResolveDeleteImpact(store, featureNameOf, recordedNameOf, resolveDeleteImpactRef);
 
   /** メニューや右サイドバーから選択やツールを変える前に、両方の確認を済ませる。 */
   const selectMenuFeature = useCallback((featureId: FeatureId, tool?: ToolId, reparentChoice: ReparentChoice | null = null): void => {
@@ -1887,9 +1361,9 @@ export function App(): JSX.Element {
       setPendingVertexDelete(null);
       setPendingRailAnchorDelete(null);
       setPendingEndHere(null);
-      setBulkKindTargets(null);
+      closeBulkKindLabel();
     });
-  }, [store, refreshUndoRedoEnabled]);
+  }, [store, refreshUndoRedoEnabled, closeBulkKindLabel]);
 
   // 取り消しの上限の設定が変わったら、いまの履歴にもすぐ当てる。履歴が空になりうるので、
   // メニューの可否も更新する。
@@ -2092,29 +1566,9 @@ export function App(): JSX.Element {
     operationResultRef,
   });
 
-  // 「地物を検索」（Ctrl+F）は、地物一覧へ移り、絞り込みの欄にフォーカスを入れる。
-  useEffect(() => {
-    registry.register(COMMAND_ID.ToolsSearch, {
-      run: () => {
-        sidebarFocusStore.focus(SIDEBAR_SECTION.List);
-        ledgerFilterFocusStore.focus();
-      },
-    });
-    registry.register(COMMAND_ID.ToolsJump, { run: () => setJumpOpen(true) });
-    // 一覧の改名を、キーボードとメニューから始める。一覧のその場の編集と同じ経路を通す。
-    registry.register(COMMAND_ID.ListRename, {
-      run: () => {
-        ledgerCommandStore.send(LEDGER_COMMAND.Rename);
-      },
-      onRefused: reportViewOnlyRefusal,
-      canRun: () => store.getState().activeFeature !== null,
-    });
-    return () => {
-      registry.unregister(COMMAND_ID.ToolsSearch);
-      registry.unregister(COMMAND_ID.ToolsJump);
-      registry.unregister(COMMAND_ID.ListRename);
-    };
-  }, [registry, store, sidebarFocusStore, ledgerFilterFocusStore, ledgerCommandStore, reportViewOnlyRefusal]);
+  useLedgerCommands(
+    registry, store, sidebarFocusStore, ledgerFilterFocusStore, ledgerCommandStore, reportViewOnlyRefusal, setJumpOpen,
+  );
 
   const propertyDeleteFeature = commitFeatureDelete;
 
@@ -2176,6 +1630,7 @@ export function App(): JSX.Element {
     statusMessages: statusMessageStore,
     fitCameraToFeatureRef,
     focusCameraOnSelection,
+    toolDraftRef,
   });
 
   const sidebarListHeight = useStore(store, (s) => s.appSettings.sidebarListHeight);
@@ -2275,39 +1730,7 @@ export function App(): JSX.Element {
     });
   }, [addDraftStore, focusPropertyTab]);
 
-  // ツールをキーボードで選ぶ（対応は `tools.ts` の `TOOL_KEY_COMMANDS`）。閲覧だけのときは
-  // `EDITING_COMMANDS` の判定で止め、理由を出す。同じツールをもう一度選んでも何もしない。
-  // 解除すると、描きかけの最中に同じキーを押して下書きを捨ててしまう。
-  useEffect(() => {
-    for (const c of TOOL_KEY_COMMANDS) {
-      registry.register(c.commandId, {
-        run: () => {
-          const s = store.getState();
-          if (s.activeTool === c.tool) return;
-          // モードはツールから決まる。先に `setMode` を呼ぶと、ツールが外れる。
-          s.setActiveTool(c.tool);
-        },
-        onRefused: reportViewOnlyRefusal,
-      });
-    }
-    return () => {
-      for (const c of TOOL_KEY_COMMANDS) registry.unregister(c.commandId);
-    };
-  }, [registry, store, reportViewOnlyRefusal]);
-
-  // `U` で測量を始める・終える。閲覧だけのときも使える。地図にフォーカスがあるときだけ効き、
-  // 押し続けても繰り返さない。
-  useEffect(() => {
-    registry.register(COMMAND_ID.ToolsSurvey, {
-      run: () => {
-        const s = store.getState();
-        if (s.survey.active) s.surveyDisable();
-        // 測量を始めるとツールが外れる。描きかけや入力があれば先に聞く。
-        else s.runAfterDraftSettled(() => store.getState().surveyEnable(), false, 'action');
-      },
-    });
-    return () => registry.unregister(COMMAND_ID.ToolsSurvey);
-  }, [registry, store]);
+  useToolCommands(registry, store, reportViewOnlyRefusal);
 
   return (
     // 描画中の例外を捕らえ、ログに残して代わりの画面を出す。React の外の例外は、上のグローバルな
@@ -2418,7 +1841,7 @@ export function App(): JSX.Element {
             {/* 同 #12。押した位置の掴める距離に頂点が 2 つ以上あるときだけ出る一時部品。 */}
             <VertexCandidateList
               store={vertexCandidateStore}
-              onPick={(featureId, vertexId) => selectVertexRef.current?.(featureId, vertexId)}
+              onPick={(featureId, vertexId, shiftBase) => selectVertexRef.current?.(featureId, vertexId, shiftBase)}
               onOpenChange={popoverOpenChange('vertex-candidates')}
             />
             {/* 頂点のハンドルが上限のせいで出ていないとき、理由と［拡大］をオプションバーに出す。 */}
@@ -2487,6 +1910,7 @@ export function App(): JSX.Element {
             <KnifeToolController<DomainRoot>
               store={store}
               optionBar={optionBarStore}
+              statusMessages={statusMessageStore}
               startProcess={knifeBootstrap.startProcess}
               carveEndNotice={carveEndNoticeOf}
               ids={knifeBootstrap.ids}
@@ -2756,10 +2180,10 @@ export function App(): JSX.Element {
               anchorEdit={anchorEdit}
               pendingEndHere={pendingEndHere}
               setPendingEndHere={setPendingEndHere}
-              bulkKindTargets={bulkKindTargets}
+              bulkKindDialog={bulkKindDialog}
               commitBulkKindLabel={commitBulkKindLabel}
               propertyDraftStatus={propertyDraftStatus}
-              setBulkKindTargets={setBulkKindTargets}
+              closeBulkKindLabel={closeBulkKindLabel}
             />
             <FileOpsController
               store={store}
@@ -2822,13 +2246,6 @@ export function App(): JSX.Element {
     </div>
     </ErrorBoundary>
   );
-}
-
-interface DeleteToolResult {
-  readonly targetId: FeatureId;
-  readonly domain: DomainRoot;
-  readonly time: TimePoint;
-  readonly message: StatusMessage;
 }
 
 // 購読はここに閉じ、選択や記録が変わるたびに App 全体を描き直さない。

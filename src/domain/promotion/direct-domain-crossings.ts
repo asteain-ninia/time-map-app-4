@@ -35,7 +35,7 @@ import { isStrictEdgeSubdivision } from '../geo/strict-edge-subdivision';
 import { breaksRingHierarchy } from '../editing/edge-insert-guards';
 import { roleInRing, runsAlongEdge } from '../editing/shape-neutral-vertex';
 import { FEATURE_KIND, type Feature, type LeafFeature } from '../feature';
-import { buildForest, descendantIds } from '../hierarchy/forest';
+import { buildForest, descendantIds, descendantIdsEver } from '../hierarchy/forest';
 import { asVertexId, idToString, type FeatureId, type VertexId } from '../ids';
 import type { DomainProject, FeatureHistory } from '../persistence/serialize';
 import type { Ring } from '../ring';
@@ -46,7 +46,7 @@ import { getVertex, type Vertex, type VertexStore } from '../vertex';
 
 import { existingSliceAt, sliceVertexStore } from '../hierarchy/existence';
 import { landOfShape, landsShareLand } from './land';
-import { descendantIdsEver, lazyMint } from './materialize-over-time';
+import { lazyMint } from '../project-ids';
 import { LAT_MARGIN_DEG, midEdgeIndexOnRing } from './mid-edge-contact';
 
 /**

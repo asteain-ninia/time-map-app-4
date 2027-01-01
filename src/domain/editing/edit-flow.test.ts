@@ -2,6 +2,7 @@
 // undo), the single confirm path through U13 (fixed pipeline), and snap→share-pair
 // decision at release (only a surviving candidate shares). 教訓5.7 / 5.24 / 5.26.
 
+import { immediateSteps } from '../../test-support/immediate-steps';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -56,7 +57,7 @@ function recordingPorts(log: PortLog): ConsistencyPorts<FakeState, FeatureSnapsh
       log.detectSpatial += 1;
       return [];
     },
-    applyResolution: (state) => state,
+    applyResolutionSteps: immediateSteps((state) => { return state; }),
     makeCommand: () => {
       log.makeCommand += 1;
       return fakeCommand();
@@ -208,10 +209,10 @@ describe('decideSharePairAtRelease — snap survives to release (受け入れ基
   });
 });
 
-// --- 確定前の検査（増分 3 の手直し A5 / A6。反証 #4 / GPT #7 / バグ狩り #3）------
+// --- 確定前の検査 ------------------------------------------------------------
 //
-// 追加の道具は「1 辺で経度 180 度以上」と「緯度 ±90 度の外」を断るのに、編集は素通り
-// だった。断りは `NoOp`（何も変わっていないので黙って終わる）とは別の値で返し、
+// 編集でも、追加の道具と同じく「1 辺で経度 180 度以上」と「緯度 ±90 度の外」を断る。
+// 断りは `NoOp`（何も変わっていないので黙って終わる）とは別の値で返し、
 // 画面が理由を出せるようにする（無反応にしない）。
 
 describe('confirmRelease — 確定前の検査（A5 / A6）', () => {

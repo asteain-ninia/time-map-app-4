@@ -7,7 +7,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { parentExisting } from '../affiliation/decision';
 import { MSG_AFFILIATION_REMAINDER_MISMATCH } from '../affiliation/messages';
-import { buildAffiliationProposal } from '../affiliation/proposal';
+import { buildAffiliationProposalForTargets } from '../affiliation/proposal';
 import { createIdGeneratorState } from '../id-generator';
 import { createVertexStore } from '../vertex';
 
@@ -18,7 +18,7 @@ vi.mock('../geo/index', async (importOriginal) => {
   const real = await importOriginal<typeof import('../geo/index')>();
   return {
     ...real,
-    // 複製しない（直す前と同じ）。
+    // 複製しない形に差し替える。
     replicateAcrossSeam: (clip: unknown) => clip,
   };
 });
@@ -46,9 +46,9 @@ describe('複製が効かないとき', () => {
   it('所属変更は確定せず断る', () => {
     const parent = leafOfOuterRings('P', [box(-10, -10, 10, 10), box(170, -10, 190, 10)]);
     const child = leafOfOuterRings('C', [box(181, -1, 183, 1)]);
-    const r = buildAffiliationProposal(
+    const r = buildAffiliationProposalForTargets(
       [parent.feature, child.feature],
-      child.feature.id,
+      [child.feature.id],
       parentExisting(parent.feature.id),
       {
         idState: createIdGeneratorState(),

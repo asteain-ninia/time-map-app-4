@@ -79,9 +79,10 @@ describe('property: ring continuation', () => {
   // many { seed, numRuns } overrides here: per-test seed overrides violate the
   // single-source seed policy and, worse, would only paper over a defect that must
   // be fixed in the unwrap itself. The near-antipodal float-spill class is instead
-  // locked as deterministic, seed-independent unit regressions below — these are the
-  // exact rings the un-clamped running-sum unwrap mis-rounded to 180.00000000000003,
-  // and they now hold for ANY seed because the clamp removes the spill at its source.
+  // locked as deterministic, seed-independent unit cases below — these are the
+  // exact rings an un-clamped running-sum unwrap would mis-round to
+  // 180.00000000000003, and they hold for ANY seed because the clamp removes the
+  // spill at its source.
   it('does not spill past 180 for the near-antipodal float-rounding counterexamples', () => {
     const counterexamples = [
       // shrunk fast-check counterexample (≈0, then -180, then 0):

@@ -20,7 +20,7 @@ import {
   useConflictResolution,
 } from './useConflictResolution';
 import { PREVIEW_COLORS, buildThinOverlapView, type ConflictShapes } from './preview';
-import { PARTICIPANT_TAGS, swatchesIndistinguishable } from './participant-color';
+import { participantTags, type ParticipantTags } from './participant-color';
 import { GuidePanel } from '../shell/GuidePanel';
 import { ImpactConfirmDialog } from '../shell/ImpactConfirmDialog';
 import { processProgressText } from '../shell/process-progress';
@@ -153,7 +153,7 @@ export function ConflictResolutionModal<S>(
     () => focusedConflict === null ? null : shapesFor(focusedConflict, trialState),
     [focusedConflict, trialState, shapesFor],
   );
-  const focusedTags = focusedConflict === null ? undefined : previewTagsFor(focusedConflict, colorFor, trialState);
+  const focusedTags = focusedConflict === null ? undefined : tagsFor(focusedConflict, colorFor, trialState);
   const hasFocusedTags = focusedTags !== undefined;
   // 見えない細さの重なりなら、その説明。選んでいる 1 件だけを測る。
   const { mapSettings, drawnFeatureId } = props;
@@ -288,7 +288,7 @@ export function ConflictResolutionModal<S>(
                 const isFocused = row.conflictId === focusedId;
                 const colorA = colorFor?.(conflict, conflict.a.featureId, trialState);
                 const colorB = colorFor?.(conflict, conflict.b.featureId, trialState);
-                const tagOf = participantTagsFor(conflict, colorFor !== undefined, colorA, colorB);
+                const tags = tagsFor(conflict, colorFor, trialState);
                 return (
                   <li
                     key={row.conflictId}
@@ -316,13 +316,13 @@ export function ConflictResolutionModal<S>(
                            名前が途中で切れる。 */}
                         <span className="conflict-participant">
                           <ParticipantSwatch color={colorA} />
-                          <ParticipantTag tag={tagOf(conflict.a.featureId)} />
+                          <ParticipantTag tag={tags?.a} />
                           {row.featureNames[0]}
                         </span>
                         {CONFLICT_ROW_TEXT.participantSeparator}{' '}
                         <span className="conflict-participant">
                           <ParticipantSwatch color={colorB} />
-                          <ParticipantTag tag={tagOf(conflict.b.featureId)} />
+                          <ParticipantTag tag={tags?.b} />
                           {row.featureNames[1]}
                         </span>
                       </span>
@@ -346,7 +346,7 @@ export function ConflictResolutionModal<S>(
                       <PolicyChoice
                         conflict={conflict}
                         colorOf={(fid) => colorFor?.(conflict, fid, trialState)}
-                        tagOf={tagOf}
+                        tags={tags}
                         priorityFeatureId={drafts.get(row.conflictId)}
                         onChoose={(fid) =>
                           resolution.choosePriority(row.conflictId, fid)
@@ -363,7 +363,7 @@ export function ConflictResolutionModal<S>(
                         conflictId={row.conflictId}
                         names={row.featureNames}
                         colors={[colorA, colorB]}
-                        tags={focusedTags}
+                        tags={tags}
                       />
                     )}
                   </li>
@@ -491,34 +491,20 @@ function ParticipantTag(props: { readonly tag: string | undefined }): JSX.Elemen
 }
 
 /**
- * 番号札を付けるかを決め、付けるなら札を返す関数を作る。2 つの色が同じか近いときだけ付ける
- * （`swatchesIndistinguishable`）。
+ * その重なりの 2 件に付ける番号札（付けないなら undefined）。行・残す地物を選ぶ欄・小さい地図・
+ * 細い重なりの図が同じ札を出すよう、どれもここから引く。付けるかは `participantTags` が決める。
  */
-function participantTagsFor(
-  conflict: Conflict,
-  hasSwatches: boolean,
-  colorA: string | undefined,
-  colorB: string | undefined,
-): (featureId: FeatureId) => string | undefined {
-  if (!hasSwatches || !swatchesIndistinguishable(colorA, colorB)) return () => undefined;
-  return (featureId) =>
-    featureId === conflict.a.featureId
-      ? PARTICIPANT_TAGS[0]
-      : featureId === conflict.b.featureId
-        ? PARTICIPANT_TAGS[1]
-        : undefined;
-}
-
-/** 地図の下見に描く番号札（札を付けない重なりなら undefined）。 */
-function previewTagsFor<S>(
+function tagsFor<S>(
   conflict: Conflict,
   colorFor: ConflictResolutionModalProps<S>['colorFor'],
   trialState: S,
-): { readonly a: string; readonly b: string } | undefined {
-  if (colorFor === undefined) return undefined;
-  const a = colorFor(conflict, conflict.a.featureId, trialState);
-  const b = colorFor(conflict, conflict.b.featureId, trialState);
-  return swatchesIndistinguishable(a, b) ? { a: PARTICIPANT_TAGS[0], b: PARTICIPANT_TAGS[1] } : undefined;
+): ParticipantTags | undefined {
+  return participantTags(
+    [conflict.a.displayName, conflict.b.displayName],
+    colorFor === undefined
+      ? undefined
+      : [colorFor(conflict, conflict.a.featureId, trialState), colorFor(conflict, conflict.b.featureId, trialState)],
+  );
 }
 
 /** 凡例の 1 行（色見本＋説明）。色は `PREVIEW_COLORS` から渡す。 */
@@ -546,15 +532,15 @@ function PolicyChoice(props: {
   readonly conflict: Conflict;
   readonly colorOf: (featureId: FeatureId) => string | undefined;
   /** 番号札。見分けられないときだけ。 */
-  readonly tagOf: (featureId: FeatureId) => string | undefined;
+  readonly tags: ParticipantTags | undefined;
   readonly priorityFeatureId: FeatureId | undefined;
   readonly onChoose: (priorityFeatureId: FeatureId) => void;
 }): JSX.Element {
-  const { conflict, colorOf, tagOf, priorityFeatureId, onChoose } = props;
+  const { conflict, colorOf, tags, priorityFeatureId, onChoose } = props;
   const name = `policy-${conflict.id}`;
   return (
     <div className="policy-choice">
-      {[conflict.a, conflict.b].map((p) => (
+      {[conflict.a, conflict.b].map((p, i) => (
         <label key={p.featureId} className="policy-choice__option" data-testid="policy-choice-option">
           <input
             type="radio"
@@ -564,7 +550,7 @@ function PolicyChoice(props: {
             onChange={() => onChoose(p.featureId)}
           />
           {POLICY_STRINGS.priorityPrefix}: <ParticipantSwatch color={colorOf(p.featureId)} />
-          <ParticipantTag tag={tagOf(p.featureId)} />
+          <ParticipantTag tag={i === 0 ? tags?.a : tags?.b} />
           {p.displayName}
         </label>
       ))}

@@ -1,7 +1,7 @@
 // HB-15 — live SelectionPort unit lens. The port drives U22's OWN reducer over the
 // store selection truth (single source — 教訓 5.29), so a CLICK release applies the
 // verbatim U22 semantics: 頂点→replace (Shift→toggle), 地物本体→active feature AND the
-// vertex set cleared (Codex P1 regression-lock), 空→clear. A DRAG release selects
+// vertex set cleared, 空→clear. A DRAG release selects
 // nothing (the one click/drag verdict — 教訓 5.30).
 
 import { describe, expect, it } from 'vitest';

@@ -1,5 +1,4 @@
-// Q132: 実Appで探索台本の操作が本当に確定したか、全保存記録で確かめる。
-import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { SPLIT_REJECT_TEXT } from '../domain/knife/messages';
 import { fid, history, leafTile } from '../domain/deletion/fixtures';
@@ -15,7 +14,7 @@ import { COMMAND_LABEL_TEXT, RESULT_STRINGS } from './shell/command-result-strin
 vi.mock('./state/store', async (load) =>
   (await import('./fixtures-store-capture')).captureStores(await load()),
 );
-afterEach(() => { cleanup(); vi.restoreAllMocks();  });
+afterEach(() => { vi.restoreAllMocks();  });
 vi.setConfig({ testTimeout: 60_000 });
 const root = (app: AppBench) => app.store.getState().domain;
 const record = (app: AppBench) => structuredClone(serialize(root(app)));
@@ -261,7 +260,7 @@ it('old r2 knife sequence appends points after a non-piercing refusal rather tha
   const rejectedPoints=app.text('knife-point-count');
   expect(rejectedFlow).toBe('drawing-cut');
   expect(rejectedPoints).toBe('2');
-  // 元の台本は、確定の拒否を見ても残った下書きを消さずに次の3クリックへ進む。
+  // 確定を断られたときに残る下書きが次の入力に影響する。
   for(const [x,y] of [[0,0],[0,40],[0,-40]] as const) await app.tap('knife-input-layer',x,y);
   const appendedPoints=app.text('knife-point-count');
   expect(appendedPoints).toBe('5');
@@ -294,7 +293,6 @@ it('reparent to an already aggregate receiver preserves records and displays the
   await add(app,'D',60,0,12,q);
   const before=record(app),n=count(app);
   expect(n).toBe(6);
-  // 受け手の直轄領から、集約地物 Q を板で明示的に選ぶ。
   await chooseReparent(app,[-60,0],[80,0]);
   await app.click('reparent-parent-open-list');
   if(!app.has('reparent-parent-existing-pick-item-'+q))throw Error('receiver missing');
@@ -350,7 +348,6 @@ it('r3 named line + point + area: default last row is the area; hit miss and tru
   const rows=screen.getAllByTestId(/^feature-list-item-/);
   const last=rows.at(-1)!;
   act(()=>fireEvent.click(last));await app.flush();
-  // 実際の Windows でクリックが欠けて届く形までは、ここでは再現していない。
   expect(app.text('app-active-feature')).toBe(area);
   await edit(app); await app.click('tool-edit.vertex');
   await app.tap('map-input-layer',-32,32);

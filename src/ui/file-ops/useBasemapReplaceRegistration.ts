@@ -1,15 +1,15 @@
 // 設定の差し替えボタンから画像を選び、補正を聞いて一時保持する口を登録する。
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import type { StoreApi } from 'zustand/vanilla';
 import type { DomainProject } from '../../domain/persistence/index';
 import type { TimeMapApi } from '../../shell/ipc/contract';
 import type { SessionStore } from '../state/store';
-import type { StatusMessageStore } from '../shell/status-message';
+import type { StatusMessage, StatusMessageStore } from '../shell/status-message';
 import type { BasemapReplaceHook } from './FileOpsController';
 import type { BasemapStaging } from './basemap-staging';
 import { type BasemapAspectPromptStore, padImageToTarget } from './basemap-aspect';
 import { BASEMAP_ASPECT_STRINGS } from './strings';
-import { basemapReplaceResultText, runBasemapReplace } from './basemap-replace';
+import { BASEMAP_REPLACE_OUTCOME, basemapReplaceResultText, runBasemapReplace } from './basemap-replace';
 import type { RunExclusive } from './useFileOperationLatch';
 
 export function useBasemapReplaceRegistration(
@@ -21,6 +21,21 @@ export function useBasemapReplaceRegistration(
   staging: BasemapStaging,
   statusMessagesRef: Readonly<{ current: StatusMessageStore | undefined }>,
 ): void {
+  // 画像を選んで置いたことを知らせた文。［保存］を待つ間だけ正しいので、捨てたときに替える。
+  const stagedNoticeRef = useRef<StatusMessage | null>(null);
+  // 置いた画像が無くなったとき、選んだ知らせがまだ出ていたら、中止の文に替える（設定の［キャンセル］）。
+  // ［保存］で確定したときは結果の文が先に出ているので、何もしない。
+  useEffect(
+    () =>
+      staging.subscribe(() => {
+        if (staging.peek() !== null) return;
+        const said = stagedNoticeRef.current;
+        stagedNoticeRef.current = null;
+        const status = statusMessagesRef.current;
+        if (said !== null && status?.get() === said) status.notice(BASEMAP_ASPECT_STRINGS.cancelled);
+      }),
+    [staging, statusMessagesRef],
+  );
   // 背景地図の差し替えの処理を、App に登録する。流れは {@link runBasemapReplace}。
   //
   // 開く・新規・終了の確認と同時に動かないよう、同じ排他の中で動かす。取れなければ、何もしない。
@@ -54,6 +69,8 @@ export function useBasemapReplaceRegistration(
         if (result === null) return;
         if (result.tone === 'success') statusMessagesRef.current?.success(result.text);
         else statusMessagesRef.current?.notice(result.text);
+        stagedNoticeRef.current =
+          outcome?.status === BASEMAP_REPLACE_OUTCOME.Applied ? (statusMessagesRef.current?.get() ?? null) : null;
       });
     const cleanup = registerBasemapReplace(run);
     return typeof cleanup === 'function' ? cleanup : undefined;

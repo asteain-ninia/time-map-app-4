@@ -115,7 +115,7 @@ interface FakeDir {
 }
 
 function makeBackupFs(dir: FakeDir): BackupFsOps {
-  // Async (bughunt4): copyFile resolves on a later microtask so create-then-prune
+  // Async: copyFile resolves on a later microtask so create-then-prune
   // only holds if runBackup truly awaits the copy before any remove.
   return {
     listDir: async () => [...dir.files],
@@ -257,7 +257,7 @@ describe('runBackup (受け入れ基準3 / 教訓5.22 create-then-prune)', () =>
   });
 });
 
-// --- 増分 8D: 世代の一覧（設計書 §E.1 の V14）-------------------------------------
+// --- 世代の一覧（設計書 §E.1 の V14）-------------------------------------------
 
 describe('listBackupGenerations / describeBackups（増分 8D）', () => {
   it('その保存ファイルの世代だけを新しい順に並べ、名前の時刻を読む', () => {

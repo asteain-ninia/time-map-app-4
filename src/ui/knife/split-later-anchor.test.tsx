@@ -1,14 +1,16 @@
-// B278: 元の地物が分けた年より後に歴史の錨を持つと、分割で新しくできた地物と隣の面の共有が、その歴史の錨の年から
-// 切れていた。画面の［分割］と同じ確定の束ね（競合解決のダイアログで新しくできた地物を優先して解く）で確かめる。
+// B278: 元の地物が分けた年より後に歴史の錨を持つとき、分割で新しくできた地物と隣の面の共有が、その歴史の
+// 錨の年から切れてはならない。画面の［分割］と同じ確定の束ね（競合解決のダイアログで新しくできた地物を
+// 優先して解く）で確かめる。
 // ドメインの検査は `src/domain/editing/apply-proposal.split-carry.test.ts` の「B278」。
 //
 // 形: 面 P（(0,0)-(20,20)）と、P の東の辺の 2 角を共有する隣の面 N。P は 1400 年に歴史の錨を持つ（名前だけ変えた錨、
 // または西の角を動かした錨）。1200 年に P を y=10 で横に分ける（切り口が共有の辺を渡る）。
-// 名前だけ変えた錨は分ける前の形と幾何同一なので、B77 の裁定（2026-12-22）で質問は出ず、新しくできた地物は
+// 名前だけ変えた錨は分ける前の形と幾何同一なので、B77 で質問は出ず、新しくできた地物は
 // 1400 年で終わり、1400 年の錨は書き換えない。終わる前は N との共有が切れないことを見る。
 // 西の角を動かした錨は形が違うので、1400 年の P と新しい地物が重なって競合解決のダイアログが出る。
 // 新しくできた地物を優先して解き、1450 年も共有が切れないことを見る。
 
+import { vertexAt as v } from '../../test-support/geometry-inputs';
 import { describe, expect, it } from 'vitest';
 
 import { createAnchor, createAnchorSnapshot } from '../../domain/anchor';
@@ -20,12 +22,12 @@ import { createLeafFeature, FEATURE_KIND, referencedVertexIds, type LeafFeature 
 import { asAnchorId, asFeatureId, asRingId, asVertexId } from '../../domain/ids';
 import { createOpenKnifeLine } from '../../domain/knife/knife-line';
 import { createInheritanceChoiceAt, toEditProposal } from '../../domain/knife/proposal';
-import { executeSplit } from '../../domain/knife/split-geometry';
+import { prepareSplit } from '../../domain/knife/split-geometry';
 import { CAL, projectOf } from '../../domain/persistence/fixtures';
 import type { FeatureHistory } from '../../domain/persistence/index';
 import { createShape, createTerritoryRing } from '../../domain/ring';
 import { timePointYear } from '../../domain/time/time-point';
-import { createVertex, createVertexStore, getVertex, type Vertex } from '../../domain/vertex';
+import { createVertexStore, getVertex, type Vertex } from '../../domain/vertex';
 import { createLiveKnifeBinding } from '../consistency-binding';
 import type { DomainRoot } from '../consistency-context';
 import { featuresAt, verticesAt } from '../live-lookup';
@@ -33,7 +35,6 @@ import { applyToEnd } from '../../test-support/apply-to-end';
 import { splitOnScreen } from '../../test-support/screen-proposals';
 
 const COLOR = createColorInfo(true, '#102030', '#405060', '#708090', 1, 1);
-const v = (id: string, lon: number, lat: number): Vertex => createVertex(asVertexId(id), createCoordinate(lon, lat));
 const leaf = (id: string, name: string, ids: readonly string[]): LeafFeature =>
   createLeafFeature(
     asFeatureId(id),
@@ -86,7 +87,7 @@ function splitP(root: DomainRoot): { state: DomainRoot; piece: string; conflicte
   const target = featuresAt(root, t).find((f) => f.id === asFeatureId('P'));
   if (target === undefined || target.kind !== FEATURE_KIND.Leaf) throw new Error('P が居ない');
   const store = verticesAt(root, t);
-  const result = executeSplit(target, store, createOpenKnifeLine([createCoordinate(-5, 10), createCoordinate(21, 10)]));
+  const result = prepareSplit(target, store, createOpenKnifeLine([createCoordinate(-5, 10), createCoordinate(21, 10)])).result;
   if (result === undefined) throw new Error('分けられない線');
   let n = 0;
   const ids = {

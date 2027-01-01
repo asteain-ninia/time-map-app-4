@@ -365,7 +365,7 @@ function inspect(before: DomainRoot, after: DomainRoot, old: RawEntry[], op: Op,
       // name, coordinates, rings or colors. At earlier starts even membership
       // itself is protected (principles 4 and 5).
       if (!n) {
-        // 2026-12-13 裁定: 所属変更後、すぐ前と同じ中身になった錨は消す。
+        // 裁定: 所属変更後、すぐ前と同じ中身になった錨は消す。
         // The old anchor may disappear only if its replacement covers the same
         // interval and already contains exactly its recorded state.
         const inherited = atYear(updated, e.owner, e.start);

@@ -10,7 +10,6 @@
 // surveyCancelDraft (draft only). Runs in jsdom over the REAL component graph
 // with a fake screen→world transform and draw sink.
 
-/// <reference types="@testing-library/jest-dom" />
 
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -304,7 +303,7 @@ describe('SurveyMapBridge — 板が開いたら左の押下を畳む（B117）'
 // already PAN: the bridge delegates (beginPan) BEFORE forwarding the move, so a
 // down → ONE big move → up gesture moves the camera. Locked against a REAL
 // PointerDispatcher + camera port (the same machinery App wires), because a
-// call-order regression is invisible to a call-counting fake.
+// call-order break is invisible to a call-counting fake.
 describe('SurveyToolController — 単発ムーブのパン (Codex F2, real dispatcher)', () => {
   function mountRealPanSurvey(): {
     store: StoreApi<SessionStore<S>>;

@@ -13,7 +13,6 @@
 //   2. 終わりが決まっていない錨に、勝手な日付を作らないこと（F2）。
 // 保存の後に欄が直した後の値を映すことは PropertyPanel.test.tsx で見る（下書きは右サイドバーが持つ。B29）。
 
-/// <reference types="@testing-library/jest-dom" />
 
 import { fireEvent, render, screen } from '@testing-library/react';
 import { useState } from 'react';
@@ -137,9 +136,8 @@ describe('存続期間の欄 — 継続中の錨に終わりの日付を作ら�
     ]);
   });
 
-  // バグ狩り 2026-11-08-5 の 1-2: すでに継続中の錨で［継続中にする］が押せてしまい、何も
-  // 変わらないのに「存続期間の変更を行いました」と表示し、未保存の印と取り消しの 1 操作が
-  // 増えていた。
+  // すでに継続中の錨で［継続中にする］が押せると、何も変わらないのに
+  // 「存続期間の変更を行いました」と表示し、未保存の印と取り消しの 1 操作が増える。
   it('もう継続中の錨では「継続中にする」を押せない（1-2）', () => {
     const intents = renderEditor(asAnchorId('a2'));
     expect(endClearB()).toBeDisabled();
@@ -376,7 +374,7 @@ describe('neighbourWindow — 現在時刻の前後を切り出す（C2）', () 
   it('線形に探した中心と、二分探索の切り出しが一致する（境界も含めて）', () => {
     const years = Array.from({ length: 120 }, (_, i) => i * 3); // 0,3,6,…,357
     const rows = rowsOfYears(years);
-    /** 線形の参照実装（旧版そのもの）。 */
+    /** 線形の参照実装。 */
     const linearOffset = (at: number): number => {
       let center = 0;
       for (let i = 0; i < rows.length; i += 1) {

@@ -20,7 +20,7 @@ import { quantizeCoordinate } from '../geometry/quantize';
 import { ringCoordinates } from '../geometry/ring-flaws';
 import { asVertexId, stringTupleKey, type FeatureId, type VertexId } from '../ids';
 import type { DomainProject, FeatureHistory } from '../persistence/serialize';
-import { lazyMint } from '../promotion/materialize-over-time';
+import { lazyMint } from '../project-ids';
 import { createShape, withRingVertexIds, type Ring } from '../ring';
 import type { Calendar } from '../time/calendar';
 import { compare } from '../time/normalized';

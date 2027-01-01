@@ -1,24 +1,19 @@
-// Bug-hunt regression — focus: snap-to-share is PRODUCED but never APPLIED
-// (editing/apply-proposal.ts — sharePair dropped on confirm).
+// Snap-to-share must be APPLIED at confirm, not only produced
+// (editing/apply-proposal.ts — sharePair).
 //
-// THE BUG (high severity, area=editing):
-//   `edit-flow.ts` documents that a snap candidate surviving to release becomes a
-//   `FeatureSnapshot.sharePair` forwarded to U11 at confirm, and `prepareRelease`
-//   threads that pair into the EditProposal. But `applyEditProposal` consumed only
-//   `snapshot.feature` + `snapshot.vertices` and NEVER read `snapshot.sharePair`.
-//   Result: a vertex the user snapped onto another feature's vertex stayed a
-//   DISTINCT id at the same coordinate. A later move of one vertex then tore the
-//   shared boundary apart (gap / overlap) — FR-31 / FR-32 not realised through the
-//   apply op.
+// A snap candidate surviving to release becomes a `FeatureSnapshot.sharePair`
+// forwarded to U11 at confirm, and `prepareRelease` threads that pair into the
+// EditProposal. If `applyEditProposal` consumed only `snapshot.feature` +
+// `snapshot.vertices` and never read `snapshot.sharePair`, a vertex the user
+// snapped onto another feature's vertex would stay a DISTINCT id at the same
+// coordinate, and a later move of one vertex would tear the shared boundary
+// apart (gap / overlap) — FR-31 / FR-32 not realised through the apply op.
 //
-// THE FIX: `applyEditProposal` now repoints the dragged vertex id to the target id
-// across every feature in the edited anchor snapshot (collapsing the two coincident
-// vertices into ONE shared id, single-source-of-truth R6) AS PART OF the same
-// indivisible edit, carrying the canonical coordinate forward and pruning the
-// orphaned dragged body.
-//
-// These tests would FAIL on the pre-fix code (the dragged id survived and the two
-// boundaries diverged on a later move). Run ONLY this file:
+// So `applyEditProposal` repoints the dragged vertex id to the target id across
+// every feature in the edited anchor snapshot (collapsing the two coincident
+// vertices into ONE shared id, R6) as part of the same indivisible edit,
+// carrying the canonical coordinate forward and pruning the orphaned dragged
+// body. Run ONLY this file:
 //   npx vitest run src/domain/__bughunt__/snap-to-share-apply.property.test.ts
 
 import fc from 'fast-check';

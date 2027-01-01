@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, screen } from '@testing-library/react';
+import { act, fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { history, leafTile } from '../domain/deletion/fixtures';
 import { serialize } from '../domain/persistence';
@@ -15,7 +15,7 @@ vi.mock('./discovery/sanitize', async (load) => {
   return { ...actual, toSearchableText: vi.fn(actual.toSearchableText) };
 });
 const normalize = vi.mocked(toSearchableText);
-afterEach(() => { cleanup(); normalize.mockClear(); vi.restoreAllMocks(); });
+afterEach(() => { normalize.mockClear(); vi.restoreAllMocks(); });
 
 const early = '航海\u200b\n  ＡＢＣ 123';
 const late = '移住\n新しい記録';

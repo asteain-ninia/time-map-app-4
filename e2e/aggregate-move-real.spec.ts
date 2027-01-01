@@ -1,5 +1,5 @@
 // 実データで［動かす］の集約地物を引く。デーレ共和国は下位 60 州、動く頂点
-// 2,615 個、動かない頂点 452 個で、実データの集約地物でいちばん大きい。
+// 2,612 個、動かない頂点 448 個で、実データの集約地物でいちばん大きい。
 //
 //   - 引いている間の 1 コマの時間を測る（数字は標準出力へ出す）。
 //   - 半周より小さい引きでも、領海の穴が外周を越えれば理由を言って断る。
@@ -24,7 +24,7 @@ import {
   projectStats,
   worldToClient,
 } from './helpers';
-import { canonicalPath, REAL_DATA_FILE } from './real-data-file';
+import { canonicalPath, REAL_DATA_FILE } from '../src/test-support/real-data-files';
 import { savedManifest } from './saved-manifest';
 
 const STATUS = 'statusbar-result';
@@ -188,7 +188,7 @@ test.describe('実データの集約地物を［動かす］で引く', () => {
       if (await page.getByTestId('conflict-guide').isVisible()) {
         await page.getByTestId('conflict-guide-close').click();
       }
-      const rows = page.getByTestId('conflict-rows').locator('li');
+      const rows = page.getByTestId('conflict-rows').locator('> li');
       const moved = namesUnder(workingCopy, federationId);
       // 名前で数えるので 60 より少ない（???州 が 10 件ある）。
       expect(moved.size).toBeGreaterThan(40);
@@ -203,7 +203,7 @@ test.describe('実データの集約地物を［動かす］で引く', () => {
       await expect(dialog).toHaveCount(0, { timeout: 20_000 });
       // 動かした州から、外の地物を残す解決で削られた州を除いた数を言う。
       await expect(page.getByTestId(STATUS)).toContainText(
-        `${APP_STRINGS.moveAggregateDone(56, 452)}${APP_STRINGS.moveAggregateTrimmed(4)}`,
+        `${APP_STRINGS.moveAggregateDone(56, 448)}${APP_STRINGS.moveAggregateTrimmed(4)}`,
       );
 
       const movedState = Object.fromEntries(

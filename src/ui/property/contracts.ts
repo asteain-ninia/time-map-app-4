@@ -82,7 +82,7 @@ export interface AnchorIntervalEditDispatch {
    */
   describeIntervalChange?(
     intents: readonly IntervalBoundaryIntent[],
-  ): { readonly before: TimeInterval; readonly after: TimeInterval } | null;
+  ): { readonly before: TimeInterval; readonly after: TimeInterval; readonly series: AnchorSeries } | null;
 }
 
 /**
@@ -247,7 +247,8 @@ export interface PropertyEditValues extends PointAppearance {
   readonly kindLabel: string;
   /** 参照名（アプリの外の資料を指す名前）。空文字は、付いていないという意味。 */
   readonly referenceName: string;
-  readonly autoColorEnabled: boolean;
+  /** 面情報だけが持つ。 */
+  readonly autoColorEnabled?: boolean;
   readonly fillColor: string;
   /** 通常の色の不透明度（0〜1）。 */
   readonly fillOpacity: number;

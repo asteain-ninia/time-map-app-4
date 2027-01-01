@@ -3,6 +3,7 @@
 // 替わると、片が触っていない年に隣を削った三角形と重なり、その年の重なりのダイアログが出て確定できなかった。
 // ドメインの検査は`apply-proposal.split-carry.test.ts` の「B203」。
 
+import { vertexAt as v } from '../test-support/geometry-inputs';
 import { describe, expect, it } from 'vitest';
 
 import { createAnchor, createAnchorSnapshot } from '../domain/anchor';
@@ -14,12 +15,12 @@ import { createLeafFeature, referencedVertexIds, type LeafFeature } from '../dom
 import { asAnchorId, asFeatureId, asRingId, asVertexId } from '../domain/ids';
 import { createOpenKnifeLine } from '../domain/knife/knife-line';
 import { createInheritanceChoiceAt, toEditProposal } from '../domain/knife/proposal';
-import { executeSplit, largestPieceIndex } from '../domain/knife/split-geometry';
+import { prepareSplit, largestPieceIndex } from '../domain/knife/split-geometry';
 import { CAL, projectOf } from '../domain/persistence/fixtures';
 import type { FeatureHistory } from '../domain/persistence/index';
 import { createShape, createTerritoryRing } from '../domain/ring';
 import { timePointYear } from '../domain/time/time-point';
-import { createVertex, createVertexStore, type Vertex } from '../domain/vertex';
+import { createVertexStore, type Vertex } from '../domain/vertex';
 import { createLiveKnifeBinding } from './consistency-binding';
 import type { DomainRoot } from './consistency-context';
 import { createGeoParams } from '../domain/geo/geo-params';
@@ -29,7 +30,6 @@ import { splitOnScreen } from '../test-support/screen-proposals';
 const KNIFE_TEST_GEO = createGeoParams(40075, 0);
 
 const COLOR = createColorInfo(true, '#102030', '#405060', '#708090', 1, 1);
-const v = (id: string, lon: number, lat: number): Vertex => createVertex(asVertexId(id), createCoordinate(lon, lat));
 const leaf = (id: string, ids: readonly string[]): LeafFeature =>
   createLeafFeature(
     asFeatureId(id),
@@ -76,7 +76,7 @@ describe('分けるの新しい片は、使い回した元の頂点が後の年�
     if (a.kind !== 'present') throw new Error('A が居ない');
     const target = a.entry.anchor.snapshot.features[0] as LeafFeature;
     const store = a.entry.anchor.snapshot.vertices;
-    const result = executeSplit(target, store, createOpenKnifeLine([createCoordinate(6, -1), createCoordinate(6, 11)]));
+    const result = prepareSplit(target, store, createOpenKnifeLine([createCoordinate(6, -1), createCoordinate(6, 11)])).result;
     if (result === undefined) throw new Error('分けられない線');
     let n = 0;
     const proposal = splitOnScreen(root, year, {

@@ -1,9 +1,10 @@
-// B354: 分割が作り直した角を分けた年に動かすと、後の年に歴史の錨を持つ隣の面で、その角だけが元の位置に残っていた。
+// B354: 分割が作り直した角を分けた年に動かしたとき、後の年に歴史の錨を持つ隣の面で、その角だけが元の位置に
+// 残ってはならない。
 // 画面の「頂点」の道具と［分割］と同じ確定の束ねで確かめる。引き継ぎの比べそのものの検査は
 // `src/domain/editing/vertex-carry-forward.test.ts` の「B354」。
 //
 // 形: 10 度角の 6 面（南の段が西から A・B・C、北の段が D・E・F）。角の頂点は隣どうしで同じ id を引く。
-// B・C・E・F が共有する角 g20_10 の体は、量子化の目盛りの外にある（直す前に保存したファイルの頂点。
+// B・C・E・F が共有する角 g20_10 の体は、量子化の目盛りの外にある（目盛りの外の頂点。
 // 10 + 1.13 は 11.129999999999999 で、目盛りの上の 11.13 と末尾の桁だけが違う）。B は 3000 年に歴史の錨を持つ。
 // 2500 年に E を分けて西の片が E を継ぐと、新しくできた地物がこの角を引く。分割は角を新しい id に作り直して体を
 // 目盛りの上（11.13）に揃え、B の 3000 年の歴史の錨の体も目盛りの上になる。この角を持つ東の片が E を継ぐときは
@@ -20,7 +21,7 @@ import { createLeafFeature, FEATURE_KIND, referencedVertexIds, type LeafFeature 
 import { asAnchorId, asFeatureId, asRingId, asVertexId, type FeatureId } from '../../domain/ids';
 import { createOpenKnifeLine } from '../../domain/knife/knife-line';
 import { createInheritanceChoiceAt, toEditProposal } from '../../domain/knife/proposal';
-import { executeSplit } from '../../domain/knife/split-geometry';
+import { prepareSplit } from '../../domain/knife/split-geometry';
 import { checkConsistency } from '../../domain/persistence/consistency';
 import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
 import type { FeatureHistory } from '../../domain/persistence/index';
@@ -149,11 +150,11 @@ class Session {
     const target = featuresAt(this.root, t).find((f) => f.id === asFeatureId(owner));
     if (target === undefined || target.kind !== FEATURE_KIND.Leaf) throw new Error(`${owner} が居ない`);
     const store = verticesAt(this.root, t);
-    const result = executeSplit(
+    const result = prepareSplit(
       target,
       store,
       createOpenKnifeLine([createCoordinate(lon, -80), createCoordinate(lon, 80)]),
-    );
+    ).result;
     if (result === undefined) throw new Error('分けられない線');
     const proposal = splitOnScreen(this.root, t, {
       target,

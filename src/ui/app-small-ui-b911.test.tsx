@@ -1,9 +1,4 @@
-// 画面の小さい不具合: 歴史の錨の一覧の Delete（B911）・年ごとに名前の違う直轄領の確認（B912）・歴史の錨の削除と保存の
-// 断りの区別（B914）・一覧で名前を直している間の最初の案内（B915）。App を丸ごと描いて画面の操作から確かめる。
-//
-//   npx vitest run src/ui/app-small-ui-b911.test.tsx
-
-import { act, cleanup, fireEvent, screen } from '@testing-library/react';
+import { act, fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { DIRECT_DOMAIN_INPUT } from '../domain/affiliation/direct-domain-inputs';
@@ -24,7 +19,6 @@ vi.mock('./state/store', async (load) =>
 );
 
 afterEach(() => {
-  cleanup();
   vi.restoreAllMocks();
 });
 

@@ -1,12 +1,12 @@
 // B110 のメッセージの分け方。集合演算そのものが拒否したときは、「面積が合わない」ではなく「残りの形を
-// 計算できない」と表示する（検証の指摘 C1）。現在の実装では集合演算が拒否する形を作れていないため、
+// 計算できない」と表示する。現在の実装では集合演算が拒否する形を作れていないため、
 // 差分処理を差し替えて再現する（§5.41）。
 
 import { describe, expect, it, vi } from 'vitest';
 
 import { parentExisting } from '../affiliation/decision';
 import { MSG_AFFILIATION_DIFF_FAILED } from '../affiliation/messages';
-import { buildAffiliationProposal } from '../affiliation/proposal';
+import { buildAffiliationProposalForTargets } from '../affiliation/proposal';
 import { createIdGeneratorState } from '../id-generator';
 import { createVertexStore } from '../vertex';
 
@@ -34,9 +34,9 @@ describe('集合演算が断ったとき', () => {
   it('所属変更は「残りの形を計算できなかった」と言って断る（面積の文を使わない）', () => {
     const parent = leafOfOuterRings('P', [box(-10, -10, 10, 10)]);
     const child = leafOfOuterRings('C', [box(-2, -2, 2, 2)]);
-    const r = buildAffiliationProposal(
+    const r = buildAffiliationProposalForTargets(
       [parent.feature, child.feature],
-      child.feature.id,
+      [child.feature.id],
       parentExisting(parent.feature.id),
       {
         idState: createIdGeneratorState(),

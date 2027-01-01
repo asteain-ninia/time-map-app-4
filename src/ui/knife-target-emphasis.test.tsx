@@ -25,8 +25,8 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import type { StoreApi } from 'zustand/vanilla';
 
-import { createKnifeBootstrap, createSharedIdMint } from './tool-bootstraps';
-import { leafShapeAt } from './live-lookup';
+import { createDrillBootstrap, createKnifeBootstrap, createRingEditBootstrap, createSharedIdMint } from './tool-bootstraps';
+import { featureByIdAt, leafShapeAt, leafTargetShapeAt } from './live-lookup';
 import { drawnAreaAt } from './map/live-hit-test';
 import { resolveDisplayFor } from './map/display-resolution-cache';
 import { isFeatureVisibleUnderFilter } from './map/filtered-display';
@@ -38,7 +38,8 @@ import { project } from './fixtures-project';
 
 import { KnifeToolController, type KnifeDrawSink } from './knife/index';
 import { KNIFE_STRINGS } from './knife/strings';
-import { projectedHeldDrawingLoss } from './useToolHost';
+import { projectedHeldDrawingLoss, toolTargetDrawnAt } from './useToolHost';
+import { startAtOnce } from '../test-support/start-at-once';
 import type { ScreenToWorld } from './shell/tool-ports';
 
 import { applyAddProposal } from '../domain/editing/apply-add-proposal';
@@ -199,7 +200,7 @@ describe('W3-A ナイフ対象取得 — 集約表示でもクリック位置の
     // LEAF (FR-44: 集約地物は分割対象にならない → リーフへ解決する)。
     expect(ports.featureAtPoint({ lon: 2, lat: 2 })).toBe(childAId);
     expect(ports.featureAtPoint({ lon: 12, lat: 2 })).toBe(childBId);
-    // 旧実装は表示解決の集約体 id を返していた(= LEAF ゲートで必ず拒否 = 分割不能).
+    // 表示解決の集約体 id を返すと、LEAF ゲートで必ず拒否され分割できない。
     expect(ports.featureAtPoint({ lon: 2, lat: 2 })).not.toBe(aggId);
 
     // 強調形状は「取得した対象そのもの」の解決形状で、クリック点を内包する。
@@ -217,8 +218,8 @@ describe('W3-A ナイフ対象取得 — 集約表示でもクリック位置の
 
     const clickOnChild = { lon: 25, lat: 25 };
     expect(ports.featureAtPoint(clickOnChild)).toBe(childId);
-    // 旧実装: drawnAreaAt が丸め先の親 id を返し、leafShapeAt(親) = 直轄領 [0,10]² を
-    // 強調 = クリックした場所と別の場所が光る(hb4-1-b2-child-click.png の症状)。
+    // drawnAreaAt が丸め先の親 id を返すと、leafShapeAt(親) = 直轄領 [0,10]² を
+    // 強調することになり、クリックした場所と別の場所が光る。
     expect(ports.featureAtPoint(clickOnChild)).not.toBe(parentId);
     expect(contains(ports.resolveLeafShape(childId), clickOnChild)).toBe(true);
     expect(contains(ports.resolveLeafShape(parentId), clickOnChild)).toBe(false);
@@ -387,7 +388,7 @@ function lastEmphasis(h: Harness): DrawPrimitive[] {
 describe('W3-A ナイフ対象面強調 — 出所はツール自身のターゲット (単一真実源)', () => {
   it('対象未選択なら、ストアに別の選択が残っていても強調は出ない', () => {
     const h = mountKnifeOverHierarchy();
-    // A leftover selection from a previous operation (旧実装はこれを強調していた).
+    // A leftover selection from a previous operation (must not be emphasized).
     act(() => h.store.getState().setActiveFeature(asFeatureId('f-parent')));
     activateKnife(h.store);
     expect(screen.getByTestId('knife-guide').textContent).toContain('末端地物を選択');
@@ -552,4 +553,49 @@ describe('W3-A fix-forward: 取得済みターゲットは時刻 / FR-113 の変
     expect(ports.resolveFeature(parentId)).toBeDefined();
     expect(ports.resolveLeafShape(parentId)).toBeDefined();
   });
+});
+
+// B385: 終了を仮に当てたときの予告も、それぞれの監視用の入口と同じ対象を読む。
+it('確定後の予告は、普通の面・集約・不在・非表示・選択中の対象で監視と同じ', () => {
+  const { root, aggId, childAId, childBId } = trueAggregateRoot();
+  const store = createSessionStore<DomainRoot>({
+    initialDomain: root, initial: { mode: EDIT_MODE.Edit, activeTool: null, currentTime: TIME },
+  });
+  const getRoot = () => store.getState().domain;
+  const getTime = () => store.getState().currentTime;
+  const mint = createSharedIdMint(getRoot);
+  const drawn = (id: FeatureId) => toolTargetDrawnAt(store.getState(), id);
+  const knife = createKnifeBootstrap(getRoot, getTime, mint, drawn);
+  const ring = createRingEditBootstrap(getRoot, getTime, mint, drawn, startAtOnce);
+  const drill = createDrillBootstrap(getRoot, getTime, mint, drawn);
+  const tools = [
+    [TOOL_ID.EditKnife, knife.resolveLeafShape],
+    [TOOL_ID.EditRing, ring.resolveFeature],
+    [TOOL_ID.EditDrill, drill.resolveFeature],
+  ] as const;
+  const seen = { held: 0, lost: 0 };
+  for (const year of [900, 1000, 1100]) {
+    store.getState().setCurrentTime(timePointYear(year), 'numericJump');
+    for (const hidden of [false, true]) {
+      store.getState().setFeatureHidden(childAId, hidden);
+      for (const active of [null, childAId, childBId]) {
+        store.getState().setActiveFeature(active);
+        const state = store.getState();
+        for (const id of [aggId, childAId, childBId, asFeatureId('unknown')]) {
+          for (const [tool, monitor] of tools) {
+            // 共通化前の予告の式を独立に計算し、変わっていないことも確かめる。
+            const missing = tool === TOOL_ID.EditKnife
+              ? leafTargetShapeAt(state.domain, state.currentTime, id) === undefined
+              : featureByIdAt(state.domain, state.currentTime, id) === undefined;
+            const expected = missing || !drawn(id);
+            expect(projectedHeldDrawingLoss(state, { tool, id })).toBe(expected);
+            expect(monitor(id) === undefined).toBe(expected);
+            if (expected) seen.lost += 1; else seen.held += 1;
+          }
+        }
+      }
+    }
+  }
+  expect(seen.held).toBeGreaterThan(0);
+  expect(seen.lost + seen.held).toBe(216);
 });

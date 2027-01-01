@@ -18,10 +18,9 @@ import { test, expect, type Page } from '@playwright/test';
 
 import {
   launchApp,
+  commitVisualFaceRecording,
   enterEditMode,
-  armAddAreaTool,
   squareCorners,
-  placeVertices,
   confirmDeleteIfAsked,
   confirmVertexDelete,
   listedFeatureCount,
@@ -67,11 +66,6 @@ function attachListeners(page: Page): void {
   page.on('crash', () => record('page.crash', 'renderer crashed'));
 }
 
-async function featureListCount(page: Page): Promise<number> {
-  // 一覧は仮想スクロールなので、行の DOM の数は件数と違う。件数は `unified-list-count` の表示から読む。
-  return listedFeatureCount(page);
-}
-
 // --- mode / tool helpers (mirrors explore*/helpers) --------------------------
 async function armEditTool(page: Page, tool: string): Promise<boolean> {
   await enterEditMode(page);
@@ -95,22 +89,6 @@ async function showPropertiesTab(page: Page): Promise<void> {
   if (await tab.isVisible().catch(() => false)) await tab.click().catch(() => undefined);
 }
 
-// Commit ONE square 面 (leaf) through the LIVE add導線, returning its committed id.
-async function commitFace(page: Page, cx: number, cy: number, half: number): Promise<string> {
-  await armAddAreaTool(page);
-  await placeVertices(page, squareCorners(cx, cy, half));
-  const complete = page.getByTestId('add-complete');
-  await expect(complete).toBeEnabled();
-  await complete.click();
-  await page.getByTestId('add-save').click();
-  try {
-    await expect(page.getByTestId('app-active-feature')).toHaveText(/\S/, { timeout: 8000 });
-  } catch {
-    record('add-no-selection', 'active-feature empty after add commit');
-  }
-  return activeFeature(page);
-}
-
 test.describe('VISUAL-B — FR-20 面積 / FR-87 エッジ頂点追加 / FR-87-88 頂点削除 / FR-96 右クリック削除', () => {
   test('area row, edge-vertex add, vertex delete vs feature delete, context-menu delete', async () => {
     test.setTimeout(300_000);
@@ -128,7 +106,7 @@ test.describe('VISUAL-B — FR-20 面積 / FR-87 エッジ頂点追加 / FR-87-8
       const half = 120; // 240x240 px square — vertices at corners, edge-midpoints ±120
 
       // 1) FR-20 面積表示 — commit a 面, open プロパティ tab, read the km² row.
-      const faceId = await commitFace(page, cx, cy, half);
+      const faceId = await commitVisualFaceRecording(page, record, squareCorners(cx, cy, half));
       record('face-committed', `faceId="${faceId}"`);
       await showPropertiesTab(page);
       await page.waitForTimeout(300);
@@ -223,7 +201,7 @@ test.describe('VISUAL-B — FR-20 面積 / FR-87 エッジ頂点追加 / FR-87-8
       await shot(page, 'b-05-vertex-deleted');
 
       // 4) 地物削除 との分岐 — NO vertex selected → Delete removes the whole 地物.
-      const listBeforeFeatDelete = await featureListCount(page);
+      const listBeforeFeatDelete = await listedFeatureCount(page);
       // 面の中を押すと頂点の選択が外れ、Delete は地物の全体を消す。左下の頂点が無くなって中心が
       // 辺の上に来たので、残った側の中を押す。
       const body: readonly [number, number] = [cx + 40, cy - 40];
@@ -236,7 +214,7 @@ test.describe('VISUAL-B — FR-20 面積 / FR-87 エッジ頂点追加 / FR-87-8
       await confirmDeleteIfAsked(page);
       await page.waitForTimeout(300);
       await dismissConflict(page, 'feature-delete-conflict', 'feature delete surfaced conflict modal');
-      const listAfterFeatDelete = await featureListCount(page);
+      const listAfterFeatDelete = await listedFeatureCount(page);
       const featAfterFeatDelete = await activeFeature(page);
       record(
         'feature-deleted',
@@ -251,7 +229,7 @@ test.describe('VISUAL-B — FR-20 面積 / FR-87 エッジ頂点追加 / FR-87-8
       await enterEditMode(page);
       await page.keyboard.press('Control+z');
       await page.waitForTimeout(300);
-      const listAfterUndo = await featureListCount(page);
+      const listAfterUndo = await listedFeatureCount(page);
       record('undo-restored', `feature-list ${listAfterFeatDelete} -> ${listAfterUndo} after Ctrl+Z`);
       if (listAfterUndo <= listAfterFeatDelete) {
         record('undo-noop', `undo did not restore the feature (${listAfterFeatDelete} -> ${listAfterUndo})`);
@@ -293,7 +271,7 @@ test.describe('VISUAL-B — FR-20 面積 / FR-87 エッジ頂点追加 / FR-87-8
       await shot(page, 'b-08-context-menu');
 
       // 頂点を選んでいるので、メニューの削除は頂点だけを消す。
-      const listBeforeCtxDelete = await featureListCount(page);
+      const listBeforeCtxDelete = await listedFeatureCount(page);
       const featBeforeCtxDelete = await activeFeature(page);
       if (menuShown) {
         const deleteItem = ctx.locator('[data-item-kind="deleteVertex"]');
@@ -306,7 +284,7 @@ test.describe('VISUAL-B — FR-20 面積 / FR-87 エッジ頂点追加 / FR-87-8
           record('context-delete-missing', 'deleteVertex item not present/enabled in context-menu');
         }
       }
-      const listAfterCtxDelete = await featureListCount(page);
+      const listAfterCtxDelete = await listedFeatureCount(page);
       const featAfterCtxDelete = await activeFeature(page);
       const handlesAfterCtx = await handleCount(page);
       const featureSurvived = featAfterCtxDelete === featBeforeCtxDelete && listAfterCtxDelete === listBeforeCtxDelete;

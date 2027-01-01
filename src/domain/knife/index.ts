@@ -15,7 +15,6 @@ export {
   SPLIT_CHECK_STATUS,
   type SplitResult,
   checkSplittable,
-  executeSplit,
   prepareSplit,
   confirmedArea,
   largestPieceIndex,

@@ -36,7 +36,8 @@ import { createVertexStore, type Vertex, type VertexStore } from '../vertex';
 
 import { syncDirectDomainLooks } from './direct-domain-follow';
 import { EMPTY_LAND, isEmptyLand, mergeLand, sameLand, shapeKeepsLand, subtractLand, uniteLands, type Land, type LandResult } from './land';
-import { collectRawIds, deterministicMint, directDomainToReuse, type HistoriesHolder } from './materialize-over-time';
+import { directDomainToReuse } from './materialize-over-time';
+import { collectRawIds, deterministicMint, type HistoriesHolder } from '../project-ids';
 import {
   absentDirectDomainOf,
   deepestOf,

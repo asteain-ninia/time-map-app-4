@@ -168,10 +168,31 @@ describe('触らない錨（B177）', () => {
     expect(get).not.toHaveBeenCalled();
   });
 
-  it('誰も引かない頂点が最後にある表と、並びの違う表は、引く順の表にする', () => {
-    for (const store of [[...cited, body('orphan', 9, 9)], [...cited].reverse()]) {
-      const vertices = survivor(store).after()?.series.entries[0]?.anchor.snapshot.vertices;
-      expect([...(vertices?.byId.values() ?? [])]).toEqual(cited);
-    }
+  it('誰も引かない頂点がある表は、地物が引く頂点だけの表にする', () => {
+    const vertices = survivor([...cited, body('orphan', 9, 9)]).after()?.series.entries[0]?.anchor.snapshot.vertices;
+    expect([...(vertices?.byId.values() ?? [])]).toEqual(cited);
+  });
+
+  // 実データでは、並びが引く順と違う表を持つ歴史の錨が 772 本のうち 580 本前後あり、関係の無い地物を
+  // 1 つ消すたびに、その全部が並びだけ違う別の記録に替わっていた（B1513）。
+  it('並びだけが引く順と違う表は、抜ける頂点が無いので、同じ系列をそのまま返す', () => {
+    const { keep, after } = survivor([...cited].reverse());
+    expect(after()).toBe(keep);
+  });
+
+  it('同じ頂点を 2 度引く地物の表も、抜ける頂点が無ければ同じ系列をそのまま返す', () => {
+    const twice = historyOf('k', [leaf('k', undefined, ['k0', 'k1', 'k2', 'k1'])], [...cited].reverse());
+    const gone = historyOf('g', [leaf('g', undefined, ['g0', 'g1', 'g2'])], [body('g0', 0, 0), body('g1', 1, 0), body('g2', 0, 1)]);
+    expect(deleteFeatureFromHistories([gone, twice], fid('g'), calendar)?.histories[0]).toBe(twice);
+  });
+
+  it('上位領域を消されて所属だけが外れる地物は、頂点の表を元の並びのまま持つ', () => {
+    const table = [...cited].reverse();
+    const child = historyOf('k', [leaf('k', 'P', ['k0', 'k1', 'k2'])], table);
+    const parent = historyOf('P', [createAggregateFeature(fid('P'), ATTRS, COLOR)], []);
+    const after = deleteFeatureFromHistories([parent, child], fid('P'), calendar)?.histories[0];
+    const snapshot = after?.series.entries[0]?.anchor.snapshot;
+    expect(snapshot?.features[0]?.parentId).toBeUndefined();
+    expect(snapshot?.vertices).toBe(child.series.entries[0]!.anchor.snapshot.vertices);
   });
 });

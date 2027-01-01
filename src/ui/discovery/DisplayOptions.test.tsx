@@ -6,7 +6,6 @@
 //   - **深さの強調**（G-6 / R8。`filter-state.ts` に在るのに呼び出し元が 1 つも無かった軸）
 //   - **閉じているあいだはパネルが入力を奪わない**（教訓 5.56 の `[hidden]` 打ち消し）
 
-/// <reference types="@testing-library/jest-dom" />
 
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';

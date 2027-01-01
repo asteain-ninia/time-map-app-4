@@ -1,17 +1,9 @@
-// 上書き保存の確認と、保存の素性・結果の通知（設計書 §H.6 / §H.5、実装計画 増分 1 の中身 2・3）。
-//
-// V12 の合格条件は「①ファイル名が常に見える ②未保存の印がある ③最終保存時刻が見える」。確認なしに上書き
-// すると、読み込んだ実データの正準ファイルを壊しうる（開発ガイド §5.48）。
-//
-// ここで固定するのは 2 つ。
-//   1. **初回の上書きだけ**、行き先の名前とフルパスを見せて聞く（毎回聞くと儀式になる）。
-//   2. 保存先と最終保存時刻と保存の結果が、ホスト（タイトル・状態行）へ届く。
+// 読み込んだ実データを誤って上書きしないよう、初回は保存先を確認する（開発ガイド §5.48）。
 
-/// <reference types="@testing-library/jest-dom" />
 
 import type React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { StoreApi } from 'zustand/vanilla';
 
@@ -51,10 +43,8 @@ function makeApi(overrides: Partial<TimeMapApi> = {}): TimeMapApi {
     loadDropped: vi.fn(async (): Promise<LoadResponse> => ({ ok: false, reason: 'cancelled' })),
     pathForDroppedFile: (file) => (file as { path?: string }).path ?? '',
     onAutoSaveTick: vi.fn(() => () => {}),
-    // 決定 (2): アプリ側の設定（初回ガイドの覚え書き）。ここでは使わないスタブ。
     readAppPrefs: vi.fn(async () => DEFAULT_APP_PREFS),
     writeAppPrefs: vi.fn(async () => ({ ok: true as const, prefs: DEFAULT_APP_PREFS })),
-    // 増分 8D: 世代の一覧と、一覧の id で開く口（既定は基準なし）。
     listBackups: vi.fn(async (): Promise<BackupListing> => ({ basis: 'none' })),
     openBackup: vi.fn(async (): Promise<LoadResponse> => ({ ok: false, reason: 'cancelled' })),
     countBackupFeatures: vi.fn(async (): Promise<number | null> => null),
@@ -81,7 +71,6 @@ function okLoad(): LoadResponse {
 
 type ControllerProps = React.ComponentProps<typeof FileOpsController>;
 
-/** 読み込み済み（保存先が確定した）状態のコントローラを作る。 */
 async function renderWithLoadedProject(
   extra: Partial<ControllerProps> = {},
   apiOverrides: Partial<TimeMapApi> = {},
@@ -100,21 +89,17 @@ async function renderWithLoadedProject(
     registry.dispatch(COMMAND_ID.FileOpen);
   });
   await waitFor(() => expect(api.load).toHaveBeenCalledTimes(1));
-  // ここの検査では上書き保存の処理経路を確認するため、開いた後に何らかの変更を加えた状態から始める
-  // （変更の無い上書き保存では書き込みを行わない ―― バグ狩り 2026-11-08-3 の 1-5。その検査は
-  // FileOpsController.test.tsx）。
+  // 変更のない上書き保存では書き込まないので、開いた後に編集する。
   await touch(store);
   return { store, registry, api };
 }
 
-/** 設定を 1 つ切り替えて未保存の印を立てる（上書き保存が書く状態にする）。 */
 async function touch(store: StoreApi<SessionStore<DomainProject>>): Promise<void> {
   await act(async () => {
     store.getState().updateProjectSetting('gridVisible', !store.getState().projectSettings.gridVisible);
   });
 }
 
-/** 保存を実行し、上書き確認が出たら「上書き保存する」を押して先へ進める。 */
 async function dispatchSaveConfirming(registry: CommandRegistry): Promise<void> {
   await act(async () => {
     registry.dispatch(COMMAND_ID.FileSave);
@@ -128,7 +113,6 @@ async function dispatchSaveConfirming(registry: CommandRegistry): Promise<void> 
 }
 
 afterEach(() => {
-  cleanup();
   vi.clearAllMocks();
 });
 
@@ -141,11 +125,8 @@ describe('上書き保存の前に行き先を見せる（設計書 §H.6 / 開�
     });
 
     expect(screen.getByTestId('overwrite-dialog')).toBeInTheDocument();
-    // 何を上書きするのかが分からないと確認の意味がないので、名前は必ず出す。
     expect(screen.getByTestId('overwrite-body')).toHaveTextContent('loaded.gimoza');
-    // 同名ファイルの取り違え（フル版 / 間引き版）はフルパスでしか見分けられない。
     expect(screen.getByTestId('overwrite-path')).toHaveTextContent(LOADED_PATH);
-    // まだ 1 バイトも書いていない。
     expect(api.save).not.toHaveBeenCalled();
   });
 
@@ -194,10 +175,6 @@ describe('上書き保存の前に行き先を見せる（設計書 §H.6 / 開�
   });
 
   it('確認していない保存先へは、自動保存が 1 バイトも書かない（A4-a）', async () => {
-    // **以前はここで書けてしまっていた。** 自動保存はダイアログを開けない（開くと 5 分
-    // ごとに作業が止まる）ので確認を迂回して直接ディスクへ書いており、利用者が確認
-    // ダイアログを見る前に、取り違えた正準ファイルが上書き済みになっていた。あとから
-    // 確認を出しても安全確認としては手遅れである。**確認が済むまで書かない**にする。
     let tick: (() => void) | null = null;
     const { registry, api } = await renderWithLoadedProject(
       {},
@@ -214,7 +191,6 @@ describe('上書き保存の前に行き先を見せる（設計書 §H.6 / 開�
     });
     expect(api.save).not.toHaveBeenCalled();
 
-    // 確認はまだ 1 度も出ていないので、手動の保存でこれから出る。
     await act(async () => {
       registry.dispatch(COMMAND_ID.FileSave);
     });
@@ -235,7 +211,6 @@ describe('上書き保存の前に行き先を見せる（設計書 §H.6 / 開�
     await dispatchSaveConfirming(registry);
     await waitFor(() => expect(api.save).toHaveBeenCalledTimes(1));
 
-    // A4-b: 保存直後は変更が無いので書かない。
     await act(async () => {
       tick?.();
     });
@@ -282,7 +257,6 @@ describe('上書き保存の前に行き先を見せる（設計書 §H.6 / 開�
         tick?.();
       });
 
-      // 自動保存の完了後も直前の結果はそのまま。最終保存の時刻だけが動く。
       expect(api.save).toHaveBeenCalledTimes(2);
       expect(seen.at(-1)?.savedAtMs).toBe(autoSavedAt);
       expect(statusMessages.get()).toBe(previousResult);
@@ -292,7 +266,6 @@ describe('上書き保存の前に行き先を見せる（設計書 §H.6 / 開�
   });
 
   it('名前を付けて保存で選んだ先は、以後このセッションでは聞かない', async () => {
-    // main のネイティブダイアログが上書きの可否を既に聞いているので、二重に聞かない。
     const store = makeStore();
     const registry = new CommandRegistry();
     const api = makeApi({
@@ -321,7 +294,6 @@ describe('保存の素性と結果をホストへ上げる（V12 の ①②③�
       onSaveStatusChange: (s: SaveStatus) => seen.push(s),
     });
 
-    // マウント直後は「保存先未確定・未保存・自動保存は待機中」。
     expect(seen[0]).toEqual({
       savePath: null,
       savedAtMs: null,
@@ -330,7 +302,6 @@ describe('保存の素性と結果をホストへ上げる（V12 の ①②③�
       restoredFrom: null,
       autoSaveFailure: null,
     });
-    // 読み込み後は保存先が確定し、まだこのセッションでは保存していない。
     const afterLoad = seen[seen.length - 1]!;
     expect(afterLoad.savePath).toBe(LOADED_PATH);
     expect(afterLoad.savedAtMs).toBeNull();
@@ -370,7 +341,6 @@ describe('保存の素性と結果をホストへ上げる（V12 の ①②③�
     expect(text.startsWith('保存しました（loaded.gimoza）')).toBe(true);
     expect(store.getState().projectDirty).toBe(false);
 
-    // 自動保存では、直前の結果を書き替えない（A4-c）。
     statusMessages.clear();
     await touch(store);
     await act(async () => { tick?.(); });
@@ -397,7 +367,6 @@ describe('保存の素性と結果をホストへ上げる（V12 の ①②③�
   });
 
   it('書き込みに失敗したら理由が状態行に出る（OS の警告ボックスではなく）', async () => {
-    // 保存ダイアログを閉じただけ（キャンセル）は失敗ではないので、失敗の検査は書き込み失敗で行う（A5）。
     const statusMessages = new StatusMessageStore();
     const alertSpy = vi.spyOn(globalThis, 'alert').mockImplementation(() => {});
     const store = makeStore();
@@ -427,7 +396,6 @@ describe('保存の素性と結果をホストへ上げる（V12 の ①②③�
 
     await waitFor(() => expect(statusMessages.get()?.tone).toBe('failure'));
     expect(statusMessages.get()?.text).toContain('ディスクがいっぱいです。');
-    // 二重通知はやめた（同じ失敗が状態行と OS の警告ボックスの両方に出ていた）。
     expect(alertSpy).not.toHaveBeenCalled();
     alertSpy.mockRestore();
   });
@@ -493,8 +461,6 @@ describe('上書き確認は排他（A1 / A2）— 確認したファイルと�
   });
 
   it('確認を出している間は 開く / ドラッグ＆ドロップ / 新規 が走らない（致命の根）', async () => {
-    // 確認中に別のファイルを読み込めると、「A を上書きする」を押した時点で保存先は
-    // B になっており、**画面で確認したのとは別のファイルを初回確認なしで上書きする**。
     let handlers: FileDropHandlers | null = null;
     const { registry, api } = await renderWithLoadedProject({
       registerDropTarget: (h) => {
@@ -521,12 +487,10 @@ describe('上書き確認は排他（A1 / A2）— 確認したファイルと�
       await act(async () => {
         start();
       });
-      // 走り出すと、変更があるので未保存の確認が出る。
       expect(screen.queryByTestId('unsaved-modal-root')).not.toBeInTheDocument();
     }
     expect((api.load as ReturnType<typeof vi.fn>).mock.calls.length).toBe(loadsBefore);
     expect(api.loadDropped).not.toHaveBeenCalled();
-    // 確認はまだ生きていて、答えれば保存できる。
     await act(async () => {
       fireEvent.click(screen.getByTestId('overwrite-confirm'));
     });
@@ -561,10 +525,7 @@ describe('上書き確認は排他（A1 / A2）— 確認したファイルと�
       registry.dispatch(COMMAND_ID.FileSave);
     });
     expect(screen.getByTestId('file-ops-backdrop')).toBeInTheDocument();
-    // 上書きの確認が出ている間は、背後を覆う層も重なっている画面（z-index 1000）より上に配置する。
-    // そうしないと確認ダイアログの外側で、重なっている画面を操作できてしまう。
     expect(Number(screen.getByTestId('file-ops-backdrop').style.zIndex)).toBeGreaterThan(1000);
-    // 押しても、フォーカスは画面の中に残る（Esc と Tab が届く。B955）。
     screen.getByTestId('overwrite-cancel').focus();
     await userEvent.click(screen.getByTestId('file-ops-backdrop'));
     expect(screen.getByTestId('overwrite-cancel')).toHaveFocus();
@@ -593,7 +554,6 @@ describe('未保存警告の「保存して続行」（A3）', () => {
       fireEvent.click(screen.getByTestId('unsaved-save'));
     });
 
-    // 確認が出るまでは 1 バイトも書かない。
     expect(screen.getByTestId('overwrite-dialog')).toBeInTheDocument();
     expect(api.save).not.toHaveBeenCalled();
 
@@ -654,8 +614,6 @@ describe('未保存警告を出す 6 経路すべてが同じ上書き確認を�
 
   it('ドラッグ＆ドロップ', async () => {
     const { api } = await renderWithLoadedProject();
-    // D&D はコントローラが公開しているハンドラを直接呼び出す（実ブラウザでは app-shell の root に
-    // バインドされている。ここでは同じハンドラを呼ぶ）。
     const dropzone = screen.getByTestId('file-ops-dropzone');
     await act(async () => {
       fireEvent.drop(dropzone, {
@@ -690,7 +648,6 @@ describe('未保存警告を出す 6 経路すべてが同じ上書き確認を�
     expect(screen.getByTestId('overwrite-dialog')).toBeInTheDocument();
     expect(api.save).not.toHaveBeenCalled();
 
-    // 「やめる」を押したら保存もしないし、閉じもしない（未保存のまま終了しない）。
     await act(async () => {
       fireEvent.click(screen.getByTestId('overwrite-cancel'));
     });
@@ -700,8 +657,6 @@ describe('未保存警告を出す 6 経路すべてが同じ上書き確認を�
 
 describe('名前を付けて保存の「確認済み」判定は intent で決める（A7）', () => {
   it('既に保存先があるプロジェクトからの 名前を付けて保存 でも、以後は聞かれない', async () => {
-    // 保存前の needsSaveAs で判定すると、保存先が既にあるプロジェクトからの「名前を付けて保存」は確認済みに
-    // 載らず、利用者がネイティブダイアログで行き先を選んだ直後の Ctrl+S でまた聞いてしまう。
     const { store, registry, api } = await renderWithLoadedProject(
       {},
       {
@@ -726,11 +681,6 @@ describe('名前を付けて保存の「確認済み」判定は intent で決�
 
 describe('保存完了の世代ガード（A6）', () => {
   it('保存中に別のプロジェクトを開いたら、その保存の結果は今の文書に書かない', async () => {
-    // **以前は savedAtMs / 「保存しました（A）」がガードの外にあった**ので、B を開いた
-    // 直後に「B は今保存された」と読める表示が出て、B を保存済みと誤認して終了しうる。
-    //
-    // B202 (b) のあと: 開く・新規は、走っている保存が終わるのを待ってから未保存の確認をする。だから
-    // この競り合いが起きるのは、開くがファイルを読んでいる間に保存を始めた場合である（ここではその形）。
     const statusMessages = new StatusMessageStore();
     const seen: SaveStatus[] = [];
     let releaseLoad: ((r: LoadResponse) => void) | null = null;
@@ -759,11 +709,9 @@ describe('保存完了の世代ガード（A6）', () => {
       },
     );
 
-    // 1 回目の保存で確認を済ませる。
     await dispatchSaveConfirming(registry);
     await waitFor(() => expect(api.save).toHaveBeenCalledTimes(1));
 
-    // 何か変えてから別のプロジェクトを開く（読んでいる途中で止めておく）。
     await touch(store);
     await act(async () => {
       registry.dispatch(COMMAND_ID.FileOpen);
@@ -773,19 +721,16 @@ describe('保存完了の世代ガード（A6）', () => {
     });
     await waitFor(() => expect(api.load).toHaveBeenCalledTimes(2));
 
-    // 読んでいる間に保存を始める（この保存は宙に浮いたままにする）。
     await act(async () => {
       registry.dispatch(COMMAND_ID.FileSave);
     });
     await waitFor(() => expect(api.save).toHaveBeenCalledTimes(2));
 
-    // 読み終わって B が開く（保存文脈が差し替わる）。
     await act(async () => {
       releaseLoad?.(okLoad());
     });
     await waitFor(() => expect(seen[seen.length - 1]!.savedAtMs).toBeNull());
 
-    // ここで古い保存が完了する。**今の文書の最終保存時刻も直前の結果も汚さない。**
     await act(async () => {
       releaseSave?.({ ok: true, path: LOADED_PATH });
       await Promise.resolve();

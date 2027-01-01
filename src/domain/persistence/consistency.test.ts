@@ -67,10 +67,6 @@ describe('integrity — clean project (受け入れ基準6, 過剰検出なし)'
   });
 
   it('詳細文書 (FR-98) is never consulted — changing it leaves the report unchanged', () => {
-    // Regression (kindLabel FR-40 と同型, hierarchy/validate.ts 冒頭注記の
-    // kindLabel を参照しない規律): the document is display-only data with NO bearing on any consistency check.
-    // Attach a document to EVERY feature in every snapshot of a clean project and
-    // require the report to stay identical (still clean, nothing detected).
     const before = checkConsistency(richValidProject(), CAL);
     const documented = withDocumentedFeatures(richValidProject(), '# 文書\n\n整合性に無関係。');
     const after = checkConsistency(documented, CAL);
@@ -297,7 +293,6 @@ describe('(d) terminal exclusion / (g) anchor spatial overlap', () => {
   it('repair (drop one) removes the overlap', () => {
     const project = projectWithOverlap();
     const inc = find(checkConsistency(project, CAL), INCONSISTENCY.TerminalExclusion)!;
-    // 既定（先頭）は「そのまま残す」になった（2026-10-04、B91）。ここは除外の方法そのものを見る。
     expect(repairOptionsFor(inc).map((o) => o.id)).toContain(REPAIR_OPTION.DropOverlappingFeature);
     const applied = repairAndRecheck(project, inc, REPAIR_OPTION.DropOverlappingFeature, CAL);
     expect(applied.resolved).toBe(true);
@@ -306,7 +301,7 @@ describe('(d) terminal exclusion / (g) anchor spatial overlap', () => {
 
 // --- (e) 集約地物の下位領域の和の中の穴は隙間と数えない（問 6） ----------------------
 
-describe('(e) 下位領域の和の中の穴（所有者の答え 2026-12-11 の問 6）', () => {
+describe('(e) 下位領域の和の中の穴', () => {
   /**
    * A leaf whose single ring runs through `points` (counter-clockwise), parented to `parentId`. 点が `shareWith` の
    * 面の頂点と同じ座標なら、その頂点を使う（隣と共有頂点でつなぐ）。
@@ -419,16 +414,8 @@ describe('(e) 下位領域の和の中の穴（所有者の答え 2026-12-11 の
   });
 });
 
-// --- interval-END time slices (regression) ----------------------------------
-
 describe('time-slice sweep inspects interval ENDs, not only starts (regression)', () => {
-  /**
-   * A parent leaf that exists in [0,150) and a child leaf that exists in [0,+∞)
-   * naming the parent as its parentId. AFTER t=150 the parent is gone but the
-   * child remains. The old sweep collected only START times (0) and never
-   * inspected the post-end window. 子は 150 年から最上位と読む（B191）ので食い違いではない。
-   * 終わりの年でしか現れない重なりは、別の例で確かめる。
-   */
+  // 150 年から上位領域だけが存在しないため、子は最上位として扱う。
   function projectWithPostEndDanglingParent(): DomainProject {
     const parent = squareLeaf('pe-parent', '親', 0, 0, 10);
     const childBase = squareLeaf('pe-child', '子', 50, 50, 10);
@@ -580,12 +567,7 @@ describe('(f) time conflict', () => {
   });
 
   it('rejects a mismatched option↔kind pair, leaving the project unchanged (bug-hunt regression)', () => {
-    // A forged / replayed repair command pairs DropOverlappingFeature (only offered
-    // for overlaps) with a TimeConflict whose featureIds[0] is an
-    // arbitrary, perfectly-valid feature. Before the guard, applyRepair dispatched
-    // purely on optionId and would DROP that feature,
-    // corrupting the project even though no such repair was ever offered for this
-    // kind. The guard must reject the pair and return the project untouched.
+    // 重なり用の削除を時間の不整合に適用すると、正常な地物まで消える。
     const project = projectWithTimeConflict();
     const inc = find(checkConsistency(project, CAL), INCONSISTENCY.TimeConflict)!;
     // Sanity: the abusive option is genuinely NOT one of the offered options.
@@ -593,11 +575,8 @@ describe('(f) time conflict', () => {
       false,
     );
     const repaired = applyRepair(project, inc, REPAIR_OPTION.DropOverlappingFeature, CAL);
-    // Returned UNCHANGED: the would-be-dropped feature's history (and its owner) survive.
     expect(repaired).toBe(project);
     expect(repaired.histories.map((h) => h.featureId)).toEqual(project.histories.map((h) => h.featureId));
-    // repairAndRecheck over the mismatch leaves the original conflict in place
-    // (nothing was silently "fixed" by deleting the feature).
     const checked = repairAndRecheck(project, inc, REPAIR_OPTION.DropOverlappingFeature, CAL);
     expect(checked.resolved).toBe(false);
     expect(find(checked.remaining, INCONSISTENCY.TimeConflict)).toBeDefined();
@@ -686,8 +665,6 @@ describe('orphan history (zombie series, FR-106 拡張)', () => {
   });
 });
 
-// --- duplicate-owner histories (bug-hunt regression, FR-106 拡張) -----------
-
 describe('duplicate-owner histories (one featureId, two timelines)', () => {
   // Two histories keyed by the SAME featureId over disjoint periods — a corrupt /
   // hand-edited / legacy file. The lone owner must own exactly one timeline.
@@ -764,13 +741,8 @@ describe('duplicate-owner histories (one featureId, two timelines)', () => {
   });
 });
 
-// --- uiSettings preservation across repair (bug-hunt regression) ------------
-
 describe('repair preserves the optional uiSettings block (regression)', () => {
-  // A fully-specified UI settings surface (FR-109 / FR-110), distinct from any
-  // default so a drop-to-defaults regression is detectable. Carries a non-empty
-  // custom palette, project name/description, zoom/timeline bounds, grid, and the
-  // conflict-guide toggle — exactly the fields the buggy transforms silently lost.
+  // 修復で設定が初期化された場合に気付けるよう、各項目に既定値と異なる値を使う。
   const UI: UiSettings = {
     project: {
       projectName: '帝国年代記',
@@ -798,10 +770,8 @@ describe('repair preserves the optional uiSettings block (regression)', () => {
   }
 
   function expectUiPreserved(applied: { project: DomainProject }): void {
-    // The whole block must survive verbatim — not be reset to undefined/defaults.
     expect(applied.project.uiSettings).toBeDefined();
     expect(applied.project.uiSettings).toEqual(UI);
-    // And specifically the fields the bug stripped (named for diagnosability).
     expect(applied.project.uiSettings.project.projectName).toBe('帝国年代記');
     expect(applied.project.uiSettings.project.customPalette).toEqual(['#112233', '#445566']);
   }
@@ -906,17 +876,8 @@ describe('repair purity (教訓5.22)', () => {
   });
 });
 
-// --- bug-hunt regression: repairAndRecheck must not report resolved when the --
-// repair INTRODUCES a new inconsistency (受け入れ基準5 適用後に新たな不整合を作らない) -
-//
-// repro (from the finding): the sole child of an aggregate has a
-// MissingVertexReference. The drop-feature repair removes that child — which leaves the aggregate with ZERO children, a
-// FRESH ShapePreservation (aggregate-never-exists) violation that was absent before.
-// The targeted MissingVertexReference is gone, but the report has GROWN, so
-// `resolved` must be false (it was true before the fix because resolved checked
-// ONLY that the single target disappeared, never that nothing new appeared).
+// 頂点の参照が切れた唯一の子を削除すると、集約地物に下位領域がなくなり、別の不整合が生じる。
 describe('bug-hunt: repairAndRecheck rejects a repair that introduces a NEW inconsistency', () => {
-  /** An aggregate over a single leaf child whose ring references one ABSENT vertex. */
   function projectAggWithMissingVertexChild(): DomainProject {
     const child = squareLeaf('bh-child', '子', 0, 0);
     const childFeature = { ...child.feature, parentId: asFeatureId('bh-agg') } as Feature;

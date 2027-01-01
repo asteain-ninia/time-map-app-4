@@ -17,13 +17,13 @@ import {
   createClosedKnifeLine,
   createInheritanceChoiceAt,
   createOpenKnifeLine,
-  executeSplit,
+  prepareSplit,
   toEditProposal as toSplitEdit,
 } from '../domain/knife/index';
 import { checkConsistency } from '../domain/persistence/consistency';
 import { PARSE_OUTCOME, type DomainProject, type FeatureHistory } from '../domain/persistence/index';
 import { manifestToProject, projectsEqual, serialize } from '../domain/persistence/serialize';
-import { collectRawIds } from '../domain/promotion/materialize-over-time';
+import { collectRawIds } from '../domain/project-ids';
 import { createVertexStore } from '../domain/vertex';
 import { loadTmapBytes } from '../shell/io/load';
 import { buildTmap } from '../shell/io/tmap';
@@ -75,7 +75,7 @@ function split(root: DomainRoot, id: string, year: number, points: readonly LonL
   const proposal = splitOnScreen(root, Y(year), {
     target,
     store: store.byId,
-    result: executeSplit(target, store, (closed ? createClosedKnifeLine : createOpenKnifeLine)(at(points)))!,
+    result: prepareSplit(target, store, (closed ? createClosedKnifeLine : createOpenKnifeLine)(at(points))).result!,
     choice: createInheritanceChoiceAt(0),
     nonInherited: { attributes: createBasicAttributes(prefix, 0, 9999), color: target.color },
     ids,

@@ -3,6 +3,7 @@
 // 上限ちょうど、読み直しの検算の周の長さ、足し合わせの範囲と重なり、周ごとの共通部分の並び、T
 // 字探しの段と組の見方）。
 
+import { rectangleRing as box } from '../../test-support/geometry-inputs';
 import { describe, expect, it } from 'vitest';
 
 import { createBasicAttributes, createColorInfo } from '../attributes';
@@ -30,12 +31,6 @@ import {
 } from './subtract-across-seam';
 
 const c = (lon: number, lat: number): WorldCoordinate => createCoordinate(lon, lat);
-const box = (w: number, s: number, e: number, n: number): GeoRing => [
-  c(w, s),
-  c(e, s),
-  c(e, n),
-  c(w, n),
-];
 
 describe('面積の検算の上限ちょうど', () => {
   it('差が許容の上限とちょうど同じなら合う', () => {

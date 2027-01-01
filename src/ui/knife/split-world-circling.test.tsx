@@ -13,7 +13,7 @@ import { referencedVertexIds, type LeafFeature } from '../../domain/feature';
 import { asFeatureId, asRingId, asVertexId } from '../../domain/ids';
 import {
   checkSplittable,
-  executeSplit,
+  prepareSplit,
   pieceAreasKm2,
   SPLIT_CHECK_STATUS,
   SPLIT_REJECT,
@@ -28,7 +28,7 @@ import { applyToEnd } from '../../test-support/apply-to-end';
 import type { DomainRoot } from '../consistency-context';
 import { F, Y, aggOf, hist, issues, leafOf, project, reopen, starts, verts } from '../fixtures-vanish-shape';
 import {
-  ACROSS_SLANT, ALONG_COAST, bandOf, bandWithMiddles, box, circle, coastNeighbour, expectSound, face, idAt, kindsOf, landAt, N, oneYear, piecesAt, PLAIN, S, seamToSeam, seamToSeamWithMiddles, slantedBand, type Face, type Kinds, type LonLat, type RingSpec,
+  ACROSS_SLANT, ALMOST_ALONG_COAST, ALONG_COAST, bandOf, bandWithMiddles, box, circle, coastNeighbour, expectSound, face, idAt, kindsOf, landAt, N, oneYear, piecesAt, PLAIN, S, seamToSeam, seamToSeamWithMiddles, slantedBand, type Face, type Kinds, type LonLat, type RingSpec,
 } from '../fixtures-world-circling';
 import { featureByIdAt, featuresAt, verticesAt } from '../live-lookup';
 import { beginSplit, lineOf, split, trySplit } from './fixtures-split';
@@ -289,6 +289,14 @@ describe('普通の輪の両端が重なる面を、より新しい歴史の錨�
       expect(idsOf(beside, 'A').length + idsOf(beside, 'NEW1').length).toBe(idsOf(shared, 'A').length + 8);
     });
 
+  it.each([0, 1])('海岸線にほぼ重なる辺を持つ輪で分けると、2 つの片が切り口を同じ頂点で持つ（引き継ぐ片 %i）', (inherit) => {
+    const { band, loop, cut } = ALMOST_ALONG_COAST;
+    const root = expectSplit(project([hist('A', [at(1000, band), at(1600, band)])]), 'A', loop, { closed: true, inherit }, 1600);
+    const shared = idAt(root, 'A', cut, 1300);
+    expect(shared).toBeDefined();
+    expect(idAt(root, 'NEW1', cut, 1300)).toBe(shared);
+  });
+
   it('同じ位置を 2 回通る輪で、番号を使い続ける頂点を付け替えない', () => {
     const south = ['be -180 -86', 'b3 90 -86', 'b2 0 -86', 'b1 -90 -86', 'bw -180 -86'];
     const north = ['tw -180 -62', 't1 -90 -62', 't2 0 -62', 't3 90 -62', 'te -180 -62'];
@@ -349,7 +357,7 @@ describe('世界を一周する輪郭を持つ面の分割', () => {
     const inherit = pieces.status === SPLIT_CHECK_STATUS.Splittable
       ? pieces.pieces!.findIndex(({ world }) => world!.some(({ outer }) => outer.kind === 'circling')) : -1;
     const store = createVertexStore(a.vertices);
-    const areas = pieceAreasKm2(executeSplit(a.feature, store, lineOf(line, closed))!, EARTH);
+    const areas = pieceAreasKm2(prepareSplit(a.feature, store, lineOf(line, closed)).result!, EARTH);
     const whole = shapeAreaKm2(a.feature.shape, (id) => getVertex(store, id)?.coordinate, EARTH);
     expect(areas.reduce((sum, km2) => sum + km2, 0) / whole).toBeCloseTo(1, 6);
     const root = split(before, 'A', line, { closed, inherit: Math.max(0, inherit) });

@@ -14,13 +14,14 @@ import { createAnchorEntry } from '../anchor-series';
 import { createBasicAttributes, createColorInfo } from '../attributes';
 import { parentCreate, parentExisting, parentNone } from '../affiliation/decision';
 import { aggregatesAbsentAfterMove } from '../affiliation/preview';
-import { buildAffiliationProposal } from '../affiliation/proposal';
+import { buildAffiliationProposalForTargets } from '../affiliation/proposal';
 import { createAggregateFeature, createLeafFeature, type Feature, type LeafFeature } from '../feature';
 import { createIdGeneratorState, nextRawId } from '../id-generator';
 import { asAnchorId, asFeatureId, asRingId, asVertexId } from '../ids';
 import { checkConsistency } from '../persistence/consistency';
 import type { DomainProject } from '../persistence/serialize';
-import { collectRawIds, materializeDirectDomainOverTime } from '../promotion/materialize-over-time';
+import { materializeDirectDomainOverTime } from '../promotion/materialize-over-time';
+import { collectRawIds } from '../project-ids';
 import { createShape, createTerritoryRing } from '../ring';
 import { getCalendar } from '../time/calendar';
 import { timePointYear } from '../time/time-point';
@@ -51,9 +52,9 @@ function project(): DomainProject {
 describe('所属変更で新しく作る上位領域の id（B209）', () => {
   it('プロジェクトの全部の年の id を避けて採番し、確定の年に居ない地物の記録を残す', () => {
     const root = project();
-    const r = buildAffiliationProposal(
+    const r = buildAffiliationProposalForTargets(
       featuresAtYear(root, AT),
-      asFeatureId('A'),
+      [asFeatureId('A')],
       parentCreate({ name: '連邦' }, parentNone),
       {
         idState: createIdGeneratorState(),
@@ -82,9 +83,9 @@ describe('所属変更で新しく作る上位領域の id（B209）', () => {
   it('上位領域を 2 段で作るときも、どちらの id も別の年の id を避け、互いにもぶつからない', () => {
     const root = project();
     const second = nextRawId('f', { counter: 1, time: NOW }, () => NOW).value;
-    const r = buildAffiliationProposal(
+    const r = buildAffiliationProposalForTargets(
       featuresAtYear(root, AT),
-      asFeatureId('A'),
+      [asFeatureId('A')],
       parentCreate({ name: '州' }, parentCreate({ name: '連邦' }, parentNone)),
       {
         idState: createIdGeneratorState(),
@@ -105,9 +106,9 @@ describe('所属変更で新しく作る上位領域の id（B209）', () => {
   it('既にある id の地物を新しく作る提案は、確定で断る（記録を置き換えない）', () => {
     const root = project();
     // 全部の年の id を渡さずに組むと、提案は X と同じ id の上位領域を作ろうとする。
-    const r = buildAffiliationProposal(
+    const r = buildAffiliationProposalForTargets(
       featuresAtYear(root, AT),
-      asFeatureId('A'),
+      [asFeatureId('A')],
       parentCreate({ name: '連邦' }, parentNone),
       {
         idState: createIdGeneratorState(),
@@ -182,7 +183,7 @@ describe('所属変更で後の年に新しく作る直轄領の id', () => {
   }
 
   function confirm(root: DomainProject): DomainProject {
-    const r = buildAffiliationProposal(featuresAtYear(root, AT), asFeatureId('A'), parentExisting(P), {
+    const r = buildAffiliationProposalForTargets(featuresAtYear(root, AT), [asFeatureId('A')], parentExisting(P), {
       idState: createIdGeneratorState(),
       now: () => NOW,
       vertexStore: createVertexStore(verticesAtYear(root, AT)),

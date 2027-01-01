@@ -14,7 +14,7 @@ import { resolveLeafShape } from '../../domain/hierarchy/resolve-shape';
 import { asFeatureId, asRingId, asVertexId } from '../../domain/ids';
 import { createClosedKnifeLine, createOpenKnifeLine, type KnifeLine } from '../../domain/knife/knife-line';
 import { createInheritanceChoiceAt, toEditProposal } from '../../domain/knife/proposal';
-import { checkSplittable, executeSplit, largestPieceIndex, SPLIT_CHECK_STATUS } from '../../domain/knife/split-geometry';
+import { checkSplittable, prepareSplit, largestPieceIndex, SPLIT_CHECK_STATUS } from '../../domain/knife/split-geometry';
 import { detectUnsharedSeamInconsistencies } from '../../domain/persistence/consistency';
 import { createShape, createTerritoryRing } from '../../domain/ring';
 import { createLiveKnifeBinding } from '../consistency-binding';
@@ -57,7 +57,7 @@ function commit(knife: KnifeLine) {
   const store = verticesAt(root, AT);
   const preview = checkSplittable(target, store, knife);
   if (preview.status !== SPLIT_CHECK_STATUS.Splittable) throw new Error(preview.reason);
-  const result = executeSplit(target, store, knife)!;
+  const result = prepareSplit(target, store, knife).result!;
   let n = 0;
   const ids = {
     nextFeatureId: () => asFeatureId(`f-${String((n += 1))}`),

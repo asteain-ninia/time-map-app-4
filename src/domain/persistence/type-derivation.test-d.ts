@@ -51,6 +51,13 @@ void createPointFeature(asFeatureId('f'), attrs, color, asVertexId('v'));
 // @ts-expect-error FR-97: 保存する点の色も、境界色を持てない。
 const impossiblePointColor: PersistedFeature = { kind: 'point', id: 'f', attributes: pAttrs, color: { ...pointLineColorOf(color), borderColor: '#222' }, vertexId: 'v' };
 void impossiblePointColor;
+// @ts-expect-error B586: 点の色の値は自動配色の許可を持てない。
+void createPointFeature(asFeatureId('f'), attrs, { ...pointLineColorOf(color), autoColorEnabled: false }, asVertexId('v'));
+// @ts-expect-error B586: 線の色の値も自動配色の許可を持てない。
+void createLineFeature(asFeatureId('f'), attrs, { ...pointLineColorOf(color), autoColorEnabled: true }, [asVertexId('v'), asVertexId('w')]);
+// @ts-expect-error B586: 線の保存色も、自動配色の許可を持てない。
+const impossibleAutoColor: PersistedFeature = { kind:'line', id:'f', attributes:pAttrs, color:{...pointLineColorOf(color),autoColorEnabled:false}, vertexIds:['v','w'] };
+void impossibleAutoColor;
 
 const documented = createPointFeature(asFeatureId('g'), attrs, pointLineColorOf(color), asVertexId('v'), {
   detailDocument: '# 文書',
@@ -59,7 +66,7 @@ const pDocumented: PersistedFeature = {
   kind: documented.kind,
   id: documented.id as string,
   attributes: pAttrs,
-  color: pColor,
+  color: pointLineColorOf(color),
   vertexId: 'v',
   ...(documented.detailDocument === undefined
     ? {}
@@ -89,5 +96,5 @@ const line = createLineFeature(asFeatureId('line'), attrs, pointLineColorOf(colo
 const impossibleLine: LineFeature = { ...line, pointIcon: 'circle' };
 void impossibleLine;
 // @ts-expect-error B890: the persisted line cannot hold the point's size.
-const impossiblePersistedLine: PersistedFeature = { kind: 'line', id: 'line', attributes: pAttrs, color: pColor, vertexIds: ['v', 'w'], pointSize: 'medium' };
+const impossiblePersistedLine: PersistedFeature = { kind: 'line', id: 'line', attributes: pAttrs, color: pointLineColorOf(color), vertexIds: ['v', 'w'], pointSize: 'medium' };
 void impossiblePersistedLine;

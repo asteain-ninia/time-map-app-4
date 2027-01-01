@@ -16,7 +16,7 @@
 // 実行（リポジトリ直下で。<出力先> は書き込んでよいフォルダ）:
 //
 // - npx esbuild scripts/measure-anchor-growth.ts --bundle --platform=node --format=esm --outfile="<出力先>/measure.mjs"
-// - node "<出力先>/measure.mjs" "<出力先>/derle-world-full-2026-08-16.gimoza"
+// - node "<出力先>/measure.mjs" "<出力先>/derle-world-full-2026-12-29.gimoza"
 //
 // 引数:
 //

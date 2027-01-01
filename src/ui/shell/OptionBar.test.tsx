@@ -7,9 +7,8 @@
 //
 // **寸法そのものは CSS 側の契約テスト（shell-layout.test.ts）で固定する。** jsdom は
 // レイアウトを持たず `getBoundingClientRect()` が常に 0 を返すので、ここで px を測ると
-// 「常に緑のテスト」になる（設計書 §O の B-13 が指摘した失敗の型そのもの）。
+// 「常に緑のテスト」になる（設計書 §O の B-13）。
 
-/// <reference types="@testing-library/jest-dom" />
 
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -19,7 +18,7 @@ import { OptionBarStore } from './option-bar';
 import { OPTION_BAR_STRINGS } from './strings';
 
 /**
- * 設定欄の畳み「≫」を jsdom で試すための **寸法の差し込み**（手直し D3）。
+ * 設定欄の畳み「≫」を jsdom で試すための **寸法の差し込み**。
  *
  * jsdom はレイアウトを計算しないので幅は全部 0 になる（開発ガイド §5.49）。ここで
  * 固定したいのは「**測った結果をどう畳むか**」という判断そのものなので、測る側を
@@ -208,7 +207,7 @@ describe('OptionBar — 道具が押し込んだ内容が出る', () => {
   });
 });
 
-// --- 設定欄の畳み「≫」（手直し D3 / 設計書 §B.4）-------------------------------
+// --- 設定欄の畳み「≫」（設計書 §B.4）------------------------------------------
 describe('OptionBar — 設定欄の畳み「≫」', () => {
   function withSlots(store: OptionBarStore, ids: readonly string[]): void {
     act(() => {
@@ -223,8 +222,8 @@ describe('OptionBar — 設定欄の畳み「≫」', () => {
 
   it('幅が測れないときは全部そのまま出す（「≫」を出さない）', () => {
     // **jsdom は幅が全部 0 になる。0 は「まだ分からない」であって「狭い」ではない**
-    // ―― ここを取り違えると、単体テストの世界で部品が全部「≫」の中へ消える
-    // （既存のテストが軒並み「部品が無い」で落ちる形になる＝開発ガイド §5.49 の裏面）。
+    // ―― ここを取り違えると、単体テストの世界で部品が全部「≫」の中へ消えて
+    // 「部品が無い」として落ちる（開発ガイド §5.49 の裏面）。
     const store = new OptionBarStore();
     render(<OptionBar store={store} />);
     withSlots(store, ['snap', 'depth', 'display']);

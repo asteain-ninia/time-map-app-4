@@ -10,9 +10,8 @@
 // 元の辺を切らないので、元の頂点と辺がそのまま残る。相手と比べるときは、何周分か続けた形を使う。
 
 import { createCoordinate, type WorldCoordinate } from '../coordinate';
-import { ringAreaKm2 } from '../geo/geodesy';
+import { developedRingAreaKm2 } from '../geo/geodesy';
 import type { GeoParams } from '../geo/geo-params';
-import { subdivideLongEdges } from '../geo/long-edge';
 import { cellRingSignedAreaX2, planarRingSignedAreaX2 } from '../geo/planar-area';
 import { anchorLonToRef, foldedCoordinate, LONGITUDE_PERIOD, ringLonExtentCenter, samePointKey, wholeTurnsOver } from '../geo/seam';
 import { difference, isOk } from '../geometry/boolean-ops';
@@ -456,9 +455,9 @@ export function exactCellAreaX2(area: WorldArea): bigint {
   }, 0n, accumulateBigInt);
 }
 
-/** 惑星の上の面積（km²）。極の線の長い辺は、短いほうと間違えられないように分けてから渡す。 */
+/** 惑星の上の面積（km²）。斜めの長い辺に点を補うと、丸めで海岸線がずれる。 */
 export function worldAreaKm2(area: WorldArea, geoParams: GeoParams): number {
-  return sumRings(area, (ring) => ringAreaKm2(subdivideLongEdges([[ring]])[0]![0]!, geoParams), 0, accumulateNumber);
+  return sumRings(area, (ring) => developedRingAreaKm2(ring, geoParams), 0, accumulateNumber);
 }
 
 interface WideCells {

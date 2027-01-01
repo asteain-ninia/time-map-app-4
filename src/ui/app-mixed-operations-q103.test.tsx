@@ -1,7 +1,4 @@
-// Q103: Q102 の入口の列を、月日・深い所属・時間の飛び地・穴と飛び地・180 度の面に広げる。jsdom の
-// 実際の App と実際の ZIP の読み書きを使う。canvas・OS・IPC はテスト環境で置き換える。
-// GIMOZA_Q102_EXPLORE=1 を指定すると追加のシードも実行する。
-import { act, cleanup, fireEvent, screen, waitFor as waitForDom } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor as waitForDom } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createAnchorEntry } from '../domain/anchor-series';
 import { createBasicAttributes, createColorInfo } from '../domain/attributes';
@@ -30,7 +27,7 @@ import { TIME_CHANGE_SOURCE } from './state/store';
 vi.mock('./state/store', async (load) =>
   (await import('./fixtures-store-capture')).captureStores(await load()),
 );
-afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+afterEach(() => { vi.restoreAllMocks(); });
 vi.setConfig({ testTimeout: 60_000 });
 const waitFor = <T,>(check: () => T | Promise<T>): Promise<T> => waitForDom(check, { timeout: 5000 });
 
@@ -206,7 +203,6 @@ async function operation(app: AppBench,op: Op,index:number): Promise<Outcome> {
       await openDetails(app,'anchor-interval-'+anchor,'anchor-interval-summary-'+anchor);
       if(kind==='day'){
         const undo=app.text('app-can-undo');
-        // FR-58: 同じ年の別の錨と同じ日には移せない。断られても入力を直して確定できる。
         await typeInto(app,'anchor-interval-start-'+anchor+'-month','7');
         await typeInto(app,'anchor-interval-start-'+anchor+'-day','15');
         await app.click('save-button');
@@ -363,8 +359,6 @@ function verifyAnchorScope(before: Manifest,after: Manifest,p: Proof): number {
       if(p.kind==='day'&&h.featureId===p.id&&e===own.entries[i-1]&&e.end!==null){
         // FR-58: 既存の終了が移動先より後なら、直前の錨の終了を新しい開始に縮める。
         if(compare(e.end,original!.start,cal)===0||compare(e.end,expected.start,cal)>0){
-          // 続いている終了は書かなくても次の開始まで有効になる。FR-58 はその有効な終了を定め、原則
-          // 1/2により、明記したものと空欄のものが同じ有効な終了であれば区別しない。
           expect(actual?.end===null||actual?.end!==undefined&&compare(actual.end,expected.start,cal)===0, '直前の有効終わり').toBe(true);
           allowed.end=actual!.end;
         }
@@ -479,5 +473,63 @@ describe('Q103 月日・深い階層・時間の飛び地・複数輪と日付�
       expect(result.done.length).toBeGreaterThanOrEqual(5);
       expect(result.anchorChecks).toBeGreaterThan(0);
     });
+  }
+});
+
+it('180 度をまたいで結合した土地に穴をあけ、できた州の所属と終了年を変えて全て元に戻し、やり直す', async () => {
+  const app = await mountApp(latestStore, fixture());
+  const states = [record(root(app))];
+  const remember = async () => {
+    await app.click('tool-edit.select');
+    expect(checkConsistency(root(app), cal).inconsistencies).toEqual([]);
+    states.push(record(root(app)));
+  };
+
+  const merged = await operation(app, { kind: 'merge', pick: 0 }, 0);
+  expect(merged.committed).toBe(true);
+  await remember();
+  await editingAt(app, oct);
+  await app.click('tool-edit.drill');
+  const points: Point[] = [[175, 0], [176, -4], [-174, -4], [-174, 4], [176, 4]];
+  for (const point of points) await app.tap('drill-input-layer', ...point);
+  await confirm(app, 'drill-confirm');
+  await typeInto(app, 'add-name', '島');
+  await confirm(app, 'add-save');
+  await waitFor(() => expect(featuresAt(root(app), oct).some(f => f.attributes.name === '島')).toBe(true));
+  await remember();
+  const island = featuresAt(root(app), oct).find(f => f.attributes.name === '島')!;
+  expect(island.parentId).toBe(fid('J'));
+  for (const lon of [179, -179]) {
+    expect(leafAtPoint(root(app), oct, createCoordinate(lon, 0))).toBe(island.id);
+  }
+
+  expect(featureByIdAt(root(app), y(1250), fid('G'))).toBeUndefined();
+  await editingAt(app, y(1250));
+  await app.click('tool-edit.reparent');
+  await app.tap('reparent-input-layer', 179, 0);
+  await confirm(app, 'reparent-confirm');
+  if (!app.has('reparent-parent-existing-pick-item-G')) await app.click('reparent-parent-existing-pick-expand-U');
+  await app.click('reparent-parent-existing-pick-item-G');
+  await confirm(app, 'reparent-options-confirm');
+  await waitFor(() => expect(featureByIdAt(root(app), y(1250), island.id)?.parentId).toBe(fid('G')));
+  expect(featureByIdAt(root(app), oct, island.id)?.parentId).toBe(fid('J'));
+  await remember();
+
+  const anchor = row(root(app), island.id).series.entries.at(-1)!.anchor.id;
+  await chooseAnchor(app, island.id, anchor, [179, 0]);
+  await openDetails(app, 'anchor-interval-' + anchor, 'anchor-interval-summary-' + anchor);
+  await typeInto(app, 'anchor-interval-end-' + anchor + '-year', '1350');
+  await confirm(app, 'save-button');
+  await waitFor(() => expect(featureByIdAt(root(app), y(1350), island.id)).toBeUndefined());
+  expect(featureByIdAt(root(app), y(1349), island.id)?.parentId).toBe(fid('G'));
+  await remember();
+
+  for (const state of states.slice(0, -1).reverse()) {
+    await runLabeledMenuCommand(app, 'edit', COMMAND_ID.EditUndo);
+    expect(record(root(app))).toEqual(state);
+  }
+  for (const state of states.slice(1)) {
+    await runLabeledMenuCommand(app, 'edit', COMMAND_ID.EditRedo);
+    expect(record(root(app))).toEqual(state);
   }
 });

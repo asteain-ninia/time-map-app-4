@@ -12,7 +12,6 @@
 //   3. the seeded defaults (親なし + inherit-first) still merge on a plain 確定;
 //   4. cancel returns to selecting without merging.
 
-/// <reference types="@testing-library/jest-dom" />
 
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { useState } from 'react';
@@ -159,7 +158,7 @@ function mountMerge(laterNotice?: (targetIds: readonly FeatureId[]) => MergeLate
     return { status: PROCESS_STATUS.Committed } as unknown as ProcessResult<DomainRoot>;
   };
 
-  // **増分 5d: 確定の列はオプションバーの確定欄に出る**ので、帯も一緒に載せる。
+  // **確定の列はオプションバーの確定欄に出る**ので、帯も一緒に載せる。
   const optionBar = new OptionBarStore();
   render(
     <>
@@ -405,8 +404,8 @@ describe('MergeOptionsDialog — 共有モーダル a11y (useModalKeydown, revie
     expect(onCancel).toHaveBeenCalledTimes(1);
   });
 
-  // 範囲8・止める指摘（分割ツールと同じ形）: 覆いを押して焦点が body へ移ると Escape が
-  // 届かなかった。覆いを押したら焦点を画面へ戻す。
+  // 覆いを押して焦点が body へ移ると Escape が届かなくなる（分割ツールと同じ形）。
+  // 覆いを押したら焦点を画面へ戻す。
   it('覆いを押すと焦点が画面へ戻り、Escape が効く', () => {
     const onCancel = vi.fn();
     renderDialog({ onCancel });

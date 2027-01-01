@@ -118,12 +118,12 @@ describe('structure-change re-resolution (教訓 5.11)', () => {
   });
 
   it('does NOT promote a preference present only in touched (not survived/created)', () => {
-    // REGRESSION (bughunt3): survivesResult must not treat a `touched`-only ID as
+    // survivesResult must not treat a `touched`-only ID as
     // present. Per the CommandResult contract (command/result.ts) touched =
     // created ∪ survived ∪ deleted; a touched ID outside survived/created has no
     // defined post-command existence. We hand-build an out-of-contract result
     // (touched ⊃ change sets) to assert the re-resolver no longer "survives" via
-    // touched — which previously could mask a contract break.
+    // touched — which would mask a contract break.
     const state = EMPTY_SELECTION;
     const result = createCommandResult({
       // C is neither survived, created, nor deleted...
@@ -231,7 +231,7 @@ describe('time-change re-validation (教訓 5.5)', () => {
     // A fully-present vertex selection (owner B always exists; all vertices present at
     // year 50) must come back UNCHANGED by reference — the resolver allocates no new
     // set when it drops nothing. This is what lets applyCommandResult skip a redundant
-    // second set() (第10波 #5): reference-equality is an exact "did it change" test.
+    // second set(): reference-equality is an exact "did it change" test.
     const state = withVertexSet(EMPTY_SELECTION, fid('B'), vidSet('B-v0', 'B-v1'));
     expect(revalidateForTime(state, 50, existence)).toBe(state);
     // Active-feature-only selection of an ever-present feature is likewise identity.

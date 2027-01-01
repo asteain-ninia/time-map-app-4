@@ -156,7 +156,7 @@ it('受け取った設定IPCのrenameが遅い場合、app.quitの終了時点�
   await vi.waitFor(() => expect(h.renames).toHaveLength(1));
   expect(JSON.parse(h.disk).showFirstRunGuide).toBe(true);
   app.quit();
-  // 旧版ではここで終了しており、まだ true のまま。後から rename を解放しても手遅れ。
+  // ここで終了してしまうと、まだ true のままになる。後から rename を解放しても手遅れ。
   expect(h.exited).toEqual([]);
   h.renames.shift()!();
   expect((await writing).ok).toBe(true);

@@ -1,13 +1,9 @@
-// 探索の E2E（explore-r1）が B136 の取り込みで赤になった形の再現。
+// 面を分け、切り口の辺の中点に頂点を足す形の検査。
 //
-// 面の道具で描いた面の頂点は量子化の目盛りの上に無い（画面→世界の換算のまま）。B136 で分割が座標の
-// 変わらない頂点の id と体を使い回すようになると、継ぐ側の角が目盛りの外の体のまま、切り口の点だけが
-// 目盛りの上という混ざった形になる。その状態で切り口の辺の中点（目盛りのちょうど半分の位置）に頂点を
-// 足すと、重なりの検出が 2 片の間に細い重なりを見つけ、確定が板で止まる（直す前の 75b310f は分割の
-// 頂点を全部目盛りの上に作り直していたので起きなかった）。
-//
-// B148 以降、面の道具は角を目盛りに揃えて保存する。B987 では目盛りの外の頂点を持つファイルを断る。
-// 探索の材料は実際の保存と同じく揃えてから分け、切り口の辺の中点に頂点を足す操作も残す。
+// 分割は座標の変わらない頂点の id と体を使い回す。角を量子化の目盛りに揃えて保存した面を
+// 分けると、切り口の点も目盛りの上にある。その切り口の辺の中点（目盛りのちょうど半分の
+// 位置）に頂点を足しても、2 片の間に細い重なりができず、確定が止まらないことを見る。
+// 材料の座標は、画面→世界の換算のままの値を実際の保存と同じく目盛りに揃えてから分ける。
 
 import { describe, expect, it } from 'vitest';
 
@@ -26,7 +22,7 @@ import {
   createInheritanceChoiceAt,
   toEditProposal,
 } from '../knife/proposal';
-import { executeSplit, largestPieceIndex } from '../knife/split-geometry';
+import { prepareSplit, largestPieceIndex } from '../knife/split-geometry';
 import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../persistence/fixtures';
 import type { DomainProject } from '../persistence/index';
 import { RING_KIND, createShape, createTerritoryRing, withTerritoryRingVertexIds } from '../ring';
@@ -48,7 +44,7 @@ const KNIFE_TEST_GEO = createGeoParams(40075, 0);
 const COLOR = createColorInfo(true, '#102030', '#405060', '#708090', 1, 1);
 const T = timePointYear(0);
 
-// 探索の E2E が描いた面（画面→世界の換算のままの座標。書き出した状態から写した）。
+// 材料の面の角（画面→世界の換算のままの座標）。
 const CORNERS: readonly WorldCoordinate[] = [
   createCoordinate(-32.22818559556787, -14.906509695290854),
   createCoordinate(12.491343490304693, -14.906509695290854),
@@ -87,7 +83,7 @@ function split(): { root: DomainProject; after: DomainProject; inheritorId: stri
   // 通る、少し斜めの線）。切り口の辺の中点が目盛りのちょうど半分の位置に来る。
   const top = createCoordinate(-9.5626465 + 0.2 * 0.8599909, 29.8130194 + 0.2 * 44.7195291);
   const bottom = createCoordinate(-10.4226374 - 0.2 * 0.8599909, -14.9065097 - 0.2 * 44.7195291);
-  const result = executeSplit(a, world(root).store, createOpenKnifeLine([top, bottom]));
+  const result = prepareSplit(a, world(root).store, createOpenKnifeLine([top, bottom])).result;
   if (result === undefined) throw new Error('分けられない');
   const proposal = splitOnScreen(root, T, {
     target: a,

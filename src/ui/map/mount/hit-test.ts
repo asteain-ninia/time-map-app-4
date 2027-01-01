@@ -52,9 +52,11 @@ import {
   createListPickOnce,
   describeNearVertices,
   preferListPick,
+  selectionAfterListPick,
   type CandidateRelevantState,
   type DescribedVertexCandidate,
   type ListPick,
+  type VertexSelectionView,
 } from '../vertex-candidates';
 import {
   worldToScreen as projectWorldToScreen,
@@ -80,7 +82,6 @@ import { FEATURE_KIND } from '../../../domain/feature';
 import type { FeatureId, RingId, VertexId } from '../../../domain/ids';
 import {
   HIT_KIND,
-  replaceVertices,
   withActiveFeature,
   type NextTargetPreference,
   type RectangleResolver,
@@ -169,8 +170,8 @@ export interface MountHitTest {
   readonly contextMenu: ContextMenuPort;
   /** 掴める距離にある頂点の全部。 */
   readonly probeVertexCandidates: (point: ScreenPoint) => readonly DescribedVertexCandidate[];
-  /** 候補の一覧から選んだ頂点を選択する。 */
-  readonly selectVertex: (featureId: FeatureId, vertexId: VertexId) => void;
+  /** 候補の一覧から選んだ頂点を選択する。Shift で出した一覧なら、`shiftBase`（押す前の選択）へ加除する。 */
+  readonly selectVertex: (featureId: FeatureId, vertexId: VertexId, shiftBase?: VertexSelectionView) => void;
 }
 
 /** 当たり判定・選択・編集のドラッグ・右クリックメニューをまとめて作る。 */
@@ -273,7 +274,7 @@ export function createMountHitTest(options: MountHitTestOptions): MountHitTest {
     createLiveSelectionPort(
       {
         getSelection: () => store.getState().selection,
-        restoreSelection: (sel) => store.getState().restoreSelection(sel),
+        restoreSelection: (sel) => store.getState().requestSelection(sel),
         tryToggleMarkedFeature: (id) => {
           const s = store.getState();
           // 選択の道具で直せるときだけ。頂点操作の修飾キーや閲覧時の選択を変えない。
@@ -318,6 +319,10 @@ export function createMountHitTest(options: MountHitTestOptions): MountHitTest {
   const neighboursQuery = createNeighboursQuery({
     getRoot: () => store.getState().domain,
     getTime: () => store.getState().currentTime,
+    getSnapDisplay: () => {
+      const s = store.getState();
+      return { control: s.displayControl, filter: s.filter };
+    },
     // 探す範囲を広げる幅（度）。吸着するかは、`decideSnap` が px で決める。
     snapWorldMargin: () => {
       const { camera } = ports.readCamera();
@@ -588,13 +593,17 @@ export function createMountHitTest(options: MountHitTestOptions): MountHitTest {
     );
   };
 
-  const selectVertex = (featureId: FeatureId, vertexId: VertexId): void => {
+  const selectVertex = (
+    featureId: FeatureId,
+    vertexId: VertexId,
+    shiftBase?: VertexSelectionView,
+  ): void => {
     const s = store.getState();
-    s.restoreSelection(
-      replaceVertices(withActiveFeature(s.selection, featureId), featureId, new Set([vertexId])),
+    s.requestSelection(
+      selectionAfterListPick(withActiveFeature(s.selection, featureId), featureId, vertexId, shiftBase),
+      // 直後の左ドラッグ 1 回だけ、この頂点を最寄りの頂点より先に掴む。
+      () => listPick.arm({ featureId, vertexId, context: candidateContextOf() }),
     );
-    // 直後の左ドラッグ 1 回だけ、この頂点を最寄りの頂点より先に掴む。
-    listPick.arm({ featureId, vertexId, context: candidateContextOf() });
   };
 
   return {

@@ -1,16 +1,3 @@
-// 親が後の年に終わるときの所属変更・結ぶ（B135 の直しの審査で出た指摘）。
-//
-// A の錨は [3000, 無期限)、既存の子を持つ親候補 P の錨は [3400, 3600)。3500 年に A を P の下へ
-// 移す（または A と B を結んで上位領域に P を選ぶ）と、3500 年の切り口には両方居るので受理
-// される。ところが親の参照を書き込む `applyPastEdit` は A 自身の終わり（無期限）を引き継ぐので、
-// 3600 年以降に「A.parentId = P」だけが残り、読み込みの検査が「上位領域が居ない」
-// （dangling-parent）と言っていた。
-//
-// 決めた動き: **親が居ない年は最上位と読む**（集約地物を「○年に終わったことにする」と下位領域はその年から
-// 最上位になる B139 と同じ見え方）。所有者の答え（2026-12-10。B191）で、記録の所属は P のまま書き、所属を外す
-// 歴史の錨は書かない。その年は読む側（`hierarchy/effective-parent.ts`）が最上位と読み、読み込みの検査も
-// 食い違いと言わない。下の `parentAt` は、その年の実効の上位領域を読む。
-
 import { describe, expect, it } from 'vitest';
 
 import { effectiveParentId } from '../hierarchy/effective-parent';
@@ -20,7 +7,7 @@ import { createAnchorEntry } from '../anchor-series';
 import { createBasicAttributes, createColorInfo } from '../attributes';
 import { parentExisting, parentNone } from '../affiliation/decision';
 import { parentAbsenceWithin, upcomingParentAbsence } from '../affiliation/parent-carry';
-import { buildAffiliationProposal } from '../affiliation/proposal';
+import { buildAffiliationProposalForTargets } from '../affiliation/proposal';
 import { MERGE_STATUS, toMergeEditProposal } from '../merge/proposal';
 import { propertyInherit } from '../merge/decision';
 import { createAggregateFeature } from '../feature';
@@ -117,7 +104,7 @@ describe('親が後の年に終わる相手への所属変更・結ぶ', () => {
   it('所属変更: 親が居る年は親の下、親が終わった年からは最上位になり、読み込みの検査が通る', () => {
     const root = project();
     const features = featuresAtYear(root, AT);
-    const r = buildAffiliationProposal(features, asFeatureId('A'), parentExisting(asFeatureId('P')), {
+    const r = buildAffiliationProposalForTargets(features, [asFeatureId('A')], parentExisting(asFeatureId('P')), {
       idState: createIdGeneratorState(0, 0),
       now: () => 1,
       vertexStore: createVertexStore(verticesAtYear(root, AT)),
@@ -165,14 +152,12 @@ describe('親が後の年に終わる相手への所属変更・結ぶ', () => {
   });
 });
 
-// 親の存続期間が途切れて再び現れる場合（審査の 2 回目の指摘）。「○年に終わったことにする」の既存の動きは「再び
-// 現れた年からは下位領域は元の所属に戻る（子の居ない殻を作らない）」なので、ここも存在しない区間 [3600, 3700)
-// だけ最上位にし、3700 年からは上位領域へ戻る。上位領域が、さらに上位の領域の下にいても同じ。
+// 親が存在しない区間を 3600〜3700 年に限り、所属が戻る年を区別する。
 describe('親が途切れて再び現れ、しかも親が祖父の下に居る', () => {
   it('所属変更: 居ない区間だけ最上位、再び現れた年からは上位領域へ戻る。前からの下位領域 C と、祖父の下位領域は変わらない', () => {
     const root = projectWithNestedParent();
     const features = featuresAtYear(root, AT);
-    const r = buildAffiliationProposal(features, asFeatureId('A'), parentExisting(asFeatureId('P')), {
+    const r = buildAffiliationProposalForTargets(features, [asFeatureId('A')], parentExisting(asFeatureId('P')), {
       idState: createIdGeneratorState(0, 0),
       now: () => 1,
       vertexStore: createVertexStore(verticesAtYear(root, AT)),
@@ -218,9 +203,7 @@ describe('親が途切れて再び現れ、しかも親が祖父の下に居る'
   });
 });
 
-// 上位領域が存在しない年に、その下位領域どうしを結合する（B191 の計画の段階 3 の単体 6。B243 と同じ型の食い違いが
-// 新たに発生しないかの確認）。P は [3400, 3600) と [3700, 無期限)、下位領域 X・Y・C は 3400 年から無期限で P を指す。
-// P が存在しない 3650 年に X と Y を結合する（上位領域なし）。
+// 3650 年は P が存在しないため、P を指す X と Y を最上位の地物として結合できる。
 describe('上位領域が存在しない年に、その下位領域どうしを結ぶ（B191）', () => {
   it('P が戻る年の下位領域は C だけで、結んで消えた X・Y は入らない。検査は何も言わない', () => {
     const x = square('X', 0, 'P');
@@ -475,7 +458,7 @@ describe('親が後の年に居なくなる予告は、移した後の親の存�
       .join(',');
 
   function moveAUnderP(root: DomainProject): DomainProject {
-    const r = buildAffiliationProposal(featuresAtYear(root, AT), asFeatureId('A'), parentExisting(asFeatureId('P')), {
+    const r = buildAffiliationProposalForTargets(featuresAtYear(root, AT), [asFeatureId('A')], parentExisting(asFeatureId('P')), {
       idState: createIdGeneratorState(0, 0),
       now: () => 1,
       vertexStore: createVertexStore(verticesAtYear(root, AT)),

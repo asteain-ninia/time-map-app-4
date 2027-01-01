@@ -20,7 +20,8 @@ import type { DomainProject, FeatureHistory } from '../persistence/serialize';
 import { timePointYear } from '../time/time-point';
 import type { Vertex } from '../vertex';
 
-import { collectRawIds, effectiveStateAt } from './materialize-over-time';
+import { effectiveStateAt } from './materialize-over-time';
+import { collectRawIds } from '../project-ids';
 
 const y = timePointYear;
 

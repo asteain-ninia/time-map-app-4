@@ -1,13 +1,3 @@
-// B344 の続き: 同じ点の経度が、記録の中で 180 と -180 の 2 通りの表記で並ぶ形の分割・合体（審査の探針 p5）。
-// 期待はどれも「分けた・結んだ年から先、境の点 (±180, 10) を引く全部の地物が 1 つの id と 1 通りの経度で引く」。
-// - T1・T2: 同じ id の頂点が、分ける・結ぶ年は 180、後の錨は同じ点の -180（後の年に面を動かして戻した形。
-//   画面の操作の列で作ったものが `ui/map/edit-session.seam-move-back.test.ts`）。
-// - T1r: その逆（分ける年は -180、後の錨は 180）。直す前の B344 で壊れた記録を続けて編集すると、この形になる。
-// - T3: 同じ点に 180 の id と -180 の別の id が並ぶ。
-// - T4・T4b・T5・T6: 角 (±180, 10) に接する穴をあけた後、結ぶ・分ける。穴あけは、新しくできた地物の角を元の
-//   地物と同じ頂点で引く（B281。以前は同じ点に 180 の id と -180 の別の id ができ、その形を結ぶ・分けると崩れた）。
-// 根はどれも、後の錨で「動いていないか」を問う比べが 180 と -180 を別の点と読んでいたこと
-// （`geo/seam.ts` の `samePointAcrossSeam` で継ぎ目をまたいで同じ点と読む）。
 import { describe, expect, it } from 'vitest';
 
 import { createAnchor, createAnchorSnapshot } from '../anchor';
@@ -21,7 +11,7 @@ import { asAnchorId, asFeatureId } from '../ids';
 import { freshIdPorts } from '../knife/fixtures';
 import { createOpenKnifeLine } from '../knife/knife-line';
 import { createInheritanceChoiceAt, toEditProposal } from '../knife/proposal';
-import { executeSplit } from '../knife/split-geometry';
+import { prepareSplit } from '../knife/split-geometry';
 import { checkConsistency } from '../persistence/consistency';
 import { CAL, projectOf } from '../persistence/fixtures';
 import type { DomainProject } from '../persistence/index';
@@ -39,7 +29,7 @@ function split(root: DomainProject, target: string, year: number, line: readonly
   const feature = r.entry.anchor.snapshot.features.find((f) => f.id === asFeatureId(target))!;
   if (feature.kind !== FEATURE_KIND.Leaf) throw new Error('末端でない');
   const store = r.entry.anchor.snapshot.vertices;
-  const result = executeSplit(feature, store, createOpenKnifeLine(line.map(([lon, lat]) => createCoordinate(lon, lat))));
+  const result = prepareSplit(feature, store, createOpenKnifeLine(line.map(([lon, lat]) => createCoordinate(lon, lat)))).result;
   if (result === undefined) throw new Error('分けられない線');
   const proposal = splitOnScreen(root, t, {
     target: feature,

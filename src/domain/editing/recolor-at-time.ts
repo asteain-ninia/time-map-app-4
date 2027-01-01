@@ -13,7 +13,7 @@ import type { Calendar } from '../time/calendar';
 import { compare } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
 import type { FeatureId } from '../ids';
-import { FEATURE_KIND, isDirectDomainLeaf, pruneVertexStore, withColor, type Feature } from '../feature';
+import { FEATURE_KIND, isAreaFeature, isDirectDomainLeaf, pruneVertexStore, withColor, type Feature } from '../feature';
 import { colorInfoEqual, type ColorInfo, type FeatureColorInfo } from '../attributes';
 import type { FeatureHistory } from '../persistence/serialize';
 import { recordInSeriesAt } from './containing-history';
@@ -80,8 +80,8 @@ export function rewriteFeatureColorsAtTime(
     const history = (next ?? histories)[index];
     if (history === undefined) continue;
     const own = recordInSeriesAt(history.series, featureId, anchorTime, calendar)?.feature;
-    // 記録があっても存在しない国と直轄領には、書かない。同じ色のときも、何も変えない。
-    if (own === undefined || colorInfoEqual(own.color, color) || !present(own, anchorTime)) continue;
+    // 面情報だけに書く。記録があっても存在しない国と直轄領や、同じ色のときは何も変えない。
+    if (own === undefined || !isAreaFeature(own) || colorInfoEqual(own.color, color) || !present(own, anchorTime)) continue;
     const from = intoLaterAnchors.has(featureId) ? own.color : undefined;
     const atTime = recolorSeriesAt(history, featureId, color, anchorTime, calendar);
     const series = recolorLaterAnchors(atTime, featureId, from, color, anchorTime, calendar, present);
@@ -265,7 +265,7 @@ function laterRecordToRecolor(
   calendar: Calendar,
 ): Feature | undefined {
   if (compare(entry.start, anchorTime, calendar) <= 0) return undefined;
-  return entry.anchor.snapshot.features.find((f) => f.id === featureId && colorInfoEqual(f.color, from));
+  return entry.anchor.snapshot.features.find((f) => f.id === featureId && isAreaFeature(f) && colorInfoEqual(f.color, from));
 }
 
 /** 色の書き込みが届く記録 1 つと、その色が効く区間。 */
@@ -297,7 +297,7 @@ export function colorWriteSpans(
     const entries = index === undefined ? undefined : histories[index]?.series.entries;
     if (entries === undefined) continue;
     const at = recordInSeriesAt({ entries }, featureId, anchorTime, calendar);
-    if (at === undefined || !present(at.feature, anchorTime)) continue;
+    if (at === undefined || !isAreaFeature(at.feature) || !present(at.feature, anchorTime)) continue;
     const spans: ColorWriteSpan[] = [
       { entry: at.entry, feature: at.feature, interval: { start: anchorTime, end: effectiveEnd(entries, entries.indexOf(at.entry), calendar) } },
     ];

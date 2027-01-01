@@ -1,7 +1,4 @@
-// 「ほかの錨から項目を写す」（錨編集）を、画面の入口（右サイドバー・時間軸の右クリック・コマンド）から確定・元に
-// 戻す・保存して開き直す所まで確かめる。書き換え内容のルールは `consistency-binding.anchor-edit.test.tsx` で
-// 確認する。
-import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createColorInfo } from '../domain/attributes';
@@ -24,7 +21,6 @@ vi.mock('./state/store', async (load) =>
 );
 
 afterEach(() => {
-  cleanup();
   vi.restoreAllMocks();
 });
 

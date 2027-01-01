@@ -835,7 +835,8 @@ describe('一直線の片がある形の重なり（B409）', () => {
 
 describe('共通部分の丸めが壊れる形の重なり（B457）', () => {
   // どれも B の角のいくつかが A の辺の線の上を目盛りへ丸めた点で、度の単位の大きさで重なっている。
-  // 交点を丸めた後の輪が検査に落ちるか、カーネルが例外を投げて、以前は「重なり無し」と返していた。
+  // 交点を丸めた後の輪が検査に落ちるか、カーネルが例外を投げると、「重なり無し」と
+  // 返してしまう。
   const face = (...points: readonly (readonly [number, number])[]): GeoMultiPolygon => [
     [points.map(([lon, lat]) => createCoordinate(lon, lat))],
   ];

@@ -3,6 +3,9 @@
 // 削除は、速さのために 2 つを省く。触る所の無い歴史の錨と系列は作り直さずに使い回し、記録ごと落とすかを調べる
 // 集約地物は、対象の上位領域とその上だけにする。素直な組み方は、全部の歴史の錨を作り直し、全部の地物を調べる。
 // 系列・歴史の錨・地物・頂点の並びまで、同じ文字列になることを見る。
+//
+// 頂点の表は、どちらの組み方でも、抜ける頂点があるときだけ刈る。抜ける頂点が無い表は、並びが地物の引く順と
+// 違っていても元のまま残す（B1513）。
 
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
@@ -12,7 +15,7 @@ import { dropVacatedAggregates } from '../affiliation/vacated-aggregates';
 import { scrubReferences, scrubReferencesToVanished } from '../affiliation/vanished-references';
 import { createAnchorSnapshot } from '../anchor';
 import { withEntrySnapshot } from '../anchor-series';
-import { pruneVertexStore } from '../feature';
+import { pruneVertexStore, referencedVertexIds, type Feature } from '../feature';
 import type { FeatureId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';
 import { getCalendar } from '../time/calendar';
@@ -22,8 +25,15 @@ import { aggregate, fid, history, leafTile, randomHistories } from './fixtures';
 import { childIdsIn } from '../hierarchy/fixtures-existence';
 import { timePointYear } from '../time/time-point';
 import { recordedSliceAt } from '../hierarchy/existence';
+import type { VertexStore } from '../vertex';
 
 const calendar = getCalendar('gregorian');
+
+/** `features` が引かない頂点を除いた表。引かない頂点が無ければ、元の表（並びもそのまま）。 */
+function withoutUnused(vertices: VertexStore, features: readonly Feature[]): VertexStore {
+  const used = new Set(features.flatMap((f) => referencedVertexIds(f)));
+  return [...vertices.byId.keys()].every((id) => used.has(id)) ? vertices : pruneVertexStore(vertices, features);
+}
 
 /** 並びまで比べるための写し（Map は入れた順の組の並びにする）。 */
 function dump(histories: readonly FeatureHistory[] | null): string {
@@ -63,7 +73,7 @@ function naive(
         entries: h.series.entries.map((e) => {
           const { features, vertices } = e.anchor.snapshot;
           const kept = scrubReferences(features.filter((f) => f.id !== target), new Set([target]));
-          return withEntrySnapshot(e, createAnchorSnapshot(kept, pruneVertexStore(vertices, kept)));
+          return withEntrySnapshot(e, createAnchorSnapshot(kept, withoutUnused(vertices, kept)));
         }),
       },
     }))

@@ -29,6 +29,7 @@ import { toPersistedUiSettings } from './file-ops/ui-settings-bridge';
 import { mountApp, withName, type AppBench, moveToTime, openLedgerRowMenu } from './fixtures-app-bench';
 import { latestStore } from './fixtures-store-capture';
 import { existingFeatureByIdAt } from './live-lookup';
+import { EDIT_PLAN_STRINGS } from './property/edit-plan-strings';
 import { PROPERTY_STRINGS, PROPERTY_TEXT } from './property/messages';
 import { SIDEBAR_CONTENT_STRINGS } from './shell/strings';
 import { DEFAULT_PROJECT_SETTINGS } from './state/settings';
@@ -210,6 +211,27 @@ describe('B257: 月日つきの時点の歴史の錨を作る入口', () => {
     await app.key('k', { ctrlKey: true, code: 'KeyK' });
     expect(app.store.getState().domain).toBe(before);
     expect(app.text('statusbar-result')).toContain('1200年7月1日にはすでに歴史の錨があります。');
+  });
+
+  it('B1430: 表示中の 7 月 1 日に開始を移して改名すると、移した歴史の錨への上書きを予告する', async () => {
+    const app = await editingAt(JULY_1);
+    const before = app.store.getState().domain;
+    const start = 'anchor-interval-start-anchor-a-0';
+    typeInto(screen.getByLabelText(PROPERTY_STRINGS.nameLabel), '新しい名前');
+    typeInto(screen.getByTestId(`${start}-year`), '1200');
+    await app.click(`${start}-month-toggle`);
+    typeInto(screen.getByTestId(`${start}-month`), '6');
+    expect(app.text('save-button')).toBe(EDIT_PLAN_STRINGS.saveLabelNewAnchor(formatTimePoint(JULY_1)));
+    typeInto(screen.getByTestId(`${start}-month`), '7');
+    const button = app.text('save-button');
+    const badge = app.text('edit-time-badge-note');
+    await app.click('save-button');
+    expect(startsOf(app, 'a')).toEqual([formatTimePoint(timePointYearMonth(1200, 7))]);
+    expect(existingFeatureByIdAt(app.store.getState().domain, JULY_1, fid('a'))?.attributes.name).toBe('新しい名前');
+    await app.key('z', { ctrlKey: true, code: 'KeyZ' });
+    expect(projectsEqual(app.store.getState().domain, before)).toBe(true);
+    expect(button).toBe(EDIT_PLAN_STRINGS.saveLabelOverwrite(formatTimePoint(JULY_1)));
+    expect(badge).toBe(EDIT_PLAN_STRINGS.noteOverwrite(formatTimePoint(JULY_1)));
   });
 
   it('名前と終了年を一緒に保存しても、その日の歴史の錨になる', async () => {

@@ -16,6 +16,7 @@
 //   - 保存 → 開き直し: やり直したあとの世界と一致し、開き直した世界でも上の検査がすべて通る。
 
 import { describe, expect, it } from 'vitest';
+import { vertexAt as v } from '../../test-support/geometry-inputs';
 
 import { createBasicAttributes, createColorInfo } from '../../domain/attributes';
 import { createCoordinate, type WorldCoordinate } from '../../domain/coordinate';
@@ -31,12 +32,12 @@ import {
   createInheritanceChoiceAt,
   toEditProposal,
 } from '../../domain/knife/proposal';
-import { executeSplit, largestPieceIndex } from '../../domain/knife/split-geometry';
+import { prepareSplit, largestPieceIndex } from '../../domain/knife/split-geometry';
 import { isParsed, parseManifest } from '../../domain/persistence/boundary';
 import { manifestToProject, serialize, type DomainProject } from '../../domain/persistence/serialize';
 import { createShape, createTerritoryRing } from '../../domain/ring';
 import { timePointYear } from '../../domain/time/time-point';
-import { createVertex, getVertex, type Vertex } from '../../domain/vertex';
+import { getVertex } from '../../domain/vertex';
 
 import { createLiveKnifeBinding } from '../consistency-binding';
 import type { DomainRoot } from '../consistency-context';
@@ -71,7 +72,6 @@ function emptyProject(): DomainRoot {
 }
 
 const c = (lon: number, lat: number): WorldCoordinate => createCoordinate(lon, lat);
-const v = (id: string, lon: number, lat: number): Vertex => createVertex(asVertexId(id), c(lon, lat));
 
 // A: U の字（[0,10]² から谷 [3,7]×[3,10] を除いた形。面積 72）。
 // B: 東隣 [10,20]×[0,10]。A と (10,0)・(10,10) の頂点 id を共有する（辺 (10,0)–(10,10) が共有辺）。
@@ -256,7 +256,7 @@ describe('隣と共有辺を持つ分割の、確定後のデータ保全', () =
     const store = verticesAt(root0, MIDDLE);
     // 両腕と共有辺を横切る水平線（y=5）。終点 (15,5) は B の中（A の外）。
     const line = createOpenKnifeLine([c(-1, 5), c(15, 5)]);
-    const result = executeSplit(a, store, line);
+    const result = prepareSplit(a, store, line).result;
     expect(result).toBeDefined();
     if (result === undefined) return;
     expect(result.pieces).toHaveLength(3);

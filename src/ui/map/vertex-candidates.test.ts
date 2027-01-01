@@ -1,4 +1,4 @@
-// 増分 8A — 頂点の候補一覧の中身（設計書 §B.5 の台帳 #12 / §E.1 V9 / 現状.md B42）。
+// 頂点の候補一覧の中身（設計書 §B.5 の台帳 #12 / §E.1 V9 / 現状.md B42）。
 //
 // 固定すること:
 //   - 1 行の書式「頂点 #412（34.10°N 12.51°E・アルラーク国と共有）」と、主になる地物の選び方
@@ -6,9 +6,9 @@
 //   - 共有の相手は「最初の持ち主」だけでなく **引いている地物の全部**から出る（B42）。
 //   - 一覧は **動かさずに離したとき**だけ出て、ドラッグでは出ない。押すたびに畳む。
 //   - 一覧から選んだ頂点は、**直後の左ドラッグ 1 回だけ**最寄りより優先して掴まれる
-//     （手直し・反証 重 3: 右クリック・Shift つき・2 回目の押下・状態が替わったあとには効かない）。
-//   - 候補の全部を持つ（21 件目より先も「もっと見る」で選べる。GPT #1）。
-//   - 押下の指（ポインタ）を見分ける（GPT #2）。
+//     （右クリック・Shift つき・2 回目の押下・状態が替わったあとには効かない）。
+//   - 候補の全部を持つ（21 件目より先も「もっと見る」で選べる）。
+//   - 押下の指（ポインタ）を見分ける。
 //   - 世界・年・道具・表示・カメラが替わったら畳む（選択の変化では畳まない）。
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -16,11 +16,11 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createBasicAttributes, createColorInfo } from '../../domain/attributes';
 import { createCoordinate } from '../../domain/coordinate';
 import { createLeafFeature } from '../../domain/feature';
-import { asFeatureId, asRingId, asVertexId, type FeatureId } from '../../domain/ids';
+import { asFeatureId, asRingId, asVertexId, type FeatureId, type VertexId } from '../../domain/ids';
 import type { DomainProject } from '../../domain/persistence/index';
 import { singleAnchorHistory, squareLeaf, projectOf } from '../../domain/persistence/fixtures';
 import { createShape, createTerritoryRing } from '../../domain/ring';
-import { EMPTY_HIT, edgeHit, vertexHit } from '../../domain/selection';
+import { EMPTY_HIT, EMPTY_SELECTION, edgeHit, vertexHit, withVertexSet } from '../../domain/selection';
 import { timePointYear } from '../../domain/time/time-point';
 import { createVertex, createVertexStore } from '../../domain/vertex';
 import type { DisplayControlInput } from '../../render/display-pipeline';
@@ -38,6 +38,7 @@ import {
   formatCandidateCoordinate,
   preferListPick,
   sameCandidateContext,
+  selectionAfterListPick,
   vertexCitersFor,
   vertexNumberOf,
   watchCandidateStaleness,
@@ -302,6 +303,39 @@ describe('一覧から選んだ直後の左ドラッグ 1 回だけ優先して�
   });
 });
 
+describe('一覧から選んだあとの選択（B1514）', () => {
+  const A = asFeatureId('A');
+  const B = asFeatureId('B');
+  const ids = (s: { readonly vertexIds: ReadonlySet<unknown> }): string[] => [...s.vertexIds].map(String).sort();
+  // 押したときに、最寄りの v1 が選択に足された状態。
+  const afterShiftPress = withVertexSet(EMPTY_SELECTION, A, new Set([asVertexId('v0'), asVertexId('v1')]));
+  const before = { vertexIds: new Set([asVertexId('v0')]), vertexOwner: A };
+
+  it('Shift 無しなら、選んだ頂点だけになる', () => {
+    expect(ids(selectionAfterListPick(afterShiftPress, A, asVertexId('v2'), undefined))).toEqual(['v2']);
+  });
+
+  it('Shift ありなら、押す前の選択に足す。押したときに足された最寄りの頂点は残さない', () => {
+    expect(ids(selectionAfterListPick(afterShiftPress, A, asVertexId('v2'), before))).toEqual(['v0', 'v2']);
+  });
+
+  it('Shift ありで、押す前から選んであった頂点を選ぶと、その頂点だけが外れる', () => {
+    const both = { vertexIds: new Set([asVertexId('v0'), asVertexId('v2')]), vertexOwner: A };
+    expect(ids(selectionAfterListPick(afterShiftPress, A, asVertexId('v2'), both))).toEqual(['v0']);
+  });
+
+  it('押す前に頂点を選んでいなければ、選んだ頂点だけになる', () => {
+    const none = { vertexIds: new Set<VertexId>(), vertexOwner: null };
+    expect(ids(selectionAfterListPick(afterShiftPress, A, asVertexId('v2'), none))).toEqual(['v2']);
+  });
+
+  it('持ち主が違う頂点は混ぜず、選んだ頂点から選択を始める', () => {
+    const picked = selectionAfterListPick(afterShiftPress, B, asVertexId('w1'), before);
+    expect(ids(picked)).toEqual(['w1']);
+    expect(picked.vertexOwner).toBe(B);
+  });
+});
+
 describe('クリックのときだけ出す', () => {
   const two: DescribedVertexCandidate[] = [
     {
@@ -336,6 +370,18 @@ describe('クリックのときだけ出す', () => {
     expect(store.get()).toBeNull();
     gesture.release({ x: 11, y: 10 }, 1);
     expect(store.get()?.rows.map((r) => r.vertexId)).toEqual(['v1', 'v2']);
+  });
+
+  it('Shift を押しながら押したときは、押す前の選択を一覧に持たせる。押していなければ持たせない（B1514）', () => {
+    const { store, gesture } = setup();
+    const shiftBase = { vertexIds: new Set([asVertexId('v9')]), vertexOwner: asFeatureId('A') };
+    gesture.press({ x: 10, y: 10 }, true, 1, shiftBase);
+    gesture.release({ x: 10, y: 10 }, 1);
+    expect(store.get()?.shiftBase).toBe(shiftBase);
+    gesture.press({ x: 10, y: 10 }, true, 1);
+    gesture.release({ x: 10, y: 10 }, 1);
+    expect(store.get()).not.toBeNull();
+    expect(store.get()).not.toHaveProperty('shiftBase');
   });
 
   it('ドラッグ（しきい値を越えて動かした）なら出ない', () => {

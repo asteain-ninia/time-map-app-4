@@ -4,7 +4,8 @@ import { describe, expect, it } from 'vitest';
 import { parentExisting } from '../../domain/affiliation/decision';
 import { buildAffiliationProposalForTargets } from '../../domain/affiliation/proposal';
 import { createIdGeneratorState } from '../../domain/id-generator';
-import { collectRawIds, effectiveStateAt } from '../../domain/promotion/materialize-over-time';
+import { effectiveStateAt } from '../../domain/promotion/materialize-over-time';
+import { collectRawIds } from '../../domain/project-ids';
 import { createEditProposal, PROCESS_STATUS } from '../../domain/consistency/index';
 import { createCoordinate } from '../../domain/coordinate';
 import { aggregate, fid, leafTile } from '../../domain/deletion/fixtures';
@@ -12,7 +13,7 @@ import { withAttributes, withParentId } from '../../domain/feature';
 import { asFeatureId, asRingId, asVertexId } from '../../domain/ids';
 import { createOpenKnifeLine } from '../../domain/knife/knife-line';
 import { createInheritanceChoiceAt, toEditProposal } from '../../domain/knife/proposal';
-import { executeSplit } from '../../domain/knife/split-geometry';
+import { prepareSplit } from '../../domain/knife/split-geometry';
 import { createLiveAddBinding, createLiveKnifeBinding } from '../consistency-binding';
 import { featuresAt, verticesAt } from '../live-lookup';
 import { createBasicAttributes } from '../../domain/attributes';
@@ -139,7 +140,7 @@ describe('B557: 国の記録は、下位領域の出入りで変わらない', (
     if (target?.kind !== 'leaf') throw new Error('分割対象がない');
     const store = verticesAt(before, at);
     const line = createOpenKnifeLine([createCoordinate(35, -1), createCoordinate(35, 11)]);
-    const divided = executeSplit(target, store, line);
+    const divided = prepareSplit(target, store, line).result;
     if (divided === undefined) throw new Error('分割できない');
     let n = 0;
     const ids = {

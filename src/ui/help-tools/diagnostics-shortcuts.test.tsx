@@ -3,7 +3,6 @@
 // どちらも「実装は動いているのに画面に届いていない／読めない」型で、直したあと**元へ戻り
 // やすい**（片方は結線を 1 本外すだけ、片方は表示の畳みを外すだけで再発する）。
 
-/// <reference types="@testing-library/jest-dom" />
 
 import { describe, expect, it } from 'vitest';
 import { act, render, screen } from '@testing-library/react';

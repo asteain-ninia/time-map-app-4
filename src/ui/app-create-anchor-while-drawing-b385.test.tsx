@@ -1,5 +1,4 @@
-// B385: 作図の道具が面を対象にしたまま、一覧で別の地物に歴史の錨を作ったときの、道具の対象と結果の知らせ。
-import { act, cleanup, fireEvent, screen } from '@testing-library/react';
+import { act, fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { history, fid, leafTile } from '../domain/deletion/fixtures';
@@ -21,7 +20,6 @@ vi.mock('./state/store', async (load) =>
 );
 
 afterEach(() => {
-  cleanup();
   vi.restoreAllMocks();
 });
 
@@ -53,7 +51,6 @@ async function createAnchorFromLedger(app: AppBench, id: string): Promise<void> 
   await app.flush();
 }
 
-/** ステータスバーの結果の文（閉じるボタンの × を除く）。 */
 const resultText = (app: AppBench) => app.text('statusbar-result').replace(/×$/, '');
 const activeTool = (app: AppBench) => app.store.getState().activeTool;
 const anchorCount = (app: AppBench, id: string): number =>

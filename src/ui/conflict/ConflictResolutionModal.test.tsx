@@ -5,8 +5,8 @@
 // 一括適用), 再競合の再構成, 日本語拒否メッセージ, cancel が下書きを破棄, 初回
 // ガイドと抑制/再表示, そしてバックドロップの入力遮断 (教訓 5.14).
 
-/// <reference types="@testing-library/jest-dom" />
 
+import { immediateSteps } from '../../test-support/immediate-steps';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { act } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -49,13 +49,13 @@ const TRI: GeoMultiPolygon = [
   [[createCoordinate(0, 0), createCoordinate(1, 0), createCoordinate(1, 1)]],
 ];
 
-function conflict(id: string, a: FeatureId, b: FeatureId): Conflict {
+function conflict(id: string, a: FeatureId, b: FeatureId, sameName?: string): Conflict {
   return {
     id,
     kind: 'terminal-overlap',
     time: { kind: 'point', at: timePointYear(800) },
-    a: { featureId: a, displayName: `名前-${String(a)}` },
-    b: { featureId: b, displayName: `名前-${String(b)}` },
+    a: { featureId: a, displayName: sameName ?? `名前-${String(a)}` },
+    b: { featureId: b, displayName: sameName ?? `名前-${String(b)}` },
     overlap: TRI,
   };
 }
@@ -615,11 +615,11 @@ describe('重なる UI の入力層 (受け入れ基準 9, 教訓 5.14)', () => 
 });
 
 describe('色見本と冒頭の言い換え（N-17・V13）', () => {
-  function renderWithColors(colors: Record<string, string>): void {
+  function renderWithColors(colors: Record<string, string>, conflicts: Conflict[] = [conflict('c1', FA, FB)]): void {
     render(
       <ConflictResolutionModal<unknown>
         mapSettings={DEFAULT_PROJECT_SETTINGS}
-        pending={pendingOf([conflict('c1', FA, FB)])}
+        pending={pendingOf(conflicts)}
         applyResolutionsWithProgress={vi.fn()}
         shapesFor={shapesFor}
         colorFor={(_c, fid) => colors[String(fid)]}
@@ -691,6 +691,46 @@ describe('色見本と冒頭の言い換え（N-17・V13）', () => {
       />,
     );
     expect(screen.queryAllByTestId('conflict-participant-tag')).toHaveLength(0);
+  });
+
+  // 名前が同じ 2 件は、色が少し違うだけでは、どちらを残すのかを読み取れない（B1511）。
+  it('画面に出る名前が同じなら、色で見分けられても、行・ラジオ・地図の下見に番号札が付く', () => {
+    renderWithColors({ a: '#4e79a7', b: '#f28e2b' }, [conflict('c1', FA, FB, '???州')]);
+    const row = screen.getByTestId('conflict-row-c1');
+    const features = within(row).getByTestId('conflict-row-features');
+    expect(
+      within(features).getAllByTestId('conflict-participant-tag').map((t) => t.textContent),
+    ).toEqual(['①', '②']);
+    const options = within(row).getAllByTestId('policy-choice-option');
+    expect(within(options[0]!).getByTestId('conflict-participant-tag')).toHaveTextContent('①');
+    expect(within(options[1]!).getByTestId('conflict-participant-tag')).toHaveTextContent('②');
+    expect(screen.getByTestId('conflict-preview-c1')).toHaveAttribute('data-tags', '①②');
+  });
+
+  it('番号札は行ごとに決める（名前が同じ行にだけ付き、小さい地図は選んだ行に合わせる）', async () => {
+    renderWithColors({ a: '#4e79a7', b: '#f28e2b', c: '#59a14f', d: '#e15759' }, [
+      conflict('c1', FA, FB),
+      conflict('c2', FC, FD, '???州'),
+    ]);
+    expect(within(screen.getByTestId('conflict-row-c1')).queryAllByTestId('conflict-participant-tag')).toHaveLength(0);
+    expect(within(screen.getByTestId('conflict-row-c2')).getAllByTestId('conflict-participant-tag')).toHaveLength(4);
+    expect(screen.getByTestId('conflict-preview-c1')).toHaveAttribute('data-tags', '');
+    await userEvent.click(screen.getByTestId('conflict-row-select-c2'));
+    expect(screen.getByTestId('conflict-preview-c2')).toHaveAttribute('data-tags', '①②');
+  });
+
+  it('色見本を出さない宿主でも、名前が同じなら番号札を出す', () => {
+    render(
+      <ConflictResolutionModal<unknown>
+        mapSettings={DEFAULT_PROJECT_SETTINGS}
+        pending={pendingOf([conflict('c1', FA, FB, '???州')])}
+        applyResolutionsWithProgress={vi.fn()}
+        shapesFor={shapesFor}
+        showGuide={false}
+      />,
+    );
+    expect(screen.getAllByTestId('conflict-participant-tag').map((t) => t.textContent)).toEqual(['①', '②', '①', '②']);
+    expect(screen.getByTestId('conflict-preview-c1')).toHaveAttribute('data-tags', '①②');
   });
 
   it('凡例の各行にミニマップと同じ色の色見本があり、選ぶ前だけ灰色の行が出る', () => {
@@ -856,10 +896,10 @@ describe('一つの行だけを反転しても解けない重なり', () => {
       checkTime: () => ({ ok: true }),
       checkConstraints: () => [],
       detectSpatial: (state) => state.final ? [] : rows,
-      applyResolution: (state, c, r) => {
+      applyResolutionSteps: immediateSteps((state, c, r) => {
         if (c === rows[0]) return { prefix: r.priorityFeatureId };
         return state.prefix === FB ? { ...state, final: true } : undefined;
-      },
+      }),
       makeCommand: () => createCompositeCommand<State>('retry', []),
     };
     const initial = startProcess(root, proposal, ports);

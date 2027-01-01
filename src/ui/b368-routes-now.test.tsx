@@ -31,7 +31,7 @@ import {
 import { asAnchorId, asFeatureId, asRingId, asVertexId, type FeatureId } from '../domain/ids';
 import { createOpenKnifeLine } from '../domain/knife/knife-line';
 import { createInheritanceChoiceAt, toEditProposal } from '../domain/knife/proposal';
-import { executeSplit } from '../domain/knife/split-geometry';
+import { prepareSplit } from '../domain/knife/split-geometry';
 import { buildForest } from '../domain/hierarchy/forest';
 import { distinctAnchorTimes } from '../domain/persistence/consistency';
 import {
@@ -166,7 +166,7 @@ class Session {
   split(year: When, owner: string, line: readonly WorldCoordinate[], inheritanceIndex = 0): void {
     const t = Y(year);
     const target = this.leafAt(year, owner);
-    const result = executeSplit(target, verticesAt(this.root, t), createOpenKnifeLine([...line]));
+    const result = prepareSplit(target, verticesAt(this.root, t), createOpenKnifeLine([...line])).result;
     if (result === undefined) throw new Error('分けられない線');
     const proposal = splitOnScreen(this.root, t, {
       target,

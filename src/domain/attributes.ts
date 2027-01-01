@@ -67,8 +67,6 @@ export type Opacity = number;
 
 /** 地物の種類によらない色の欄。 */
 export interface CommonColorInfo {
-  /** 自動の塗り分けを許すか。 */
-  readonly autoColorEnabled: boolean;
   readonly fillColor: Color;
   /** 塗りの透過度（0〜1）。 */
   readonly fillOpacity: Opacity;
@@ -79,12 +77,15 @@ export interface CommonColorInfo {
 
 /** 面情報の色。 */
 export interface ColorInfo extends CommonColorInfo {
+  /** 自動の塗り分けを許すか（面情報だけ）。 */
+  readonly autoColorEnabled: boolean;
   readonly borderColor: Color;
 }
 
-/** 点情報と線情報の色。境界色を持たない（FR-97）ので、面情報の色をそのまま入れると型の誤りになる。 */
+/** 点情報と線情報の色。境界色と自動配色の許可を持たない（FR-97）。 */
 export interface PointLineColorInfo extends CommonColorInfo {
   readonly borderColor?: never;
+  readonly autoColorEnabled?: never;
 }
 
 export type FeatureColorInfo = ColorInfo | PointLineColorInfo;
@@ -107,10 +108,10 @@ export function createColorInfo(
   };
 }
 
-/** 点情報と線情報に使う色。`color` に境界色があれば除く。 */
+/** 点情報と線情報に使う色。面情報の自動配色の許可と境界色は引き継がない。 */
 export function pointLineColorOf(color: CommonColorInfo): PointLineColorInfo {
-  const { autoColorEnabled, fillColor, fillOpacity, selectedColor, selectedOpacity } = color;
-  return { autoColorEnabled, fillColor, fillOpacity, selectedColor, selectedOpacity };
+  const { fillColor, fillOpacity, selectedColor, selectedOpacity } = color;
+  return { fillColor, fillOpacity, selectedColor, selectedOpacity };
 }
 
 export function colorInfoEqual(a: FeatureColorInfo, b: FeatureColorInfo): boolean {
@@ -124,7 +125,7 @@ export function colorInfoEqual(a: FeatureColorInfo, b: FeatureColorInfo): boolea
   );
 }
 
-export function withAutoColorEnabled<C extends FeatureColorInfo>(info: C, autoColorEnabled: boolean): C {
+export function withAutoColorEnabled<C extends ColorInfo>(info: C, autoColorEnabled: boolean): C {
   return { ...info, autoColorEnabled };
 }
 

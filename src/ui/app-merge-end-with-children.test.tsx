@@ -1,7 +1,4 @@
-// 結合の確認の画面の、下位領域の終了の選択（B730）。実際の App で画面を操作し、初めの選択・確定した記録・元に戻す・重なりの解決を
-// やめたときの持ち越しを確かめる。選択ごとの記録の中身は `merge/merge-end-with-children.test.tsx` が見る。
-
-import { cleanup, screen, waitFor } from '@testing-library/react';
+import { screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { StoreApi } from 'zustand/vanilla';
 
@@ -29,7 +26,6 @@ vi.mock('./state/store', async (importActual) => {
   };
 });
 afterEach(() => {
-  cleanup();
   vi.restoreAllMocks();
 });
 
@@ -122,7 +118,6 @@ describe('下位領域ごと終わる予定の国を結合する確認の画面�
     await app.key('Escape');
     await app.click('merge-confirm');
     expect(screen.getByTestId('merge-end-children-together')).toBeChecked();
-    // 重なりを解決して確定しても、北国の州と直轄領は 1500 年で終わる。
     await app.click('merge-options-confirm');
     await waitFor(() => expect(app.has('conflict-dialog')).toBe(true));
     for (const input of document.querySelectorAll<HTMLInputElement>('[data-testid="conflict-dialog"] input[data-testid^="policy-"]')) {

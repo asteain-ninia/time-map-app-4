@@ -1,19 +1,4 @@
-// U14 — 時刻断面の幾何の検査を、地物ごとに使い回すことの回帰テスト (B137)。
-//
-// 読み込みの検査は、錨の年の種類ごとに時刻断面を 1 本ずつ見る。形がまったく同じ断面は結果を
-// 丸ごと使い回す (B21) が、1 地物の頂点 id が 1 つ違うだけで全地物ぶんを計算し直していたので、
-// 年が 1 種増えるごとに実データの読み込みが約 2 秒ずつ伸びた。いまは最後に計算した断面と
-// 地物ごとに比べ、形の変わった地物を含む重なりの組だけを調べる。
-//
-// ここで固定するのは:
-//   1. 結果を変えない: 断面ごとの指摘が、その断面だけを切り出して全部を調べたときと同じ
-//      (重なり・環の入れ子の傷が途中の断面にだけある形、後で消える形、所属の変わる形、
-//      共有頂点の座標が履歴ごとに食い違って後勝ちで上書きされる形、面の下に面を置く形、
-//      親子の輪を、乱数で作って比べる)。
-//   2. 調べ直す範囲: 頂点 id だけ違う錨や改名だけの錨では何も調べ直さず、面を動かした断面では
-//      その面を含む組だけを調べる。集約地物の形の検査は読み込みの検査に入っていない (下位領域の和の
-//      中の穴は隙間と数えない。所有者の答え 2026-12-11 の問 6)。
-
+import { vertexAt as v } from '../../test-support/geometry-inputs';
 import fc from 'fast-check';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -30,13 +15,12 @@ import type { DomainProject, FeatureHistory } from './serialize';
 import { createAnchor, createAnchorSnapshot, type AnchorSnapshot } from '../anchor';
 import { createAnchorEntry, normalizeSeries, resolveAt, type AnchorEntry } from '../anchor-series';
 import { createBasicAttributes, createColorInfo } from '../attributes';
-import { createCoordinate } from '../coordinate';
 import { history } from '../deletion/fixtures';
 import { createAggregateFeature, createLeafFeature, type Feature } from '../feature';
-import { asAnchorId, asFeatureId, asRingId, asVertexId } from '../ids';
+import { asAnchorId, asFeatureId, asRingId } from '../ids';
 import { createHoleRing, createShape, createTerritoryRing } from '../ring';
 import { timePointYear } from '../time/time-point';
-import { createVertex, createVertexStore, type Vertex } from '../vertex';
+import { createVertexStore, type Vertex } from '../vertex';
 
 /** 重い検査へ渡された「調べる範囲」を記録する (中身はそのまま本物を呼ぶ)。 */
 const calls = vi.hoisted(() => ({
@@ -118,7 +102,6 @@ interface World {
   readonly pUnderT: readonly boolean[];
 }
 
-const v = (id: string, lon: number, lat: number): Vertex => createVertex(asVertexId(id), createCoordinate(lon, lat));
 
 function square(prefix: string, ox: number, oy: number, size: number): Vertex[] {
   return [
@@ -414,7 +397,7 @@ describe('読み込みの検査 — 調べ直すのは変わった所だけ (B13
   });
 });
 
-describe('読み込みの検査 — 区切りの文字を含む地物 id でも、引き継いだ断面で重なりを落とさない (B137 の審査)', () => {
+describe('読み込みの検査 — 区切りの文字を含む地物 id でも、引き継いだ断面で重なりを落とさない（B137）', () => {
   /** 根の面 1 つの履歴。各錨の年から、左下を (ox, 0) に置いた一辺 CELL の四角にする。 */
   function leafHistory(id: string, steps: readonly { year: number; ox: number }[]): FeatureHistory {
     return history(id, steps.map((step, n) => {

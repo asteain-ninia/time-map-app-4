@@ -20,7 +20,7 @@ import { buildForest } from '../../domain/hierarchy/forest';
 import { createIdGeneratorState } from '../../domain/id-generator';
 import type { FeatureId } from '../../domain/ids';
 import { checkConsistency, type DomainProject, type FeatureHistory } from '../../domain/persistence/index';
-import { collectRawIds } from '../../domain/promotion/materialize-over-time';
+import { collectRawIds } from '../../domain/project-ids';
 import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear } from '../../domain/time/time-point';
 import type { Vertex } from '../../domain/vertex';

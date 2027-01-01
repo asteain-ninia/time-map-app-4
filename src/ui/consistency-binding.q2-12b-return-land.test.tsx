@@ -25,7 +25,7 @@ import { resolveLeafShape } from '../domain/hierarchy/resolve-shape';
 import { asRingId, asVertexId, type FeatureId } from '../domain/ids';
 import { detectUnsharedSeamInconsistencies } from '../domain/persistence/consistency';
 import { projectsEqual } from '../domain/persistence/serialize';
-import { collectRawIds } from '../domain/promotion/materialize-over-time';
+import { collectRawIds } from '../domain/project-ids';
 import { absorbRepeatedAnchors } from '../domain/affiliation/absorb-repeated-anchors';
 import { netLonLatArea } from '../domain/promotion/subtract-across-seam';
 import { createHoleRing, createShape, createTerritoryRing } from '../domain/ring';
@@ -122,7 +122,7 @@ describe('問 2 の段 Q2-12b: 州が居なくなった前の側の年の土地�
     expect(areaAt(after, 'P', 1250)).toBe(1600);
     expect(String(leafAtPoint(after, Y(1250), { lon: 15, lat: 15 }))).toBe('P');
     // 国は 1000 年の 1 枚の面のまま 1300 年まで続き、直轄領は 1300 年から（最初から 1300 年に描いたのと同じ形）。編集の前から
-    // ある 1200 年の歴史の錨は、1000 年と同じ中身になったので消える（所有者の答え 2026-12-13。仮決定 64）。
+    // ある 1200 年の歴史の錨は、1000 年と同じ中身になったので消える（所有者の答え。仮決定 64）。
     expect(anchorYears(after, 'P')).toEqual([1000, 1300]);
     expect(anchorYears(after, dd)).toEqual([1300]);
     expect(lookAt(after, 'P', 1350)).toEqual({ kind: FEATURE_KIND.Aggregate, directDomains: [String(dd)], children: ['C'] });
@@ -541,7 +541,7 @@ describe('国を 1 枚の面に戻す年の形を、その年の隣の頂点に�
     ['斜めに角を覆う', [[0, 5], [0, -5], [12, -5], [12, 12]], 1290],
   ] as const)('州が国の角を覆い（%s）、その間に隣の角だけが動いていても、編集を断らない', (_name, corners, to) => {
     // はみ出す州は隣の角を境の途中で共有するので（原則 9）、1300 年に角が動くと州にも歴史の錨ができる。開始年は、ほかの
-    // 歴史の錨をまたげない（所有者の決定 2026-12-24）。
+    // 歴史の錨をまたげない（所有者の決定）。
     const placed = addPoly(country(true), 'C', corners, 1200, 'P');
     // 角とちょうど同じ位置に描いた州は隣の角を共有するので、共有を解除した形にして、州に歴史の錨ができないようにする。
     const drawn = to > 1300 ? withOwnVertex(placed, 'C', 'v-Q-1', 'C-v0') : placed;

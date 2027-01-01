@@ -1,5 +1,4 @@
 // 右サイドバーの名前の欄の Ctrl+Z の履歴を、いつ捨てていつ残すか（B393・B507）。
-/// <reference types="@testing-library/jest-dom" />
 
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { useState } from 'react';

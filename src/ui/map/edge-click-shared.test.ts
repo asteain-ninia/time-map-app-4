@@ -1,4 +1,4 @@
-// 増分 8A の手直し（反証 重 2 / GPT #5）: 辺の中点のクリックで頂点を足す経路を、App と同じ
+// 辺の中点のクリックで頂点を足す経路を、App と同じ
 // 組み方（実の U13 結線 `createLiveEditBinding` ＋ `buildEditSnapshot` ＋ `edgeAddMidpoint`）で
 // 確定から取り消し・やり直し・保存と読み直しまで **データ全体で** 見る。
 //
@@ -7,6 +7,7 @@
 // - 取り消し 1 回で、足す前のプロジェクトと **まるごと同じ値**に戻る。やり直しで戻る。
 // - 保存して読み直しても同じ。経度 180° をまたぐ辺でも同じ。
 
+import { vertexAt as v } from '../../test-support/geometry-inputs';
 import { describe, expect, it } from 'vitest';
 
 import { createBasicAttributes, createColorInfo } from '../../domain/attributes';
@@ -26,7 +27,7 @@ import {
 import { createShape, createTerritoryRing } from '../../domain/ring';
 import { EMPTY_SELECTION, edgeHit, vertexHit } from '../../domain/selection';
 import { timePointYear } from '../../domain/time/time-point';
-import { createVertex, createVertexStore, getVertex, type Vertex } from '../../domain/vertex';
+import { createVertexStore, getVertex } from '../../domain/vertex';
 import { createLiveEditBinding } from '../consistency-binding';
 import { featuresAt, verticesAt } from '../live-lookup';
 import { DEFAULT_DISPLAY_CONTROL } from '../state/session';
@@ -39,8 +40,6 @@ import { NO_MODIFIERS } from './ports';
 const COLOR = createColorInfo(true, '#102030', '#405060', '#708090', 1, 1);
 const TIME = timePointYear(0);
 const NEW = asVertexId('new-1');
-const v = (id: string, lon: number, lat: number): Vertex =>
-  createVertex(asVertexId(id), createCoordinate(lon, lat));
 const leaf = (id: string, ids: readonly string[]): Feature =>
   createLeafFeature(
     asFeatureId(id),

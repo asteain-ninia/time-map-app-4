@@ -46,11 +46,11 @@ import { resolveFeatureArea, SHAPE_RESOLUTION_FAILURE } from '../hierarchy/resol
 import { asRingId, asVertexId, type FeatureId, type VertexId } from '../ids';
 import { liesMidEdge } from '../knife/split-geometry';
 import type { FeatureHistory } from '../persistence/serialize';
-import { collectLeafShapeVertices } from '../promotion/direct-domain';
-import { deterministicMint } from '../promotion/materialize-over-time';
+import { buildLandShape, collectLeafShapeVertices } from '../promotion/direct-domain';
+import { deterministicMint } from '../project-ids';
 import { netLonLatArea } from '../promotion/subtract-across-seam';
 import type { BuiltDirectDomainShape } from '../promotion/direct-domain';
-import { buildLandShape, shapeKeepsLand, type Land } from '../promotion/land';
+import { shapeKeepsLand, type Land } from '../promotion/land';
 import type { Shape } from '../ring';
 import type { Calendar } from '../time/calendar';
 import { compare } from '../time/normalized';

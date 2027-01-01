@@ -1,5 +1,5 @@
 // 実データで「分ける・結ぶで増える錨は、形（座標の並び）か顔ぶれの変わる地物の分だけ」を固定する
-// （B136。バグ狩り 2026-11-01 の 1-2 の再現そのもの）。
+// （B136）。
 //
 // 3000 年にアルラーク国を水平線で分け、3200 年にエテ合議国とテレン合議国を結ぶ（どちらも道具の組み立て → 確定と
 // 同じ道）。座標の並びが同じで頂点の id だけが違う記録を、隣の地物に作らないことを見る。
@@ -8,8 +8,6 @@
 // 保存はしない（正準のファイルを書き換える経路を通らない）。無ければ飛ばす。
 
 import { existsSync, readFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 
 import { describe, expect, it } from 'vitest';
 
@@ -24,7 +22,7 @@ import {
   createInheritanceChoiceAt,
   toEditProposal,
 } from '../domain/knife/proposal';
-import { executeSplit, largestPieceIndex } from '../domain/knife/split-geometry';
+import { prepareSplit, largestPieceIndex } from '../domain/knife/split-geometry';
 import { parentNone, propertyInherit } from '../domain/merge/decision';
 import { MERGE_STATUS, toMergeEditProposal } from '../domain/merge/proposal';
 import { isParsed, parseManifest } from '../domain/persistence/boundary';
@@ -42,21 +40,17 @@ import { createVertexStore, getVertex, type Vertex, type VertexStore } from '../
 import { autoRepairOnLoad } from '../domain/persistence/repair';
 import { loadTmapBytes } from '../shell/io/load';
 import { createGeoParams } from '../domain/geo/geo-params';
+import { canonicalPath } from '../test-support/real-data-files';
 import { mergeOnScreen, splitOnScreen } from '../test-support/screen-proposals';
 
 /** 片の大小と面積を測る惑星（地球の大きさの球。B325）。 */
 const KNIFE_TEST_GEO = createGeoParams(40075, 0);
 
-const REAL_DATA_FILE = 'derle-world-full-2026-08-16.gimoza';
-const dataDir =
-  process.env['DERLE_TMAP_DIR'] ??
-  resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', 'derle-import');
-const realPath = join(dataDir, REAL_DATA_FILE);
 const calendar = getCalendar('gregorian');
 
 /** アプリの「開く」と同じく、下位領域の記録を下位領域ごとの歴史の錨へ揃えてから使う（B58）。 */
 function load(): DomainProject {
-  const res = loadTmapBytes(realPath, new Uint8Array(readFileSync(realPath)));
+  const res = loadTmapBytes(canonicalPath, new Uint8Array(readFileSync(canonicalPath)));
   if (!res.ok) throw new Error(`load failed: ${res.reason}`);
   return autoRepairOnLoad(manifestToProject(res.manifest), calendar).project;
 }
@@ -133,11 +127,11 @@ function anchorCount(p: DomainProject): number {
   return p.histories.reduce((n, h) => n + h.series.entries.length, 0);
 }
 
-describe.skipIf(!existsSync(realPath))('実データ — 分ける・結ぶで増える錨は、形か顔ぶれの変わる地物の分だけ（B136）', () => {
+describe.skipIf(!existsSync(canonicalPath))('実データ — 分ける・結ぶで増える錨は、形か顔ぶれの変わる地物の分だけ（B136）', () => {
   it('3000 年にアルラーク国を水平線で分け、3200 年にエテ合議国とテレン合議国を結ぶ', () => {
     const root = load();
 
-    // --- 分ける（3000 年、外接矩形の中央を通る水平線。バグ狩りの手順と同じ 5 片になる）---
+    // --- 分ける（3000 年、外接矩形の中央を通る水平線。5 片になる）---
     const w3000 = at(root, 3000);
     const alruk = w3000.features.find((f) => f.kind === 'leaf' && f.attributes.name === 'アルラーク国');
     if (alruk?.kind !== 'leaf') throw new Error('アルラーク国が居ない');
@@ -153,14 +147,14 @@ describe.skipIf(!existsSync(realPath))('実データ — 分ける・結ぶで�
       maxLat = Math.max(maxLat, body.coordinate.lat);
     }
     const midLat = (minLat + maxLat) / 2;
-    const result = executeSplit(
+    const result = prepareSplit(
       alruk,
       w3000.store,
       createOpenKnifeLine([
         { lon: minLon - 1, lat: midLat },
         { lon: maxLon + 1, lat: midLat },
       ]),
-    );
+    ).result;
     if (result === undefined) throw new Error('分けられない');
     const splitProposal = splitOnScreen(root, timePointYear(3000), {
       target: alruk,
@@ -207,8 +201,7 @@ describe.skipIf(!existsSync(realPath))('実データ — 分ける・結ぶで�
     expect(merge.nothing).toEqual([]);
     // 増えるのは、結合した国の 1 本だけ。消える 2 国の履歴には 3200 年の歴史の錨を足さず、その年に
     // 有効だった歴史の錨に 3200 年の終了年を書いて終わる（結合で消える地物は、なくなる区間だけ自分の
-    // 履歴から外す。B218）。修正前は、2 国の履歴に内容のない 3200 年の歴史の錨を足していたので、3
-    // 本増えていた。
+    // 履歴から外す。B218）。2 国の履歴に内容のない 3200 年の歴史の錨を足すと、3 本増える。
     expect(anchorCount(afterMerge) - anchorCount(afterSplit)).toBe(merge.shapeOrMembers.length);
     expect(merge.shapeOrMembers.length).toBe(1);
     for (const gone of [ete, teren]) {

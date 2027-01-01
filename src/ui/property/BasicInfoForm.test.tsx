@@ -14,7 +14,6 @@
 // いつ消えるかを一切動かさない飾りの属性なので、畳んだ「詳しい属性」の中へ下ろした（裁定
 // §N-5 の (A)）。本物の存続期間は錨の並びから出す 1 行のほうである。
 
-/// <reference types="@testing-library/jest-dom" />
 
 import { describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
@@ -347,7 +346,7 @@ describe('Enter は保存（設計書 §I.2）', () => {
   });
 });
 
-// バグ狩り 2026-11-08-5 の 1-3: 飾りの終了年の「継続中」の値は、年の数字ではなく「続く」と同じ言葉で出す。
+// 飾りの終了年の「継続中」の値は、年の数字ではなく「続く」と同じ言葉で出す。
 describe('詳しい属性の終了年（5 回目の 1-3）', () => {
   it('終了年が継続中の値なら「継続中」と出し、具体的な年ならその年を出す', () => {
     const open = withKindLabel(

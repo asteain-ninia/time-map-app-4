@@ -1,13 +1,9 @@
-// B729: 国に下位領域を追加して直轄領を作るとき、直轄領と下位領域の境の頂点を、両方の面が引く（要件定義書の原則 9）。
-//
-// 片方だけが引く頂点が残ると、後でその頂点を動かしたとき、境に隙間か重なりができる。
-
 import { describe, expect, it } from 'vitest';
 
 import { createAnchor } from '../anchor';
 import { createAnchorEntry } from '../anchor-series';
 import { parentExisting } from '../affiliation/decision';
-import { buildAffiliationProposal } from '../affiliation/proposal';
+import { buildAffiliationProposalForTargets } from '../affiliation/proposal';
 import { createBasicAttributes, createColorInfo } from '../attributes';
 import { applyAffiliationProposal, toAffiliationEditProposal } from '../editing/apply-affiliation-proposal';
 import { settleParentAfterAdd } from '../editing/settle-after-add';
@@ -22,7 +18,8 @@ import { getCalendar } from '../time/calendar';
 import { timePointYear as Y } from '../time/time-point';
 import { createVertex, createVertexStore } from '../vertex';
 
-import { collectRawIds, effectiveStateAt, materializeDirectDomainOverTime } from './materialize-over-time';
+import { effectiveStateAt, materializeDirectDomainOverTime } from './materialize-over-time';
+import { collectRawIds } from '../project-ids';
 
 const CAL = getCalendar('gregorian');
 const COLOR = createColorInfo(true, '#111111', '#222222', '#333333');
@@ -121,7 +118,7 @@ describe('国の角が、下位領域の辺の途中に乗る', () => {
   it('所属変更: 下位領域も国の角を引く', () => {
     const root = project(parent, area(A, [[1700, child]]));
     const { features, store } = effectiveStateAt(root, Y(1700), CAL);
-    const built = buildAffiliationProposal(features, A, parentExisting(P), {
+    const built = buildAffiliationProposalForTargets(features, [A], parentExisting(P), {
       idState: createIdGeneratorState(),
       now: () => 0,
       vertexStore: store,
@@ -293,8 +290,6 @@ describe('所属は年ごとに見る', () => {
   });
 
   it('同じ形で続く前の歴史の錨にも国の角を入れ、歴史の錨は増やさない', () => {
-    // 境へ入れる頂点は、同じ辺を持つより古い年の歴史の錨にも入れる（所有者の答え 2026-12-11。技術方針 §6.24）。形は
-    // 変わらない。
     const bent = area(P, [[1600, { outer: [[0, 0], [6, 0], [10, 4], [10, 10], [0, 10]] }]]);
     const same: Form = { outer: [[6, -3], [12, -3], [12, 5], [6, 5]] };
     const free = area(B, [[1600, same]]).series.entries[0]!;

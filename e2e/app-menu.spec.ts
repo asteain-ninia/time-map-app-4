@@ -6,32 +6,13 @@
 //   - Ctrl+0 / Ctrl+= / Ctrl+- = ページのズーム。CSS px の尺度が変わり、座標の対応（FR-16）が壊れる。
 //   - Ctrl+Shift+I = DevTools。
 //
-// ⚠️ Playwright の `keyboard.press` は CDP の合成キーイベントで、画面外・非フォーカスの E2E のウィンドウでは
-// ネイティブのアクセラレータを発火しない。「Ctrl+R を押してもリロードしない」は、既定のメニューがあっても緑になる。
-// 既定のメニューが無いことを決めるのは #1（アプリケーションメニューそのものの状態）で、キー入力の #2 は「レンダラの
-// 側にリロード・閉鎖・ページのズームの導線を作ってしまう」退行を弾くだけである。ハンドラの結線（#3）とクリップボード
-// （#4）はレンダラの中で完結するので実測できる。
+// Playwright の keyboard.press は CDP の合成キーイベントで、ネイティブのアクセラレータを発火しない。
+// 既定メニューの撤去は実行中の Menu と src/shell/main/app-menu.test.ts で確かめる。
+// 地図のズームと入力欄での合成キーによるコピー・貼り付け・切り取りはレンダラで確かめる。
 
 import { test, expect, type ElectronApplication, type Page } from '@playwright/test';
 
 import { launchApp } from './helpers';
-
-/** A marker planted on `window`: it survives everything EXCEPT a document reload. */
-const MARKER = '__emenuAliveMarker';
-
-async function plantMarker(page: Page): Promise<void> {
-  await page.evaluate((name) => {
-    (window as unknown as Record<string, unknown>)[name] = 'alive';
-  }, MARKER);
-  expect(await readMarker(page)).toBe('alive');
-}
-
-async function readMarker(page: Page): Promise<unknown> {
-  return page.evaluate(
-    (name) => (window as unknown as Record<string, unknown>)[name] ?? null,
-    MARKER,
-  );
-}
 
 /** The window's PAGE zoom factor, read from the main process (the real truth source). */
 async function pageZoomFactor(app: ElectronApplication): Promise<number> {
@@ -46,15 +27,6 @@ async function mapZoom(page: Page): Promise<number> {
   const layer = page.getByTestId('map-input-layer');
   await expect(layer).toHaveAttribute('data-zoom', /.+/);
   return Number(await layer.getAttribute('data-zoom'));
-}
-
-/**
- * Give the main process a round-trip's worth of time to have acted on an accelerator
- * (a reload / close / page-zoom would have started by then), so "nothing happened" is
- * an observation and not just an un-awaited race.
- */
-async function settle(app: ElectronApplication): Promise<void> {
-  await app.evaluate(() => new Promise<void>((r) => setTimeout(r, 250)));
 }
 
 test.describe('Electron 既定アプリケーションメニューの無効化', () => {
@@ -117,36 +89,7 @@ test.describe('Electron 既定アプリケーションメニューの無効化',
     }
   });
 
-  // #2 レンダラ側ガード（このハーネスでは失敗させられない — 上のコメント参照）: リロード /
-  // ウィンドウ閉鎖 / ページズームの導線が **アプリ内に** 存在しないこと。
-  test('Ctrl+R / F5 / Ctrl+W / Ctrl+0 / Ctrl+± でリロード・閉鎖・ページズームが起きない', async () => {
-    const { app, page } = await launchApp();
-    try {
-      await plantMarker(page);
-      const zoomBefore = await pageZoomFactor(app);
-      expect(zoomBefore).toBeGreaterThan(0);
-      expect(app.windows()).toHaveLength(1);
-
-      // NOTE: Ctrl+Shift+= は #3 で「拡大が動くこと」を積極的に検証する（ラベル「Ctrl++」
-      // 通りの打鍵 = JIS 配列で唯一到達可能な経路）ので、ここには入れない。
-      for (const chord of ['Control+r', 'Control+Shift+r', 'F5', 'Control+w', 'Control+0']) {
-        await page.keyboard.press(chord);
-        await settle(app);
-        // A reload would have re-executed the renderer bundle and wiped the marker.
-        expect(await readMarker(page), chord).toBe('alive');
-        // A close would have destroyed the only window.
-        expect(app.windows(), chord).toHaveLength(1);
-        // Page zoom steps 20% per role press; unchanged to 6 places = nothing happened.
-        expect(await pageZoomFactor(app), chord).toBeCloseTo(zoomBefore, 6);
-      }
-
-      await expect(page.getByTestId('app-shell')).toBeVisible();
-    } finally {
-      await app.close();
-    }
-  });
-
-  // #3 Ctrl+= / Ctrl+- のハンドラの結線。chord の宣言だけがあってハンドラが無いと、押しても、メニューの行を
+  // Ctrl+= / Ctrl+- のハンドラの結線。chord の宣言だけがあってハンドラが無いと、押しても、メニューの行を
   // 押しても、data-zoom は動かない。
   test('Ctrl+= / Ctrl+- は MAP ズームを変える（メニュー行と同一挙動）', async () => {
     const { app, page } = await launchApp();
@@ -194,25 +137,17 @@ test.describe('Electron 既定アプリケーションメニューの無効化',
     }
   });
 
-  // #4 退行ガード（#2 と同格の**ハーネス制約つき** — 「決定的」ではない）: クリップボードが
-  // 死んでいないこと。⚠️ 証明力の限界を明記する: ここで押す Ctrl+C/V/X も #2 と同じ CDP 合成
-  // キーで、Blink の editing-command 経路に直接入る。よって仮に実機のクリップボードがアプリ
-  // メニューのロール依存だったとしても、このテストは緑になり得る（非反証性）。
-  // 実体としてクリップボードが無退行と判断する根拠は別にある（コードで確認済み）:
-  //   - win32/linux では Blink の既定 editing key bindings が input/textarea 内の
-  //     Ctrl+C/V/X/A を処理し、アプリケーションメニュー非依存。
-  //   - useShortcuts の focus guard (focus-guard.ts) は編集要素上で dispatch も
-  //     preventDefault もせず stand down するので、アプリ側 Ctrl+Z/Y の誤発火も無い。
-  // darwin を正式対象にする際は editMenu ロール依存になるため、**実機手動確認**が必要
-  // （このテストでは代替できない）。
-  test('入力欄で Ctrl+C / Ctrl+V / Ctrl+X が生きている（クリップボード退行なし）', async () => {
+  // CDP の合成キーによる Blink の文字編集を測る。native のメニュー経由の打鍵は
+  // この検査では保証できない。macOS の editMenu による配送は実機で別に確かめる必要がある。
+  test('入力欄の合成 Ctrl+C / Ctrl+V / Ctrl+X でコピー・貼り付け・切り取りができる', async () => {
     const { app, page } = await launchApp();
     try {
       // 起動直後から操作できるテキスト入力欄として、地物一覧の絞り込み欄を使う。
       const input = page.getByTestId('unified-list-filter');
       await expect(input).toBeVisible();
 
-      await input.fill('コピー元テキスト');
+      const copied = `コピー元テキスト-${process.pid}-${Date.now()}`;
+      await input.fill(copied);
       // Select through the DOM (not Ctrl+A) so this test isolates copy/paste only.
       await input.selectText();
       await page.keyboard.press('Control+c');
@@ -222,8 +157,8 @@ test.describe('Electron 既定アプリケーションメニューの無効化',
       await input.click();
       await page.keyboard.press('Control+v');
 
-      // If removing the application menu had killed the clipboard roles, this stays ''.
-      await expect(input).toHaveValue('コピー元テキスト');
+      // レンダラで貼り付けが妨げられていれば、空欄のままになる。
+      await expect(input).toHaveValue(copied);
 
       // Ctrl+X も同じ Chromium ネイティブ編集コマンド経路 — 切り取りで空になる.
       await input.selectText();

@@ -19,7 +19,7 @@ import { asAnchorId, asFeatureId, asRingId, asVertexId, type FeatureId } from '.
 import { REPAIR_OPTION, checkConsistency } from '../domain/persistence/index';
 import { createOpenKnifeLine } from '../domain/knife/knife-line';
 import { createInheritanceChoiceAt, toEditProposal } from '../domain/knife/proposal';
-import { executeSplit } from '../domain/knife/split-geometry';
+import { prepareSplit } from '../domain/knife/split-geometry';
 import * as land from '../domain/promotion/land';
 import { createHoleRing, createShape, createTerritoryRing } from '../domain/ring';
 import { createVertex, createVertexStore, getVertex, type Vertex } from '../domain/vertex';
@@ -149,7 +149,7 @@ class Session {
   split(year: number, lon: number, keep: 'east' | 'west'): this {
     const store = verticesAt(this.root, Y(year));
     const target = this.leafAt(year)!;
-    const result = executeSplit(target, store, createOpenKnifeLine([{ lon, lat: -5 }, { lon, lat: 45 }]));
+    const result = prepareSplit(target, store, createOpenKnifeLine([{ lon, lat: -5 }, { lon, lat: 45 }])).result;
     if (result === undefined) throw new Error('分けられない線');
     // 飛び地は続く側に付くので、本土（経度 40 まで）の片で選ぶ。
     const inherit = result.pieces!.findIndex(({ area }) => area.flat(2).some((c) => (keep === 'east' ? c.lon > lon && c.lon <= 40 : c.lon < lon)));

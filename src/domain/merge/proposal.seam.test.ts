@@ -126,7 +126,7 @@ describe('U30 結合 — 世界シーム整列', () => {
     const proposal = merge([a, b]);
     // Aligned union joins the seam-adjacent rectangles into a SINGLE territory.
     // Without alignment they land ~360° apart and the union yields two disjoint
-    // territory rings (the regression this fixes).
+    // territory rings.
     expect(territoryRingCount(proposal.nextFeatures, proposal.resultFeatureId)).toBe(1);
   });
 
@@ -176,9 +176,8 @@ describe('U30 結合 — 世界シーム整列', () => {
       expect(Math.abs(v.coordinate.lon)).toBeLessThanOrEqual(180);
     }
     // (2) 結合後も角に残る旧頂点 (各矩形の外側 2 角 ×2 = 4) は、座標が同じなので結果地物が元の id と
-    // 実体のまま参照する (B136。以前は周期同一の新頂点へ remap していた)。整列前は新頂点が 190° で
-    // 格納され、−170° 角の旧頂点が coordKey 不一致で取りこぼされていた (FR-95 取りこぼし。現在の
-    // 仕様では「元の id を参照せず新しい id になる」不具合として現れる)。継ぎ目の端 (±180,0)・(±
+    // 実体のまま参照する (B136)。整列しないと新頂点が 190° で格納され、−170° 角の旧頂点が
+    // coordKey 不一致で取りこぼされる (FR-95。元の id を参照せず新しい id になる)。継ぎ目の端 (±180,0)・(±
     // 180,10) は、和の南北の辺の一直線上に乗るため集合演算で消去されるが、長い辺の有無にかかわらず
     // 元の頂点を復元する (B279) ので、結果地物の辺に残る。周期同一の 2 点は先に現れた a の id を
     // 参照し、b の id はそこへ統合する対応になる。合わせて 6 つの旧頂点を参照する。
@@ -213,8 +212,8 @@ describe('U30 結合 — 世界シーム整列', () => {
   });
 
   it('シームをまたぐドーナツ領土の穴が再親付けで外環の下へ正しく階層化される (nestRingsByContainment 整列巻き上げの回帰)', () => {
-    // bughunt2 回帰: nestRingsByContainment は各リングペアの整列を内側ループから巻き上げ、
-    // 全リングを 1 つの共通アンカーへ一度だけ揃えてから素の包含走査を行うよう最適化した。
+    // nestRingsByContainment は各リングペアの整列を内側ループから巻き上げ、
+    // 全リングを 1 つの共通アンカーへ一度だけ揃えてから素の包含走査を行う。
     // シームをまたぐドーナツ (外環が連続フレームで [170,190]、その内側に穴) を結合すると、
     // 外環と穴は representative 格納で別 turn に着地し得る。整列を正しく巻き上げていれば
     // 包含判定は per-pair 整列と等価で、穴は外環の直接の子 (territory→hole) として階層化
@@ -328,7 +327,7 @@ describe('U30 結合 — 和が消した一直線上の頂点を挿し直し、�
     for (const id of ['wa-v1', 'wa-v4', 'wb-v1', 'wb-v4']) expect(ids.has(asVertexId(id))).toBe(true);
   });
 
-  it('南極点の行で世界を一周する面と、その隣の面を結合できる（実データの area-188 の形）', () => {
+  it('南極点の行で世界を一周する面と、その隣の面を結合できる（東の端が経度 180 度に届かない、幅いっぱいの面）', () => {
     // P は経度 -180..179 を一周し、南側は緯度 -90 の辺を 90 度ごとの頂点で戻る。Q は P の北の辺の
     // 一部を共有する隣の地物。和は緯度 -90 の辺の途中の頂点を削除し、179°→−180° の 1 本（359 度）
     // にする。

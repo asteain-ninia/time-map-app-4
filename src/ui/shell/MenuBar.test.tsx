@@ -2,7 +2,6 @@
 // メニューも他オーバーレイ(設定/競合/ヘルプ)・コンテキストメニューと同じく Esc /
 // 外側クリックで閉じる, ContextMenu と同型の close契機). FR-111.
 
-/// <reference types="@testing-library/jest-dom" />
 
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -127,7 +126,7 @@ describe('閲覧のみで押せない項目の吹き出し', () => {
   });
 });
 
-// 増分 5 の手直し D4 — メニューの開閉を外へ報せる／Escape を捕捉段で止める。
+// メニューの開閉を外へ報せる／Escape を捕捉段で止める。
 describe('メニューの開閉の報せと Escape の段（手直し D4 / 設計書 §D.4）', () => {
   it('開いているかどうかが変わったときだけ onOpenChange が呼ばれる', () => {
     const onOpenChange = vi.fn();
@@ -159,9 +158,9 @@ describe('メニューの開閉の報せと Escape の段（手直し D4 / 設�
   });
 
   it('Escape はメニューが捕捉段で受けて止める（同じ 1 回で大域の Escape が走らない）', () => {
-    // **設計書 §D.4 の階段は 1 回に 1 段**である。バブル段で聞いていた頃は、メニューを
+    // **設計書 §D.4 の階段は 1 回に 1 段**である。バブル段で聞くと、メニューを
     // 閉じる Escape が大域の Escape（選択を外す）と同時に走り、**1 回押しただけで
-    // メニューが閉じたうえに選択まで外れて**いた。
+    // メニューが閉じたうえに選択まで外れて**しまう。
     const global = vi.fn();
     window.addEventListener('keydown', global);
     try {

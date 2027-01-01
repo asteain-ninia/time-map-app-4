@@ -1,5 +1,4 @@
-// BUGHUNT R2 regression (explore2-r1) — locks the cross-module clamp invariant
-// the live e2e exploration verified but no UNIT test pinned: the user-tightened
+// Locks the cross-module clamp invariant: the user-tightened
 // zoom range (U16 settings) projected via `zoomRangeOf` (U39) and applied via
 // `clampZoom` (U17) keeps EVERY pathological wheel-zoom value FINITE and inside
 // the effective inclusive clamp [min, max].

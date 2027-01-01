@@ -1,5 +1,6 @@
 // U27 — drill command + proposal tests (受け入れ基準 1 / 2 / 3 / 4 / 7).
 
+import { immediateSteps } from '../../test-support/immediate-steps';
 import { describe, expect, it, vi } from 'vitest';
 
 import { createBasicAttributes, createColorInfo } from '../attributes';
@@ -173,7 +174,7 @@ function makeSpyPorts(): {
       checkTime,
       checkConstraints: () => [],
       detectSpatial,
-      applyResolution: (s) => s,
+      applyResolutionSteps: immediateSteps((s) => { return s; }),
       makeCommand,
     },
     spies: { applyProposal, checkTime, detectSpatial, makeCommand },
@@ -335,15 +336,15 @@ describe('目盛りの境にある元の頂点を持つ面にも穴あけでき�
   });
 });
 
-// --- data-integrity: 原末端の未変更外周頂点IDを保持する (波7 と同クラス) --------
+// --- data-integrity: 原末端の未変更外周頂点IDを保持する --------------------------
 //
 // 穴あけは holed original の OUTER 境界を変えない（穴は内部にできるだけ）。その外周頂点は
 // 元から存在し隣接地物と ID 共有し得る（drill-geometry の intersection で内部に閉じるのは
-// 新地物の領土だけで、holed original の外周ではない）。旧実装は buildShapeFromArea が
-// holed original の全座標へ新 VertexId を再採番し、外周の共有 ID を破壊していた → 隣接地物
-// は旧 ID を参照し続け、境界の ID 共有が黙って失われる（後続の連動移動で境界が裂ける／
+// 新地物の領土だけで、holed original の外周ではない）。buildShapeFromArea が
+// holed original の全座標へ新 VertexId を再採番すると、外周の共有 ID が壊れる → 隣接地物
+// は元の ID を参照し続け、境界の ID 共有が黙って失われる（後続の連動移動で境界が裂ける／
 // save-load で同座標別 ID になる；split の applyVertexRemapToHistories が防ぐのと同型）。
-// 最小・正の対処は「未変更外周頂点をそもそも再採番しない」= 元頂点 ID の再利用（Option 1）。
+// 対処は「未変更外周頂点をそもそも再採番しない」= 元頂点 ID の再利用。
 describe('穴あけ後も原末端の外周頂点IDを保持する (data整合 / 波7同クラス)', () => {
   it('holed original の外周リングは元の頂点IDを再利用し、穴リングのみ新規採番する', () => {
     const { feature, store } = unitSquare('sq');
@@ -388,7 +389,7 @@ describe('穴あけ後も原末端の外周頂点IDを保持する (data整合 /
 // 原末端 sq の右辺頂点 sq-v1(10,0)/sq-v2(10,10) を隣接地物 nbr が SAME VertexId で
 // 共有している（実 ID 共有）。穴あけは外周を変えないので、確定後も drilled original は
 // これら外周頂点 ID を保持し、nbr の参照は生存頂点（同一 ID）を指し続けねばならない。
-// 旧実装は外周を再採番し、nbr は孤立した旧 ID を参照＝共有喪失（境界が黙って裂ける）。
+// 外周を再採番すると、nbr は孤立した元の ID を参照＝共有喪失（境界が黙って裂ける）。
 describe('隣接地物と外周頂点を共有する末端の穴あけ (data整合 / FR-95 と同型)', () => {
   const cal = getCalendar('gregorian');
 
@@ -493,7 +494,7 @@ describe('隣接地物と外周頂点を共有する末端の穴あけ (data整�
   });
 });
 
-// --- 新地物履歴に原外周/穴頂点の孤児コピーが焼き込まれない（data整合・第10波 HIGH）--
+// --- 新地物履歴に原外周/穴頂点の孤児コピーが焼き込まれない（data整合）------------
 //
 // 穴あけの新地物アンカーは、両側束ね vertexStore（原末端の未変更外周頂点 + 穴リング頂点
 // を含む）をそのまま焼くと、新地物が cite しない孤児コピーを抱える。後で原末端がその外周
@@ -604,7 +605,7 @@ describe('穴あけ新地物アンカーの頂点剪定（偽 VertexCoordinateDi
   // --- 穴の縁の頂点は、元の地物の穴リングと新しくできた地物の領土リングが同じ id で引く（B281）----
   //
   // 2 つの形は 1 つの頂点の表から組む（分割の切り口と同じ決まり）。それぞれの錨の頂点表は、自分の地物が引く id
-  // だけを持つ（引かない頂点の写しを焼き込むと、後でその頂点を動かしたときに食い違う。第10波・第11波）。穴の縁の
+  // だけを持つ（引かない頂点の写しを焼き込むと、後でその頂点を動かしたときに食い違う）。穴の縁の
   // 頂点は両方が引くので、両方の錨に同じ体で残る。
   it('穴の縁の頂点は両方の地物が同じ id で引き、どちらの錨の store も自分が cite する id だけを持つ', () => {
     const { root, res, target } = drilledProject();

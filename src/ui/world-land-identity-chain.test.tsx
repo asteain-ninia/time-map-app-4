@@ -12,7 +12,7 @@ import { FEATURE_KIND, type LeafFeature } from '../domain/feature';
 import { asFeatureId, asRingId, asVertexId } from '../domain/ids';
 import {
   checkSplittable, createClosedKnifeLine, createInheritanceChoiceAt,
-  createOpenKnifeLine, executeSplit, SPLIT_CHECK_STATUS, toEditProposal as splitEdit,
+  createOpenKnifeLine, prepareSplit, SPLIT_CHECK_STATUS, toEditProposal as splitEdit,
 } from '../domain/knife/index';
 import { PROPERTY_DECISION } from '../domain/merge/decision';
 import { MERGE_STATUS, toMergeEditProposal } from '../domain/merge/index';
@@ -139,7 +139,7 @@ function run(seed: number, legacy: boolean) {
       if (check.status !== SPLIT_CHECK_STATUS.Splittable) {
         outcome = refusal(check.status, check.message, check.reason);
       } else {
-        const result = executeSplit(target, store, line)!;
+        const result = prepareSplit(target, store, line).result!;
         const proposal = splitOnScreen(root, year, { target, store: store.byId, result,
           choice: createInheritanceChoiceAt(Math.floor(next() * (result.pieces?.length ?? 2))),
           nonInherited: props, ids });

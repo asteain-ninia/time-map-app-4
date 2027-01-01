@@ -115,6 +115,8 @@ export const APP_STRINGS = {
   dragHoldsTime: 'ドラッグ中は年を移動できません。操作を終えてから移動してください。',
   /** 再生中に頂点や面を引き始めたとき。 */
   dragStoppedPlayback: 'ドラッグ操作のため、再生を停止しました。',
+  /** 設定の表示年の範囲で年が補正されたとき（捨てたものが無くても言う）。 */
+  yearMovedByRange: (year: string): string => `表示年の範囲に合わせて ${year} へ移動しました。`,
   /** 引いている最中に、設定の表示年の範囲で年が補正されたとき。 */
   dragCancelledByRange: (year: string): string =>
     `表示年の範囲に合わせて ${year} へ移動したため、ドラッグ操作をキャンセルしました。変更は記録されていません。`,
@@ -455,6 +457,9 @@ export const DISPLAY_CONTROL_STRINGS = {
   focusNoTargetLabel: '地物の選択が必要です',
   /** 押せない理由。 */
   focusNoTargetHint: '地物を選択すると、その上位領域と下位領域だけを別の深さで表示できます',
+  /** 点・線は階層に含まれない（FR-34・FR-43）。 */
+  focusNonAreaLabel: '面情報の選択が必要です',
+  focusNonAreaHint: '点情報・線情報には上位領域と下位領域がありません。面情報を選択すると、その上位領域と下位領域だけを別の深さで表示できます',
   /** 選んだ地物が、いま見ている年に存在しないとき（名前の代わりに言う。1-9）。 */
   focusAbsentLabel: (thisTime: string): string => `選択中の地物は${thisTime}に存在しません`,
   focusAbsentHint: (thisTime: string): string =>

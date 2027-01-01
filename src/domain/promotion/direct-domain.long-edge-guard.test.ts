@@ -1,4 +1,4 @@
-// B105 — 打ち直しが効かなかったときの断り（守り）が、分け残しを作る 2 つの入口で実際に効くこと。
+// B105 — 打ち直しが効かなかったときの断り（守り）が、直轄領を作る 2 つの入口で実際に効くこと。
 //
 // 打ち直しは長い辺を必ず消すので、いまの実装で断りに届く形は作れない。だから打ち直しの関数を
 // 差し替えて「打ち直しが効かなかった」場面を作る（§5.41）。守りは 2 段ある。
@@ -12,7 +12,7 @@ import {
   MSG_AFFILIATION_LONG_EDGE,
   MSG_AFFILIATION_REMAINDER_MISMATCH,
 } from '../affiliation/messages';
-import { buildAffiliationProposal } from '../affiliation/proposal';
+import { buildAffiliationProposalForTargets } from '../affiliation/proposal';
 import { createCoordinate, type WorldCoordinate } from '../coordinate';
 import type { GeoRing } from '../geometry/index';
 import { buildForest } from '../hierarchy/forest';
@@ -84,7 +84,7 @@ describe.each([
     fakes.reportNoLongEdges = reportNoLongEdges;
     const parent = outerRingLeaf('P', band());
     const child = outerRingLeaf('C', childRing);
-    const r = buildAffiliationProposal([parent.feature, child.feature], C, parentExisting(P), {
+    const r = buildAffiliationProposalForTargets([parent.feature, child.feature], [C], parentExisting(P), {
       idState: createIdGeneratorState(),
       now: () => 1000,
       vertexStore: createVertexStore([...parent.vertices, ...child.vertices]),

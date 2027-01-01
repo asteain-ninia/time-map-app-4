@@ -78,7 +78,7 @@ export interface Resolution {
   readonly adjustFeatureId: FeatureId;
 }
 
-/** 重なりと、その解決。{@link ConsistencyPorts.applyResolution} に渡す。 */
+/** 重なりと、その解決。{@link ConsistencyPorts.applyResolutionSteps} に渡す。 */
 export interface ResolutionRow {
   readonly conflict: Conflict;
   readonly resolution: Resolution;
@@ -206,19 +206,12 @@ export interface ConsistencyPorts<S, Snapshot> {
   readonly detectSpatialSteps?: (resultState: S) => ProcessSteps<SpatialCheckResult>;
 
   /**
-   * 重なりを 1 つ削る。残す側と重なる所を、もう一方から除く。形が作れなければ `undefined`。
+   * 重なりを 1 つ削る純粋な処理。年ごとに区切って進める。残す側と重なる所を、もう一方から除く。形が作れなければ `undefined`。
    *
    * `rows` は、同じ回に当てる全部の行（当てる順。この行も入る）。同じ地物を削る行が
    * 複数あるときに、残す側をまとめて見るのに使う。
    */
-  readonly applyResolution: (
-    state: S,
-    conflict: Conflict,
-    resolution: Resolution,
-    rows?: readonly ResolutionRow[],
-  ) => S | undefined;
-  /** 同じ削りを、年ごとに区切りながら走らせる口。純粋、無指定なら同期の削りを使う。 */
-  readonly applyResolutionSteps?: (
+  readonly applyResolutionSteps: (
     state: S,
     conflict: Conflict,
     resolution: Resolution,

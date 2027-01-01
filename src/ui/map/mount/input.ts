@@ -30,6 +30,7 @@ import {
   watchCandidateStaleness,
   type DescribedVertexCandidate,
   type VertexCandidateStore,
+  type VertexSelectionView,
 } from '../vertex-candidates';
 import type { FeatureId } from '../../../domain/ids';
 import type { MountStore, MountTransients } from './shared';
@@ -215,6 +216,12 @@ export function createMountInput(options: MountInputOptions): MountInput {
     if (hookTarget.ownerDocument.visibilityState === 'hidden') dropPressesOnWindowLeft();
   };
 
+  // Shift を押しながらの押下なら、その押下が選択を変える前の頂点の選択。
+  const shiftBaseOf = (e: PointerEvent): VertexSelectionView | undefined => {
+    if (!e.shiftKey) return undefined;
+    const { vertexIds, vertexOwner } = store.getState().selection;
+    return { vertexIds, vertexOwner };
+  };
   const onPointerDown = (e: PointerEvent): void => {
     dropPressBeforeNewPress(e.pointerId);
     // 待っている描画を先に済ませる。済ませないと、見えているものと違う地物に当たる。
@@ -225,6 +232,7 @@ export function createMountInput(options: MountInputOptions): MountInput {
       { x, y },
       pointerButtonFromCode(e.button) === POINTER_BUTTON.Left,
       e.pointerId,
+      shiftBaseOf(e),
     );
     // ポインターの捕捉と解放は、ディスパッチャに任せる。
     const heldBefore = dispatcher.holdsEditPress;

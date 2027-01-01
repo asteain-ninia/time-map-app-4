@@ -73,6 +73,7 @@ describe('assembleAddProposal (FR-76 / FR-59 / 教訓 5.15)', () => {
     });
     expect(p.anchorTime).toEqual(currentTime);
     expect(p.snapshot.feature.kind).toBe(FEATURE_KIND.Point);
+    expect('autoColorEnabled' in p.snapshot.feature.color).toBe(false);
     expect(p.snapshot.vertices).toHaveLength(1);
     expect(p.featureId).toBe(p.snapshot.feature.id);
   });
@@ -102,6 +103,7 @@ describe('assembleAddProposal (FR-76 / FR-59 / 教訓 5.15)', () => {
       ids,
     });
     expect(p.snapshot.feature.kind).toBe(FEATURE_KIND.Line);
+    expect('autoColorEnabled' in p.snapshot.feature.color).toBe(false);
     expect(p.snapshot.vertices).toHaveLength(2);
   });
 
@@ -165,7 +167,7 @@ describe('assembleAddProposal (FR-76 / FR-59 / 教訓 5.15)', () => {
   });
 });
 
-// --- 増分 3: 吸着した頂点は「共有」になる（FR-30〜33 / V2 の合格条件 ②）----------
+// --- 吸着した頂点は「共有」になる（FR-30〜33 / V2 の合格条件 ②）----------------
 //
 // このリポジトリで「頂点を共有している」＝ 2 つの地物が同じ VertexId を参照している
 // （`editing/vertex-remap-snap.ts` の `applySharePair` / `editing/apply-proposal.ts` の `applyMovedVerticesToHistories`）。
@@ -177,10 +179,10 @@ describe('追加した地物の色（FR-97）', () => {
     [ADD_TOOL_KIND.Point, [[1, 2]], false],
     [ADD_TOOL_KIND.Line, [[0, 0], [1, 1]], false],
     [ADD_TOOL_KIND.Face, [[0, 0], [2, 0], [1, 2]], true],
-  ] as const)('%s: 境界色を持つのは面情報だけ', (tool, coords, hasBorder) => {
+  ] as const)('%s: 境界色と自動配色の許可を持つのは面情報だけ', (tool, coords, hasBorder) => {
     const p = assembleAddProposal({ draft: draftOf(tool, coords), properties, parent: PARENT_UNSET, currentTime, ...makeIds() });
-    const { borderColor, ...common } = color;
-    expect(p.snapshot.feature.color).toEqual(hasBorder ? { ...common, borderColor } : common);
+    const { borderColor, autoColorEnabled, ...common } = color;
+    expect(p.snapshot.feature.color).toEqual(hasBorder ? { autoColorEnabled, ...common, borderColor } : common);
   });
 });
 
@@ -234,7 +236,7 @@ describe('assembleAddProposal — 吸着した頂点の共有（増分 3）', ()
   });
 
   it('A2: 日付変更線の向こうで吸着すると、保存されるリングに 360 度の飛びを作らない', () => {
-    // バグ狩り #1。地図を日付変更線の向こうへパンして描いているので、下書きの座標は
+    // 地図を日付変更線の向こうへパンして描いているので、下書きの座標は
     // 180 度を越えた連続値（179.6 / 180.4 / 180.2）である。3 点目は隣の地物の頂点へ
     // 吸着していて、その頂点の **保存されている体** は −179.8（別の周回）。
     // 吸着した体は動かせない（同じ id を指す 2 つの地物の体が食い違ってはいけない）ので、

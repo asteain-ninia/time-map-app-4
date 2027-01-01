@@ -1,7 +1,6 @@
 // U32: detail-panel drag / multiple / layering / plain-text 作業メモ tests (FR-99 /
 // FR-98, 受け入れ基準 3, 教訓 5.8 / 5.14).
 
-/// <reference types="@testing-library/jest-dom" />
 
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
@@ -65,7 +64,7 @@ describe('DetailPanels — 複数同時 / 個別ドラッグ / 個別閉じ (FR-
   });
 
   it('種別 row shows the Japanese kind label, never the English enum 生値 (task (1))', () => {
-    // 実機報告「種別: aggregate って何?」— a 集約 feature must read「集約地物」, not "aggregate".
+    // A 集約 feature must read「集約地物」, not "aggregate".
     const aggId = asFeatureId('AGG');
     const aggLookup: FeatureLookup = {
       featureAt: (id) =>
@@ -301,10 +300,12 @@ describe('DetailPanels — 右サイドバーと同じ項目を出す（FR-99・
     ['点情報', createPointFeature(fA, createBasicAttributes('甲', 1, 2), pointLineColorOf(color), asVertexId('a')), false],
     ['線情報', createLineFeature(fA, createBasicAttributes('甲', 1, 2), pointLineColorOf(color), [asVertexId('a'), asVertexId('b')]), false],
     ['面情報', createAggregateFeature(fA, createBasicAttributes('甲', 1, 2), color), true],
-  ] as const)('%s: 境界色の行は、面情報にだけ出す（B586）', (_, feature, shown) => {
+  ] as const)('%s: 境界色と自動配色の行は、面情報にだけ出す（B586）', (_, feature, shown) => {
     render(<DetailPanels state={open} featureLookup={{ featureAt: () => feature }} detailDocumentOf={() => ''}
       onClose={() => {}} valuesOf={() => NO_VALUES} />);
     expect(screen.queryByText(PROPERTY_STRINGS.borderColorLabel) !== null).toBe(shown);
+    expect(screen.queryByText(PROPERTY_STRINGS.autoColorLabel) !== null).toBe(shown);
+    expect(screen.getByTestId('detail-panel-fill-color')).toBeInTheDocument();
     expect(screen.getByTestId('detail-panel-selected-color')).toBeInTheDocument();
   });
 

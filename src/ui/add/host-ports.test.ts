@@ -1,9 +1,8 @@
 // P0-A — the host's frame composition (CONVERGE-2): COMMITTED features must reach
 // the draw batch, UNDER the tool overlay and ABOVE the grid, and a changed
 // committed set (e.g. after a time change) must change the batch. The live host paints
-// with `composeFrameWithCount`; `composeFrame` returns the same primitives without the
-// count, so this fixes the behavior without a DOM / Canvas (host-ports itself is DOM-only
-// by design).
+// with `composeFrameWithCount`; the tests inspect its primitives directly, without a
+// DOM / Canvas (host-ports itself is DOM-only by design).
 
 import { describe, expect, it } from 'vitest';
 
@@ -21,7 +20,7 @@ import {
 } from '../../render/feature-layer';
 
 import { FRAME_VIEWPORT, frameInputs } from './fixtures';
-import { composeFrame, composeFrameWithCount } from './host-frame';
+import { composeFrameWithCount } from './host-frame';
 
 const CAMERA: Camera = DEFAULT_CAMERA;
 
@@ -35,15 +34,15 @@ function kinds(prims: readonly DrawPrimitive[]): string[] {
   return prims.map((p) => p.kind);
 }
 
-describe('composeFrame', () => {
+describe('composeFrameWithCount', () => {
   it('includes committed features ABOVE the grid and UNDER the tool overlay', () => {
     const overlay: DrawPrimitive[] = [
       { kind: 'point', at: { lon: 0, lat: 0 }, radiusPx: 4, fill: '#f00' },
     ];
-    const prims = composeFrame(frameInputs({
+    const prims = composeFrameWithCount(frameInputs({
       committed: [point('pt-1', 10, 20), point('pt-2', 30, 40)],
       overlay,
-    }));
+    })).primitives;
 
     // The committed point produced a point primitive.
     const committedPoint = prims.find(
@@ -66,10 +65,10 @@ describe('composeFrame', () => {
   });
 
   it('draws no committed primitives when there are none (grid still drawn)', () => {
-    const prims = composeFrame(frameInputs({
+    const prims = composeFrameWithCount(frameInputs({
       committed: [],
       overlay: [],
-    }));
+    })).primitives;
     expect(kinds(prims)).toContain('gridline');
     expect(prims.every((p) => p.kind !== 'point')).toBe(true);
   });
@@ -82,16 +81,16 @@ describe('composeFrame', () => {
       );
 
     it('a wider SPACING yields fewer graticule lines than the default', () => {
-      const dense = composeFrame(frameInputs({
+      const dense = composeFrameWithCount(frameInputs({
         committed: [],
         overlay: [],
         grid: { ...DEFAULT_GRID_STYLE, spacing: 5 },
-      }));
-      const sparse = composeFrame(frameInputs({
+      })).primitives;
+      const sparse = composeFrameWithCount(frameInputs({
         committed: [],
         overlay: [],
         grid: { ...DEFAULT_GRID_STYLE, spacing: 30 },
-      }));
+      })).primitives;
       expect(gridLines(dense).length).toBeGreaterThan(gridLines(sparse).length);
     });
 
@@ -101,11 +100,11 @@ describe('composeFrame', () => {
         color: '#123456',
         opacity: 0.25,
       };
-      const prims = composeFrame(frameInputs({
+      const prims = composeFrameWithCount(frameInputs({
         committed: [],
         overlay: [],
         grid: style,
-      }));
+      })).primitives;
       const expectedStroke = withOpacity(style.color, style.opacity);
       // A normal (non-emphasized) gridline must carry the folded rgba() stroke; a
       // change to the project color/opacity therefore changes what is drawn.
@@ -127,11 +126,11 @@ describe('composeFrame', () => {
   // true ⇒ the graticule is present (明示的空 vs 描画, 教訓 5.18).
   describe('grid ON/OFF (FR-13 gridEnabled)', () => {
     it('gridEnabled=false draws NO grid primitives (no gridline, no grid label)', () => {
-      const prims = composeFrame(frameInputs({
+      const prims = composeFrameWithCount(frameInputs({
         committed: [],
         overlay: [],
         gridEnabled: false,
-      }));
+      })).primitives;
       expect(prims.some((p) => p.kind === 'gridline')).toBe(false);
       // An empty project's ONLY label primitives are graticule labels, so none remain.
       expect(prims.some((p) => p.kind === 'label')).toBe(false);
@@ -141,11 +140,11 @@ describe('composeFrame', () => {
       const overlay: DrawPrimitive[] = [
         { kind: 'point', at: { lon: 0, lat: 0 }, radiusPx: 4, fill: '#f00' },
       ];
-      const prims = composeFrame(frameInputs({
+      const prims = composeFrameWithCount(frameInputs({
         committed: [point('pt-1', 10, 20)],
         overlay,
         gridEnabled: false,
-      }));
+      })).primitives;
       expect(prims.some((p) => p.kind === 'gridline')).toBe(false);
       // The committed point feature is still drawn…
       expect(prims.some((p) => p.kind === 'point' && p.fill === STYLE.fill)).toBe(true);
@@ -200,9 +199,9 @@ describe('composeFrameWithCount visibleCount — single clip pass (bughunt round
 
 // S7 出界図 結線: the base-map primitive must be placed at the RESOLVED meta (the loaded
 // user map's stored meta, or the preset full-world meta) — no longer hard-coded to the
-// preset meta. A fake image source stands in for the decoded bitmap (composeFrame is
+// preset meta. A fake image source stands in for the decoded bitmap (composeFrameWithCount is
 // pure; it only forwards the image + meta to a BaseMapPrimitive).
-describe('composeFrame base-map meta (S7)', () => {
+describe('composeFrameWithCount base-map meta (S7)', () => {
   const IMG = {} as unknown as CanvasImageSource;
 
   const baseMapPrim = (prims: readonly DrawPrimitive[]) =>
@@ -212,12 +211,12 @@ describe('composeFrame base-map meta (S7)', () => {
 
   it('draws the base image at the SUPPLIED meta (a loaded user map)', () => {
     const meta = { lonWest: -180, lonEast: 180, latNorth: 85, latSouth: -85 };
-    const prims = composeFrame(frameInputs({
+    const prims = composeFrameWithCount(frameInputs({
       baseImage: IMG,
       baseMeta: meta,
       committed: [],
       overlay: [],
-    }));
+    })).primitives;
     const bm = baseMapPrim(prims);
     expect(bm).toBeDefined();
     expect(bm!.image).toBe(IMG);
@@ -230,10 +229,10 @@ describe('composeFrame base-map meta (S7)', () => {
   });
 
   it('emits NO base-map primitive when there is no image (graticule-only fallback)', () => {
-    const prims = composeFrame(frameInputs({
+    const prims = composeFrameWithCount(frameInputs({
       committed: [],
       overlay: [],
-    }));
+    })).primitives;
     expect(baseMapPrim(prims)).toBeUndefined();
   });
 
@@ -259,7 +258,7 @@ describe('composeFrame base-map meta (S7)', () => {
 // (base → grid → committed → survey → editHandles → overlay) and the empty-slot
 // pass-through, so a survey line always draws above the map content but never
 // covers the edit handles / live tool draft.
-describe('composeFrame survey layer (U37 / FR-15 独立スロット)', () => {
+describe('composeFrameWithCount survey layer (U37 / FR-15 独立スロット)', () => {
   const SURVEY_STROKE = '#15c0b5';
   const surveyPrims: DrawPrimitive[] = [
     {
@@ -289,12 +288,12 @@ describe('composeFrame survey layer (U37 / FR-15 独立スロット)', () => {
   ];
 
   it('composites survey ABOVE committed and UNDER editHandles + tool overlay', () => {
-    const prims = composeFrame(frameInputs({
+    const prims = composeFrameWithCount(frameInputs({
       committed: [point('pt-1', 10, 20)],
       overlay,
       editHandles,
       survey: surveyPrims,
-    }));
+    })).primitives;
 
     const committedIdx = prims.findIndex(
       (p) => p.kind === 'point' && p.fill === STYLE.fill,
@@ -315,16 +314,16 @@ describe('composeFrame survey layer (U37 / FR-15 独立スロット)', () => {
   });
 
   it('an EMPTY survey slot draws nothing extra (教訓 5.18: empty is a true frame)', () => {
-    const withEmpty = composeFrame(frameInputs({
+    const withEmpty = composeFrameWithCount(frameInputs({
       committed: [],
       overlay: [],
       survey: [],
-    }));
-    const withLines = composeFrame(frameInputs({
+    })).primitives;
+    const withLines = composeFrameWithCount(frameInputs({
       committed: [],
       overlay: [],
       survey: surveyPrims,
-    }));
+    })).primitives;
     expect(withEmpty.some((p) => p.kind === 'line' && p.stroke === SURVEY_STROKE)).toBe(false);
     expect(withLines.length).toBe(withEmpty.length + surveyPrims.length);
   });

@@ -1,8 +1,8 @@
-// B77（所有者の裁定 2026-12-22）: 元の地物が後の年に分ける前の形の錨を持つ分割と、
+// B77: 元の地物が後の年に分ける前の形の錨を持つ分割と、
 // 競合解決で優先されなかった側が全域を失う年。
 // - 形同一の後の錨: 質問を出さず、新しくできた地物はその年で終わり、後の錨は書き換えない。
 //   ただし、その前に元の地物が一度終わる年があれば、新しくできた地物は再出現の年ではなく
-//   その終了年で終わる（同日追記裁定）。
+//   その終了年で終わる。
 // - 形の違う後の錨: 質問で決め、優先されなかった側は全域を失う年から居なくなる（断らない）。
 // - 部分的に残る年は今までどおり削られて続く。
 import { describe, expect, it } from 'vitest';
@@ -17,7 +17,7 @@ import { checkBeforeSave } from '../../domain/persistence/pre-save';
 import { asAnchorId, asFeatureId, asRingId, asVertexId, type FeatureId } from '../../domain/ids';
 import { createOpenKnifeLine } from '../../domain/knife/knife-line';
 import { createInheritanceChoiceAt, toEditProposal } from '../../domain/knife/proposal';
-import { executeSplit } from '../../domain/knife/split-geometry';
+import { prepareSplit } from '../../domain/knife/split-geometry';
 import {
   CAL,
   DEFAULT_BASEMAP,
@@ -110,7 +110,7 @@ function startSplit(
   const target = featuresAt(root, at).find((f) => f.id === asFeatureId(targetId));
   if (target?.kind !== FEATURE_KIND.Leaf) throw new Error(`${targetId} が居ない`);
   const store = verticesAt(root, at);
-  const result = executeSplit(target, store, createOpenKnifeLine(line.map(([lon, lat]) => createCoordinate(lon, lat))));
+  const result = prepareSplit(target, store, createOpenKnifeLine(line.map(([lon, lat]) => createCoordinate(lon, lat)))).result;
   if (result === undefined) throw new Error('分割できない');
   let n = 0;
   const ids = {
@@ -184,7 +184,7 @@ describe('B77: 後の年の錨がある分割（所有者の裁定 2026-12-22）
   });
 
   it('一度終わって同じ形でまた現れる面では、新しい片は再出現の年ではなく終了年で終わる（追記裁定）', () => {
-    // 1000 年全域・1500 年終了・2000 年同じ形で再出現を 1200 年に分ける（所有者の例）。
+    // 1000 年全域・1500 年終了・2000 年同じ形で再出現を 1200 年に分ける。
     const { first, final, pieceId, present } = splitAt1500('identical', 'P', 1500, 1200);
     expect(first.status).toBe(PROCESS_STATUS.Committed);
     expect(final.status).toBe(PROCESS_STATUS.Committed);
@@ -517,7 +517,7 @@ describe('B77: 優先されなかった側が全域を失う年（分割・穴�
   });
 });
 
-// 先読み審査・止める指摘3: 吸着の記録（trackedBefore 省略）の元の番号まで「使い回さない」にすると、
+// 吸着の記録（trackedBefore 省略）の元の番号まで「使い回さない」にすると、
 // より新しい年に吸着した角を持つ面をより古い年で分割したとき、新しい片が吸着に追従せず、より新しい
 // 年の土地が変わって共有も切れる。
 describe('新しい年に吸着した角を持つ面を古い年で分割する（止める指摘3）', () => {

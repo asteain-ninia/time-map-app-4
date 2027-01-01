@@ -43,7 +43,7 @@ describe('stepTimePoint', () => {
 });
 
 describe('stepTimePoint round-trip identity (BUGHUNT:time-roundtrip)', () => {
-  // Regression for: "0年" rendering as "0年1月1日" after forward+back. The
+  // "0年" must not render as "0年1月1日" after forward+back. The
   // metamorphic invariant step(unit,-1) ∘ step(unit,+1) = identity must hold at
   // the DISPLAY/granularity level (formatTimePoint), not only at the normalized
   // instant — i.e. the returned TimePoint must be structurally unchanged.
@@ -51,7 +51,7 @@ describe('stepTimePoint round-trip identity (BUGHUNT:time-roundtrip)', () => {
   // Identity holds whenever the input is already at least as fine as the step
   // unit (so the step pins down no NEW field and cannot promote granularity).
   // The timeline's initial unit is 年 on a year-only currentTime, which is the
-  // exact case the bughunt repro exercises. (A 月/日 step on a coarser point
+  // exact case exercised below. (A 月/日 step on a coarser point
   // legitimately introduces that field; identity there is the normalized
   // instant, covered separately below.)
   const granularityRank: Record<TimePoint['granularity'], number> = {
@@ -81,8 +81,8 @@ describe('stepTimePoint round-trip identity (BUGHUNT:time-roundtrip)', () => {
         const back = stepTimePoint(forward, unit, -1, cal);
         if (noPromotion) {
           // Same granularity AND same fields -> identical display string/snapshot.
-          // This is the regression case: a 年 step on a year point used to come
-          // back as yearMonthDay ("0年1月1日"); it must stay year ("0年").
+          // A 年 step on a year point must come back as year ("0年"), not as
+          // yearMonthDay ("0年1月1日").
           expect(back).toEqual(point);
           expect(back.granularity).toBe(point.granularity);
         } else {

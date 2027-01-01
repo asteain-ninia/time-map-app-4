@@ -10,7 +10,7 @@ import { createLeafFeature, FEATURE_KIND, referencedVertexIds, type Feature, typ
 import { asFeatureId, asRingId, asVertexId, type FeatureId } from '../../domain/ids';
 import { createOpenKnifeLine } from '../../domain/knife/knife-line';
 import { createInheritanceChoiceAt, toEditProposal as toSplitEditProposal } from '../../domain/knife/proposal';
-import { executeSplit } from '../../domain/knife/split-geometry';
+import { prepareSplit } from '../../domain/knife/split-geometry';
 import { MERGE_STATUS, parentNone, propertyNew, toMergeEditProposal } from '../../domain/merge/index';
 import { serialize, manifestToProject, checkConsistency, type DomainProject } from '../../domain/persistence/index';
 import { createShape, createTerritoryRing, shapeCirclesWorld } from '../../domain/ring';
@@ -147,7 +147,7 @@ function prepare(root:Root,year:number,kind:Kind,step:string,pick:number):Comman
     const x=(west+east)/2,lat=(south+north)/2;
     const line=createOpenKnifeLine(pick%2===0?[createCoordinate(x,south-1),createCoordinate(x,north+1)]:
       [createCoordinate(west-1,lat),createCoordinate(east+1,lat)]);
-    const divided=executeSplit(selected,store,line);
+    const divided=prepareSplit(selected,store,line).result;
     if(divided===undefined)return undefined;
     const split=splitOnScreen(root, at, {target:selected,store:store.byId,result:divided,
       choice:createInheritanceChoiceAt(0),nonInherited:properties,ids });

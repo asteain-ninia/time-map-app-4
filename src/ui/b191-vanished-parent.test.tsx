@@ -1,5 +1,5 @@
 // B191: 上位領域が存在しない年にも、下位領域の記録は上位領域を参照したまま残る（所属を外す歴史の錨を追加しない。
-// 所有者の答え 2026-12-10「読む側で最上位と読む。錨は増やさない」）。その上位領域がその後の操作で **どの年からも**
+// 所有者の答え「読む側で最上位と読む。錨は増やさない」）。その上位領域がその後の操作で **どの年からも**
 // 消えると、残った記録は「どの年にも存在しない上位領域」を参照することになる（読み込み時の検査 dangling-parent に
 // 該当し、保存も止まる）。確定処理の最後のクリーンアップ（`affiliation/vanished-references.ts` の
 // `scrubReferencesToVanished`。段階 3a）がその参照を解除する。上位領域がどの年からも消える操作の後に壊れた参照が
@@ -24,10 +24,10 @@ import { createOpenKnifeLine } from '../domain/knife/knife-line';
 import { createInheritanceChoiceAt, toEditProposal } from '../domain/knife/proposal';
 import { PROPERTY_DECISION } from '../domain/merge/decision';
 import { MERGE_STATUS, toMergeEditProposal } from '../domain/merge/index';
-import { executeSplit } from '../domain/knife/split-geometry';
+import { prepareSplit } from '../domain/knife/split-geometry';
 import { checkConsistency, type DomainProject } from '../domain/persistence/index';
 import { checkBeforeSave, isBlockingPreSaveProblem } from '../domain/persistence/pre-save';
-import { collectRawIds } from '../domain/promotion/materialize-over-time';
+import { collectRawIds } from '../domain/project-ids';
 import { getCalendar } from '../domain/time/calendar';
 import { timePointYear } from '../domain/time/time-point';
 
@@ -73,7 +73,7 @@ function split(root: DomainProject, id: string, year: number, lon: number): { st
   const feature = featuresAt(root, t).find((f) => f.id === fid(id));
   if (feature === undefined || feature.kind !== FEATURE_KIND.Leaf) throw new Error(`not-leaf ${id}`);
   const store = verticesAt(root, t);
-  const result = executeSplit(feature, store, createOpenKnifeLine([createCoordinate(lon, -80), createCoordinate(lon, 80)]));
+  const result = prepareSplit(feature, store, createOpenKnifeLine([createCoordinate(lon, -80), createCoordinate(lon, 80)])).result;
   if (result === undefined) throw new Error('cannot-split');
   const p = `s${String((seq += 1))}`;
   let n = 0;

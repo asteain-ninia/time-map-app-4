@@ -1,14 +1,10 @@
-// B108 — 継ぎ目にかかる子が親から半分しか引かれない不具合。
-//
-// 子の和を親の基準へ整列しても、子は基準 ±180 の窓の片側にしか置かれない。親が窓の外へ出ている
-// 片や幅いっぱいの片を持つと、子の（または子の半分の）周が親と 1 周ずれ、差分に離れた形として
-// 見えて引かれない。分け残しと子が重なったまま確定する。期待の面積はどれも手で組んだ形から書く。
+// 幅の広い親には、基準の経度から 360 度ずらした子も重なる。
 
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
 import { parentExisting } from '../affiliation/decision';
-import { buildAffiliationProposal } from '../affiliation/proposal';
+import { buildAffiliationProposalForTargets } from '../affiliation/proposal';
 import { createBasicAttributes, createColorInfo } from '../attributes';
 import { createCoordinate, type WorldCoordinate } from '../coordinate';
 import { FEATURE_KIND, createLeafFeature, isDirectDomainLeaf, type LeafFeature } from '../feature';
@@ -103,9 +99,9 @@ function affiliate(
   child: BuiltLeaf,
 ): { dd: LeafFeature; store: VertexStore; childArea: GeoMultiPolygon } {
   const store = createVertexStore([...parent.vertices, ...child.vertices]);
-  const r = buildAffiliationProposal(
+  const r = buildAffiliationProposalForTargets(
     [parent.feature, child.feature],
-    child.feature.id,
+    [child.feature.id],
     parentExisting(parent.feature.id),
     { idState: createIdGeneratorState(), now: () => 1000, vertexStore: store },
   );
@@ -113,7 +109,7 @@ function affiliate(
   const dd = r.proposal.nextFeatures.find(
     (f): f is LeafFeature => f.kind === FEATURE_KIND.Leaf && isDirectDomainLeaf(f),
   );
-  if (dd === undefined) throw new Error('分け残しが無い');
+  if (dd === undefined) throw new Error('直轄領が無い');
   const next = createVertexStore([...store.byId.values(), ...r.proposal.newVertices]);
   return { dd, store: next, childArea: resolveLeafShape(child.feature.shape, next)! };
 }
@@ -122,7 +118,7 @@ interface Case {
   readonly name: string;
   readonly parent: readonly PieceSpec[];
   readonly child: GeoRing;
-  /** 手で組んだ分け残しの面積。 */
+  /** 手で組んだ直轄領の面積。 */
   readonly expected: number;
 }
 
@@ -148,7 +144,7 @@ const WIDE_AND_NARROW: readonly PieceSpec[] = [
     ],
   },
 ];
-/** 実データの `area-188` と同じ、経度 -180〜179.99 の帯。面積 359.99 × 30 = 10,799.7。 */
+/** 東の端が経度 180 度に届かない、経度 -180〜179.99 の帯。面積 359.99 × 30 = 10,799.7。 */
 const WIDE_BAND: readonly PieceSpec[] = [{ outer: band(-180, -90, 179.99, -60) }];
 
 const CASES: readonly Case[] = [
@@ -227,7 +223,7 @@ describe('B108 継ぎ目にかかる子は、親の全部の周で引かれる',
     );
   });
 
-  it('子がどの周にも親と重ならないなら、分け残しは親のまま', () => {
+  it('子がどの周にも親と重ならないなら、直轄領は親のまま', () => {
     const p = leafOf('P', TWO_PIECES);
     const k = leafOf('C', [{ outer: box(100, -1, 102, 1) }], P);
     const store = createVertexStore([...p.vertices, ...k.vertices]);

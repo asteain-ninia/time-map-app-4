@@ -12,7 +12,7 @@ import { quantizeCoordinate } from '../geometry/quantize';
 import { POLE_SIDE, type PoleSide } from '../ring';
 import { alignedOrder, isPole, poleChainsOf } from './pole-corner';
 import { circlingFlaws } from './recorded-shape';
-import { circlingRing, isReadableRing, worldAreaDeg2, type CirclingRing } from './world-ring';
+import { circlingRing, exactCellAreaX2, isReadableRing, type CirclingRing } from './world-ring';
 
 /** 一周の輪郭を確定できない理由。 */
 export const CIRCLING_PROBLEM = {
@@ -85,8 +85,8 @@ function splitLongEdges<P extends Placed>(
 function nearerPole(points: readonly WorldCoordinate[]): PoleSide {
   const north = circlingRing(points, POLE_SIDE.North);
   if (!isReadableRing(north)) return POLE_SIDE.North;
-  const deg2 = (outer: CirclingRing): number => worldAreaDeg2([{ outer, holes: [] }]);
-  return deg2(circlingRing(points, POLE_SIDE.South)) < deg2(north) ? POLE_SIDE.South : POLE_SIDE.North;
+  const area = (outer: CirclingRing): bigint => exactCellAreaX2([{ outer, holes: [] }]);
+  return area(circlingRing(points, POLE_SIDE.South)) < area(north) ? POLE_SIDE.South : POLE_SIDE.North;
 }
 
 /** 一周の輪郭を確定できない理由。確定できるなら null。 */

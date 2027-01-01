@@ -1,5 +1,4 @@
-// Q99: 錨編集を実際の画面から確定し、選んだ期間・記録・履歴・未保存入力を照合する。
-import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createBasicAttributes, createColorInfo, pointLineColorOf } from '../domain/attributes';
 import { aggregate, fid, history, leafTile, type EntrySpec } from '../domain/deletion/fixtures';
@@ -22,7 +21,7 @@ import { MENU_ITEM_LABELS } from './shell/strings';
 vi.mock('./state/store', async (load) =>
   (await import('./fixtures-store-capture')).captureStores(await load()),
 );
-afterEach(()=>{cleanup();vi.restoreAllMocks();});
+afterEach(()=>{vi.restoreAllMocks();});
 const cal=getCalendar('gregorian');
 const color=createColorInfo(false,'#102030','#405060','#708090');
 const project=(histories:readonly FeatureHistory[]):DomainProject=>({...buildEmptyProject(),histories});

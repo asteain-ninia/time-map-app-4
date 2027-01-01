@@ -1,8 +1,3 @@
-// anchor-series.ts の変異検査（2026-12-27）で、既存のテストでは検出されなかった挙動の変わる変異を
-// 検出するために追加したテスト。対象は、空の入力の正規化、effectiveEnd の境界、hasGapAfter、長い
-// 系列の positionAfter と createSeriesResolver の凍結、withUniqueAnchorId の採番、setEnd /
-// deleteAnchor の未知の id、並びの壊れた系列での隣の錨の選び方。
-
 import { describe, expect, it } from 'vitest';
 
 import { createAnchor } from './anchor';

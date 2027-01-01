@@ -1,4 +1,4 @@
-// 集約地物を含む合体（結合）の結果地物の直轄領（`domain/merge/result-direct-domain.ts`。所有者の答え 2026-12-23・2026-12-24）。
+// 集約地物を含む合体（結合）の結果地物の直轄領（`domain/merge/result-direct-domain.ts`）。
 // どの年でも 1 つ以下で、主体の直轄領と、主体が 1 枚の面へ戻っている年の土地を合わせた形になる。州はそのまま結果地物の下へ移る。
 //
 //   npx vitest run src/ui/merge/merge-result-direct-domain.test.tsx
@@ -407,7 +407,13 @@ describe('結合のダイアログの予告（確定と同じ計画から言う�
       hist('BD', [[0, direct(bd, 'B')]]),
     ]);
     expect(problems(root)).toEqual([]);
-    expect(linesOf(root).inheritedLines).toEqual(['300年: 結合後の地物の直轄領が「A」の形を引き継ぎます。']);
+    const after = commitMerge(root, 100, ['A', 'B']).state;
+    expect(childIdsAt(after, 'RES1', 299)).toContain('AS');
+    expect(childIdsAt(after, 'RES1', 300)).not.toContain('AS');
+    expect(recordAt(after, 'AS', 300)?.feature.parentId).toBeUndefined();
+    expect(linesOf(root).inheritedLines).toEqual([
+      '300年: 結合後の地物の直轄領が「A」の形を引き継ぎます。「AS」が最上位の地物になり、結合後の地物の下位領域から外れます。',
+    ]);
   });
 
   it('直轄領の形と同じ年に、主体の名前も変わるなら、形の変化のほかは引き継がないと言う', () => {

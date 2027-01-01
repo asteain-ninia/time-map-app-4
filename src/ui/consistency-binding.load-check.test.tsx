@@ -25,7 +25,7 @@ import {
   createInheritanceChoiceAt,
   toEditProposal as splitToEdit,
 } from '../domain/knife/proposal';
-import { executeSplit } from '../domain/knife/split-geometry';
+import { prepareSplit } from '../domain/knife/split-geometry';
 import { makeIdPorts } from '../domain/merge/fixtures';
 import {
   MERGE_STATUS,
@@ -498,7 +498,7 @@ describe('移動のほかの確定も、後の年の記録と食い違わない'
     const split = splitOnScreen(root, T, {
       target: a,
       store: store.byId,
-      result: executeSplit(a, store, line)!,
+      result: prepareSplit(a, store, line).result!,
       choice: createInheritanceChoiceAt(0),
       nonInherited: { attributes: attrs, color: COLOR },
       ids: knifeIds(),

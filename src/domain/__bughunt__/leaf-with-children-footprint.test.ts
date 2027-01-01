@@ -1,24 +1,24 @@
-// BUG HUNT regression — a parent leaf must NOT lose its own footprint when it
-// gains a child (U08 resolveFeatureArea / U34 display pipeline).
+// A parent leaf must NOT lose its own footprint when it gains a child
+// (U08 resolveFeatureArea / U34 display pipeline).
 //
-// Repro (discovered via e2e r1): commit a face as a leaf (its own square), then
-// commit a SECOND, spatially DISJOINT face whose parentId points at the first.
-// The first face is now a DECLARED LEAF (kind === 'leaf', owns a shape) that has
-// a child — the「末端→集約」transition state the add flow leaves behind (FR-35
-// 末端→集約 is owned by another unit and need not have run). The old
-// resolveFeatureArea treated ANY feature-with-children as a pure aggregate and
-// unioned ONLY the children, silently dropping the parent's own square: at the
-// default display depth N=0 the parent rounded to its child's shape, so the
-// parent's orange footprint vanished from the map and only the child remained.
+// Commit a face as a leaf (its own square), then commit a SECOND, spatially
+// DISJOINT face whose parentId points at the first. The first face is now a
+// DECLARED LEAF (kind === 'leaf', owns a shape) that has a child — the
+// 「末端→集約」transition state the add flow leaves behind (FR-35 末端→集約 is
+// owned by another unit and need not have run). Treating ANY
+// feature-with-children as a pure aggregate and unioning ONLY the children
+// would silently drop the parent's own square: at the default display depth
+// N=0 the parent would round to its child's shape, so the parent's orange
+// footprint would vanish from the map and only the child would remain.
 //
-// The fix: a declared leaf that has children contributes its OWN shape to the
-// derived area too, so the parent's territory survives. A PURE aggregate
-// (createAggregateFeature, no shape field — FR-35) is unaffected: it still
-// resolves to exactly the union of its children.
+// So a declared leaf that has children contributes its OWN shape to the derived
+// area too, and the parent's territory survives. A PURE aggregate
+// (createAggregateFeature, no shape field — FR-35) still resolves to exactly
+// the union of its children.
 //
 // These tests pin both: the leaf-with-children keeps its footprint (and the N=0
 // display pipeline draws the parent's area, not just the child), AND a pure
-// aggregate's area is still exactly the union of children (no regression).
+// aggregate's area is still exactly the union of children.
 
 import { describe, it } from 'vitest';
 

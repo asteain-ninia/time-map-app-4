@@ -25,7 +25,7 @@ import {
   armAddAreaTool,
   armVertexTool,
   besideSquareX,
-  clickClearOfStickyBars,
+  clickSidebarInFront,
   committedVertices,
   drawFace,
   enterEditMode,
@@ -65,7 +65,7 @@ async function changeFirstAnchorStart(page: Page, parentId: string, year: number
   await selectRow(page, PARENT_NAME, parentId);
   await page.getByTestId('sidebar-tab-properties').click();
   await openPropertySection(page, 'anchor-section');
-  await clickClearOfStickyBars(page.locator('[data-testid^="anchor-interval-summary-"]').first());
+  await clickSidebarInFront(page.locator('[data-testid^="anchor-interval-summary-"]').first());
   await page.locator('[data-testid^="anchor-interval-start-"][data-testid$="-year"]').first().fill(String(year));
   await page.getByTestId('save-button').click();
 }
@@ -229,7 +229,7 @@ test.describe('Q2-11b — 下位領域が全部終わった上位領域は、右
       for (const [i, id] of childIds.entries()) {
         await selectRow(page, CHILD_NAMES[i]!, id);
         await page.getByTestId('sidebar-tab-properties').click();
-        await clickClearOfStickyBars(page.getByTestId('end-here'));
+        await clickSidebarInFront(page.getByTestId('end-here'));
         if (i === childIds.length - 1) {
           await expect(page.getByTestId('end-here-impact-cascaded')).toContainText(PARENT_NAME);
           await page.getByTestId('end-here-impact-confirm').click();
@@ -260,8 +260,8 @@ test.describe('Q2-11b — 下位領域が全部終わった上位領域は、右
       await expect(page.getByTestId('property-absent')).toBeVisible();
       await openPropertySection(page, 'anchor-section');
       await expect(endField('year')).toHaveValue('');
-      await clickClearOfStickyBars(page.locator('[data-testid^="anchor-interval-summary-"]').first());
-      await clickClearOfStickyBars(endField('specify'));
+      await clickSidebarInFront(page.locator('[data-testid^="anchor-interval-summary-"]').first());
+      await clickSidebarInFront(endField('specify'));
       await endField('year').fill('1800');
       await page.getByTestId('save-button').click();
       await expect(page.getByTestId('statusbar-result')).toContainText(

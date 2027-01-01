@@ -1,4 +1,4 @@
-// バグ狩り hunt8 の新 1 の形: 合体（結合）で居なくなった上位領域 P の終わりを延ばす・消す。P の下位領域 A・B は、合体（結合）で
+// 合体（結合）で居なくなった上位領域 P の終わりを延ばす・消す。P の下位領域 A・B は、合体（結合）で
 // できた集約地物の下へ移っている（P を指したまま残る後の年の記録で下位領域が入ることもある。B191 の段階 2 から、合体
 // （結合）の確定は所属を外す歴史の錨を書かない）。
 //
@@ -6,7 +6,7 @@
 // 再び現れる形にはしない）。この形では、写す形の
 // 元の A・B が、その期間に合体（結合）でできた集約地物の下にまだ居て、写すとそっくり重なるので、終わりを延ばさずに
 // 理由を言う（`interval-edit.ts` の `editFeatureInterval` と `aggregate-leaf-period.ts`。README の B-2 の仮決定 4 を
-// 終わりの側にも当てた進め役の決定 2026-12-11）。後の年に P の下へ入る記録があっても無くても同じ。
+// 終わりの側にも当てた進め役の決定）。後の年に P の下へ入る記録があっても無くても同じ。
 // 終わりを消したときは、末端地物の期間を作らないので断らない（B259）。
 //
 // 操作は画面と同じ確定の束ね（所属変更・結合・存続期間の編集）を通す。
@@ -25,7 +25,7 @@ import { asFeatureId, asRingId, asVertexId, type FeatureId } from '../domain/ids
 import { PROPERTY_DECISION } from '../domain/merge/decision';
 import { MERGE_STATUS, toMergeEditProposal } from '../domain/merge/index';
 import type { DomainProject, FeatureHistory } from '../domain/persistence/index';
-import { collectRawIds } from '../domain/promotion/materialize-over-time';
+import { collectRawIds } from '../domain/project-ids';
 import { timePointYear } from '../domain/time/time-point';
 
 import { createLiveAffiliationBinding, createLiveMergeBinding } from './consistency-binding';

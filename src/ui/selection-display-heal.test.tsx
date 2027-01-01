@@ -13,7 +13,6 @@
 // 見る範囲: ストアの `displayControl` は深さと注目だけである。種別の非表示・個別の非表示（`src/ui/discovery`）は
 // 別の仕組みで、`resolveDisplayFor` の `grabbable`・`owners` に入らないので、この Unknown を起こさない。
 
-/// <reference types="@testing-library/jest-dom" />
 
 import { act, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -60,7 +59,7 @@ import { EDIT_MODE, type DisplayControl } from './state/session';
 import { TOOL_ID } from './shell/tools';
 import { createSessionStore, TIME_CHANGE_SOURCE } from './state/store';
 
-/** 頂点を選んでいられるのは「頂点」「動かす」の道具のあいだだけ（B114）。 */
+/** 頂点を選んでいられるのは「頂点」のツールのあいだだけ（B114）。 */
 const VERTEX_TOOL = { mode: EDIT_MODE.Edit, activeTool: TOOL_ID.EditVertex } as const;
 
 const TIME = timePointYear(10);
@@ -457,7 +456,7 @@ describe('S4c 対称性完成: root/time 変更でも display 再検証 (Codex f
     // The resolver reads the LIVE committed domain (mirrors App wiring getRoot =
     // store.getState().domain): a subscription keeps it in lock-step, so the heal sees
     // `after` ONLY once the store actually committed it — proving the heal runs
-    // post-commit (第10波 #5 と同順序).
+    // post-commit (same order as the commit).
     let liveRoot: DomainProject = before;
     const store = createSessionStore<DomainProject>({
       initialDomain: before,

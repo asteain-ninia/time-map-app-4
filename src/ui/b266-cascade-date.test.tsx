@@ -1,4 +1,4 @@
-import { act, cleanup, screen } from '@testing-library/react';
+import { act, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 
 import { aggregate, anchorOf, fid, leafTile } from '../domain/deletion/fixtures';
@@ -17,7 +17,7 @@ import { formatTimePoint } from './timeline/time-display';
 vi.mock('./state/store', async (load) =>
   (await import('./fixtures-store-capture')).captureStores(await load()),
 );
-afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+afterEach(() => { vi.restoreAllMocks(); });
 const id = fid('F');
 const name = (f: Feature, n: string) => ({ ...f, attributes: { ...f.attributes, name: n } });
 function own(idText: string, cases: ReadonlyArray<readonly [TimePoint, Feature, readonly Vertex[]]>): FeatureHistory {
@@ -163,7 +163,6 @@ it.each((['last-as-aggregate', 'last-as-direct-domain', 'empty-record-in-gap'] a
         [y(3000), aggregate('F'), []], [y(4000), f.feature, f.vertices],
         ...(returns ? [[y(5000), fTop.feature, fTop.vertices] as const] : []),
       ]),
-      // D が直轄領として地図に戻る 3000 年は、F に州もある。
       ...(withState ? [{ featureId: fid('S'), series: { entries: [{
         anchor: anchorOf('a-S', [state.feature], state.vertices), start: y(3000), end: y(4000),
       }] } }] : []),
@@ -210,8 +209,6 @@ it.each((['last-as-aggregate', 'last-as-direct-domain', 'empty-record-in-gap'] a
       directDomain: true, parentId: id, attributes: { name: dName },
     });
     expect(after.histories.find(h => h.featureId === fid('D'))?.series.entries.map(entry => entry.start.year)).toEqual(
-      // 下位領域や上位領域が存在しなくなっても記録は切らず、歴史の錨も増えない（その年に存在しないことは上で
-      // 確認済み）。
       [1000, ...(emptyRecord ? [2000] : []), 3000, 4000, ...(returns ? [5000] : [])],
     );
     if (returns) expect(dAt(after, 5000)?.parentId).toBe(fid('G'));

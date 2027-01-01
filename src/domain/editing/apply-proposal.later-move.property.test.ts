@@ -1,6 +1,6 @@
 // 性質テスト: 後の錨で頂点が動く履歴があっても、分ける・結ぶで同じ id の体が同じ年に食い違わず、
 // 後の錨の記録された座標はそのままで、隣との共有は（その頂点を引き続けている間は）本当に動く年まで続く
-// （B136 の直しへの GPT の審査 1〜3 回目。合成の形の単体テストは `apply-proposal.neighbour-anchors.test.ts`）。
+// （合成の形の単体テストは `apply-proposal.neighbour-anchors.test.ts`）。
 //
 // 形: A=(0,0)-(10,10)。右の辺 s1–s2 を B=(10,0)-(20,10) と、下の辺 a0–s1 を隣の面 L（l0, a0, s1, l3）と、
 // 上の辺 a3–s2 を集約地物 G の子 C=(0,10)-(10,20)（C も自分の歴史を持つ）と共有する。無作為に、A に
@@ -33,7 +33,7 @@ import {
   createInheritanceChoiceAt,
   toEditProposal,
 } from '../knife/proposal';
-import { executeSplit, largestPieceIndex } from '../knife/split-geometry';
+import { prepareSplit, largestPieceIndex } from '../knife/split-geometry';
 import { parentNone, propertyNew } from '../merge/decision';
 import { makeIdPorts } from '../merge/fixtures';
 import { MERGE_STATUS, toMergeEditProposal } from '../merge/proposal';
@@ -426,8 +426,7 @@ function assertSharingKept(
 /**
  * T 字がないことの確認: 新しい持ち主（分割した片・結合した地物）の頂点が、隣の地物の辺のうち **両端が確定の年と
  * 同じ座標にある辺**の途中（両端を除く）に乗っていないこと（`until` の手前）。隣の辺の両端が分割した年と同じ座標に
- * 戻った歴史の錨にも、切り口が入っていることを確認する（審査の指摘 2。端が動いて戻ると、戻った歴史の錨に切り口が
- * 入らず T 字が残っていた）。端が動いた辺は除く。これは、分割した片は終わりのない歴史の錨でより新しい年の移動に
+ * 戻った歴史の錨にも、切り口が入っていることを確認する。端が動いた辺は除く。これは、分割した片は終わりのない歴史の錨でより新しい年の移動に
  * 追従しないため、延長上を動いた辺に角が乗るのは入力の形状どおりであり、その辺の途中に新しい持ち主の点が乗るのも、
  * 結合前の主体や隣の辺が既にその点の上を通っていた入力の形状どおりだからである。結合した地物はその年の主体の形を
  * 合わせた形なので、より新しい年に動いた角が隣の辺に乗る場合と、主体の辺どうしが既に交わっていた点
@@ -517,8 +516,7 @@ function assertNoTJunctions(
 }
 
 /**
- * 新しくできた地物が参照しない角は、どの年も元の頂点の id のまま（B368 の S6。1 つの角が年によって ID を変えない。
- * B278 の審査の指摘 1）。付け替えで採番された新しい id のうち、新しくできた地物が参照せず、ほかの古い id とも
+ * 新しくできた地物が参照しない角は、どの年も元の頂点の id のまま（1 つの角が年によって ID を変えない）。付け替えで採番された新しい id のうち、新しくできた地物が参照せず、ほかの古い id とも
  * 統合されないものは、どの歴史の錨にも現れない。
  */
 function assertOriginalIdsKept(
@@ -580,7 +578,7 @@ describe('後の錨で頂点が動く・名前だけ変わる・隣の面や集�
         const a = w.features.find((f) => f.id === asFeatureId('A'));
         if (a?.kind !== 'leaf') throw new Error('A が居ない');
         const store = createVertexStore(w.vertices);
-        const result = executeSplit(a, store, createOpenKnifeLine([c(cutX, -1), c(cutX, 11)]));
+        const result = prepareSplit(a, store, createOpenKnifeLine([c(cutX, -1), c(cutX, 11)])).result;
         if (result === undefined) return;
         const proposal = splitOnScreen(root, timePointYear(t), {
           target: a,
@@ -593,7 +591,7 @@ describe('後の錨で頂点が動く・名前だけ変わる・隣の面や集�
         const after = applySplitProposal(root, toEditProposal(proposal, timePointYear(t)), CAL);
         expect(divergenceCount(after)).toBe(0);
         const aId = asFeatureId('A');
-        // 付け替えと切り口は区切りを置かずに持ち込む（B278 とその審査）。継承先の後ろの錨（記録どおり分ける前の形）
+        // 付け替えと切り口は区切りを置かずに持ち込む。継承先の後ろの錨（記録どおり分ける前の形）
         // も、座標が同じ頂点は新しい片と同じ id を参照する。新しい片は元の地物の終わりを継がない（B77）ので、元の
         // 地物が終わった後の年も、隣接する地物との共有を確認する。
         assertLaterAnchorsKeepCoordinates(root, after, t);
@@ -673,7 +671,7 @@ describe('後の錨で頂点が動く・名前だけ変わる・隣の面や集�
 
   it('辺に足す: ばらつき無し、押した地物と隣は後ろのどの年でも同じく足した頂点を引く（辺の外へ置いても）', () => {
     // A と B が共有する辺 s1–s2 の途中に頂点を追加する。off が 0 ならクリックで辺の上、そうでなければ
-    // ドラッグで辺の外へ置いた点（審査の指摘 1）。より新しい年の歴史の錨へは、辺の両端の座標が追加した年と
+    // ドラッグで辺の外へ置いた点。より新しい年の歴史の錨へは、辺の両端の座標が追加した年と
     // 同じ歴史の錨にだけ入る。
     fc.assert(
       fc.property(worldArb, fc.integer({ min: -3, max: 3 }), fc.integer({ min: 1, max: 9 }), ({ root, t, years }, off, y) => {

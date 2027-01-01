@@ -119,8 +119,3 @@ export function composeFrameWithCount(inputs: FrameInputs): ComposedFrame {
   primitives.push(...inputs.overlay);
   return { primitives, visibleCount };
 }
-
-/** {@link composeFrameWithCount} の、図形だけを返す版。 */
-export function composeFrame(inputs: FrameInputs): DrawPrimitive[] {
-  return composeFrameWithCount(inputs).primitives;
-}

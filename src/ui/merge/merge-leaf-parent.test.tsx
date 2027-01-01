@@ -1,5 +1,5 @@
-// 合体（結合）の結果地物の上位領域に末端地物を選んだとき（B249。所有者の答え 2026-12-10）と、後の年に末端地物へ戻る
-// 上位領域の下に置いたとき（B250。進め役の決定 2026-12-10）。どちらも所属変更フローと同じく、置き場を集約地物と直轄領に
+// 合体（結合）の結果地物の上位領域に末端地物を選んだとき（B249）と、後の年に末端地物へ戻る
+// 上位領域の下に置いたとき（B250）。どちらも所属変更フローと同じく、置き場を集約地物と直轄領に
 // する（確定の年からずっと。後の年に末端地物へ戻る記録も）。候補に点情報・直轄領は出さない。
 //
 // 確定は画面と同じ道（その年の地物 `featuresAt` から提案 `buildMergeProposal` → 本物の束ね `createLiveMergeBinding`）を
@@ -38,7 +38,7 @@ import {
 } from '../../domain/affiliation/messages';
 import { projectsEqual, type DomainProject, type FeatureHistory } from '../../domain/persistence/index';
 import { checkBeforeSave } from '../../domain/persistence/pre-save';
-import { collectRawIds } from '../../domain/promotion/materialize-over-time';
+import { collectRawIds } from '../../domain/project-ids';
 import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear } from '../../domain/time/time-point';
 import { createVertex, type Vertex } from '../../domain/vertex';
@@ -362,8 +362,7 @@ describe('形 4: P に後の年の錨がある', () => {
     const after = placeAndCompare(histOfRows('P', [[0, null, [p.feature], p.vertices], [3500, null, [{ ...p.feature, attributes: { ...p.feature.attributes, name: '後の P' } }], p.vertices]]));
     expect(kindAt(after, 3600, 'P')).toBe('aggregate');
     expect(at(after, 3600, 'P')?.attributes.name).toBe('後の P');
-    // 直轄領の名前を空欄で確定すると、所属変更と同じく、P のより新しい年の改名に追従する（B303。所有者の答え
-    // 2026-12-11）。
+    // 直轄領の名前を空欄で確定すると、所属変更と同じく、P のより新しい年の改名に追従する（B303）。
     expect(directDomainNamesAt(after, 3600, 'P')).toEqual([defaultDirectDomainName('後の P')]);
     expect(directDomainNamesAt(after, 3200, 'P')).toEqual([defaultDirectDomainName(at(after, 2999, 'P')!.attributes.name)]);
   });

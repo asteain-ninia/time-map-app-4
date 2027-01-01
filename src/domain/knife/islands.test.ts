@@ -9,11 +9,11 @@ import { box, country, pieceAt, type Point } from './fixtures';
 import { arrangeIslands, ISLAND_PLACE, placeOf, placesFor, type IslandPlace } from './islands';
 import { createOpenKnifeLine } from './knife-line';
 import { backToDrawing, confirmCut, confirmInheritor, KNIFE_PHASE, placeCutPoint, placeIsland, selectInheritor, selectTarget, showIsland, startKnife, type KnifeState } from './session';
-import { executeSplit, largestPieceIndex, type SplitResult } from './split-geometry';
+import { prepareSplit, largestPieceIndex, type SplitResult } from './split-geometry';
 
 const split = (rings: readonly (readonly Point[])[], line: readonly Point[], lake?: readonly Point[]): SplitResult => {
   const { feature, vertices } = country(...rings.map((points) => ({ points })), ...(lake === undefined ? [] : [{ points: lake, holeOf: 0 }]));
-  return executeSplit(feature, vertices, createOpenKnifeLine(drawn(line)))!;
+  return prepareSplit(feature, vertices, createOpenKnifeLine(drawn(line))).result!;
 };
 /** 点を含む片の番号。 */
 const at = (result: SplitResult, [lon, lat]: Point): number =>

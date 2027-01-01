@@ -1,5 +1,3 @@
-// B1160: 穴と飛び地の追加・削除の確定の計算は、長ければ画面に譲りながら進む。結果が後から届いても、記録・知らせ・
-// ツールの状態は、止まらずに計算したときと同じになる。重なりで止まる経路は `app-tools-conflict-cancel-b491.test.tsx`。
 import { act, cleanup } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -36,7 +34,6 @@ vi.mock('./shell/process-progress', async (importActual) => {
 });
 
 afterEach(() => {
-  cleanup();
   harness.sliced = false;
   harness.queued.length = 0;
   vi.restoreAllMocks();
@@ -72,10 +69,8 @@ async function draw(app: AppBench, points: Points): Promise<void> {
 }
 
 interface Case {
-  /** 最後の 1 押しの手前まで。 */
   readonly arm: (app: AppBench) => Promise<void>;
   readonly run: (app: AppBench) => Promise<void>;
-  /** 確定の後の輪の数。 */
   readonly rings: number;
   readonly armed: { readonly flow: string; readonly points: string };
 }
@@ -115,7 +110,6 @@ async function armed(c: Case): Promise<AppBench> {
   return app;
 }
 
-/** 計算を始め、最初の区切りで返す。 */
 async function calculating(c: Case): Promise<{ readonly app: AppBench; readonly before: DomainProject; readonly undo: string }> {
   const app = await armed(c);
   const before = app.store.getState().domain;
@@ -129,7 +123,6 @@ async function calculating(c: Case): Promise<{ readonly app: AppBench; readonly 
 
 const tool = (app: AppBench): unknown => ({ flow: flow(), points: app.text('ring-edit-vertex-count') });
 
-/** 記録・取り消しの数・知らせ・ツールの状態。採番した番号は毎回違うので、出てきた順の番号に置き換える。 */
 function outcome(app: AppBench): unknown {
   const minted = new Map<string, string>();
   const record = JSON.stringify(serialize(app.store.getState().domain)).replace(/\b[a-z]+-[0-9a-z]{6,}-\d+/g, (id) => {

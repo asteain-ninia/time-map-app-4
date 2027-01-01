@@ -1,12 +1,5 @@
-// B136: 分ける・結ぶで、形（座標の並び）の変わらない隣の地物に錨を増やさない。
-//
-// 以前は分割・結合が元の地物の頂点を全部新しい id に作り直し、その頂点を共有する隣の地物を
-// 新しい id へ付け替えるために隣の履歴へ錨を立てていた（座標は同じで id だけ違う錨）。隣を子に
-// 持つ集約地物の履歴にも同じ錨が立った。座標の変わらない頂点は元の id と体をそのまま使う
-// （穴あけと同じ作法）ので、付け替えが無く、隣の履歴は同じ値のまま。切り口が隣の共有辺の途中に
-// できる場合だけは、隣の辺へ切り口の点を入れる（FR-95）ので、その隣には錨が立つ。
-
 import { describe, expect, it } from 'vitest';
+import { vertexAt as v } from '../../test-support/geometry-inputs';
 
 import { createAnchor, createAnchorSnapshot } from '../anchor';
 import { createAnchorEntry, normalizeSeries, resolveAt } from '../anchor-series';
@@ -27,7 +20,7 @@ import {
   createInheritanceChoiceAt,
   toEditProposal,
 } from '../knife/proposal';
-import { executeSplit, largestPieceIndex } from '../knife/split-geometry';
+import { prepareSplit, largestPieceIndex } from '../knife/split-geometry';
 import { parentNone, propertyNew } from '../merge/decision';
 import { makeIdPorts } from '../merge/fixtures';
 // 角の id を必ず作り直す条件を渡すので、画面と同じ判定を渡す `mergeOnScreen` は使わない（下の `mergeAt`）。
@@ -38,7 +31,7 @@ import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../
 import type { DomainProject, FeatureHistory } from '../persistence/index';
 import { createShape, createTerritoryRing } from '../ring';
 import { timePointYear } from '../time/time-point';
-import { createVertex, createVertexStore, getVertex, type Vertex } from '../vertex';
+import { createVertexStore, getVertex, type Vertex } from '../vertex';
 import { createVertexReuseCheck } from '../vertex-reuse';
 import { applySplitProposal } from './apply-carve-proposal';
 import { applyMergeProposal } from './apply-merge-proposal';
@@ -50,7 +43,6 @@ const KNIFE_TEST_GEO = createGeoParams(40075, 0);
 
 const COLOR = createColorInfo(true, '#102030', '#405060', '#708090', 1, 1);
 const c = (lon: number, lat: number): WorldCoordinate => createCoordinate(lon, lat);
-const v = (id: string, lon: number, lat: number): Vertex => createVertex(asVertexId(id), c(lon, lat));
 
 const leaf = (id: string, ids: readonly string[], parentId?: FeatureId): LeafFeature =>
   createLeafFeature(
@@ -117,7 +109,7 @@ function splitAt(root: DomainProject, targetId: string, year: number, line: read
   const feature = world.features.find((f) => f.id === asFeatureId(targetId));
   if (feature?.kind !== 'leaf') throw new Error(`${targetId} が居ない`);
   const store = createVertexStore(world.vertices);
-  const result = executeSplit(feature, store, createOpenKnifeLine([...line]));
+  const result = prepareSplit(feature, store, createOpenKnifeLine([...line])).result;
   if (result === undefined) throw new Error('分けられない線');
   const proposal = splitOnScreen(root, timePointYear(year), {
     target: feature,
@@ -243,13 +235,6 @@ describe('結ぶ — 形の変わらない隣には錨を増やさない（B136�
   });
 });
 
-// --- 後の錨で頂点が動くとき（GPT の審査の指摘）-------------------------------------------
-//
-// 座標の変わらない頂点の id を新しい持ち主（新しい片・結合の結果）が使い回すと、その持ち主は終わりの
-// 無い錨なので、後の錨で同じ id が別の座標へ動く履歴があると、同じ年に同じ id の体が 2 つ並ぶ
-// （頂点表の合成は後勝ちで形が化け、読み込みの検査が座標のばらつきを言う）。そのような頂点だけは
-// 新しい id にし、隣は対応表で付け替える。
-
 /**
  * `[開始の年, 地物, 頂点]` を古い順に並べた履歴（終わりは次の錨の開始。`end` を渡せば最後の錨の終わり、`firstEnd` を
  * 渡せば最初の錨の終わり＝次の錨まで時間的飛び地）。
@@ -313,7 +298,7 @@ const A_MOVED_V = [v('a0', 20, 0), v('s1', 30, 0), v('s2', 30, 10), v('a3', 20, 
 const BH_V = [v('s1', 10, 0), v('b1', 20, 0), v('b2', 20, 5), v('b3', 10, 5)];
 const BH = leaf('B', ['s1', 'b1', 'b2', 'b3']);
 
-describe('分ける — 後の錨で動く頂点は新しい片に使い回さない（GPT の審査の指摘）', () => {
+describe('分ける — 新しい年の歴史の錨で動く頂点は新しい片に使い回さない', () => {
   it('継承先が後の錨で同じ id のまま動いていても、新しい片と食い違わない', () => {
     const root = project([
       historyOver('A', [
@@ -392,7 +377,7 @@ describe('分ける — 後の錨で動く頂点は新しい片に使い回さ�
   });
 });
 
-describe('結ぶ — 後の錨で動く頂点は結んだ国に使い回さない（GPT の審査の指摘）', () => {
+describe('結ぶ — 新しい年の歴史の錨で動く頂点は結んだ国に使い回さない', () => {
   it('結んだ元の国が後の錨で同じ id のまま動いていても、結んだ国と食い違わない', () => {
     const root = project([
       historyOver('A', [
@@ -461,9 +446,7 @@ describe('結ぶ — 後の錨で動く頂点は結んだ国に使い回さな�
   });
 });
 
-// --- GPT の再審査の指摘 2 件 -------------------------------------------------------------------
-
-describe('分ける — 後ろの錨へ付け替えを引き継ぐとき、その錨が持つ座標を巻き戻さない（GPT の再審査 1）', () => {
+describe('分ける — 新しい年の歴史の錨へ付け替えを引き継ぐとき、その錨が持つ座標を巻き戻さない', () => {
   it('隣の面が共有する 2 点のうち、片方だけ付け替える錨で、もう片方の記録された座標はそのまま', () => {
     // 隣の面 L は A の下の辺の a0(0,0)・s1(10,0) を共有し、700 年に a0 を (-1,0) へ、1000 年に s1 を (11,0) へ
     // 動かす（A も同じ年に同じだけ動く）。A は 1200 年で終わる（新しくできた地物は終わらない。B77）。500 年に
@@ -537,13 +520,10 @@ describe('分ける — 後ろの錨へ付け替えを引き継ぐとき、そ�
     expect(ringIdsAt(after, 'A', 1000)).toContain('s1');
     expect(ringIdsAt(after, 'A', 1000)).toContain(newS1);
     expect(historyOf(after, 'L').series.entries.map((e) => e.start.year)).toEqual([0, 700, 1000]);
-    // a0 は継承先だけが参照する頂点なので、どの年も元の id のまま（1 つの角の id が年によって変わらない。B278 の
-    // 審査の指摘 1）。
+    // a0 は継承先だけが参照するため、別の ID を割り当てる必要がない。
     expect(ringIdsAt(after, 'L', 700)[1]).toBe(ringIdsAt(after, 'L', 500)[1]);
     expect(ringIdsAt(after, 'L', 1000)[1]).toBe(ringIdsAt(after, 'L', 500)[1]);
     expect(ringIdsAt(after, 'A', 1000)).toContain(ringIdsAt(after, 'L', 500)[1]);
-    // 元の地物 A の終了（1200 年）以降も、新しくできた地物は続く（B77）。L はその角の共有を保ち、
-    // 動いた旧頂点の座標も記録どおり（B278 の審査の指摘 2）。
     expect(ringIdsAt(after, String(piece.featureId), 1300)).toContain(newS1);
     expect(ringIdsAt(after, 'L', 1300)).toEqual(ringIdsAt(after, 'L', 1000));
     expect(coordsAt(after, 'L', 1300)).toEqual([
@@ -558,7 +538,7 @@ describe('分ける — 後ろの錨へ付け替えを引き継ぐとき、そ�
   });
 });
 
-describe('結ぶ — 付け替えを、座標の変わらない後ろの錨にも引き継ぐ（GPT の再審査 2）', () => {
+describe('結ぶ — 付け替えを、座標の変わらない新しい年の歴史の錨にも引き継ぐ', () => {
   it('隣の属性だけ変える中間の錨でも結んだ国と同じ id を引き、動く錨では動いていない角だけ同じ id を引く', () => {
     // A・B は 800 年で終わる。C は A と上の辺 a3–s2 を共有し、700 年は名前だけ変え、1000 年に s2 を動かす。
     const cRenamed = createLeafFeature(
@@ -724,9 +704,7 @@ describe('結ぶ — 戻ってくる結合の主体も、隣と同じ付け替�
   });
 });
 
-// --- GPT の 3 回目の審査 -------------------------------------------------------------------------
-
-describe('分ける — 同じ座標に別の id を持つ接点は、どちらかが後ろの錨に出てくれば畳まない（GPT の 3 回目の審査 1）', () => {
+describe('分ける — 同じ座標に別の id を持つ接点は、どちらかが新しい年の歴史の錨に出てくれば畳まない', () => {
   it('二つの領土の接点 p・q を引く隣の面の、後ろの錨の q の座標が、動いた p の座標につながらない', () => {
     // A は [-10,0]×[-10,0] と [0,10]×[0,10] の二領土。接点 (0,0) を別の id p（右の領土）・q（左の領土）で
     // 参照する。A は 600 年で終わる。隣の面 L は [p, u, q]（u=(-5,5)）を参照し、700 年の歴史の錨で p だけ
@@ -773,7 +751,7 @@ describe('分ける — 同じ座標に別の id を持つ接点は、どちら�
     for (const year of [500, 700]) expect(divergences(after, year)).toEqual([]);
   });
 
-  it('元の地物が続き、後ろの錨で同じく p だけ動くときも、継承先と隣の後ろの錨で p・q はつながらず、q は共有を保つ（B278 の審査の低）', () => {
+  it('元の地物が続き、新しい年の歴史の錨で同じく p だけ動くときも、継承先と隣の新しい年の歴史の錨で p・q はつながらず、q は共有を保つ（B278）', () => {
     // 上と同じ形で、A は終わらず、700 年の歴史の錨で L と同じく p だけ (-1,-1) へ動く。継承先のより新しい年の
     // 歴史の錨も付け替えの対象なので（B278）、統合される p・q の付け替えが、継承先と隣の両方のより新しい年の
     // 歴史の錨で記録の座標を壊さないかを確認する。
@@ -870,7 +848,7 @@ describe('分ける — 継承先が同じ座標の別の頂点を 1 つへ畳�
   });
 });
 
-describe('結ぶ — 参照の無い中間の錨を挟んでも付け替えを引き継ぐ（B144。GPT の 3 回目の審査 2）', () => {
+describe('結ぶ — 参照の無い中間の錨を挟んでも付け替えを引き継ぐ（B144）', () => {
   it('隣の面が中間の錨で共有頂点を引かず、その後の錨で同じ座標のまま再び引くと、再び引く錨でも結んだ国と同じ id を引く', () => {
     // A・B は 600 年で終わる。隣の面 L は A の角 a3(0,10) を参照する。700 年の歴史の錨では参照せず（800
     // 年で終わる）、900 年に再び a3 を参照し、1000 年に a3 を動かす。500 年に A と B を結合する。
@@ -906,8 +884,7 @@ describe('結ぶ — 参照の無い中間の錨を挟んでも付け替えを�
       (id) => !['a0', 's1', 's2', 'a3', 'b1', 'b2', 'b3'].includes(id) && ringIdsAt(after, 'L', 500).includes(id),
     );
     expect(newA3).toBeDefined();
-    // 900 年の L も結合した国と同じ id で (0,10) を参照する（直す前は 700 年の歴史の錨で付け替えるものが無く引き
-    // 継ぎが止まった）。
+    // 900 年の L も結合した国と同じ id で (0,10) を参照する。
     expect(ringIdsAt(after, 'L', 900)).toContain(newA3!);
     // 別の座標へ動いた 1000 年は記録の id のまま（付け替えは実体が同じ点にある頂点にだけ適用する。技術方針 §
     // 6.13）。
@@ -1155,7 +1132,7 @@ describe('分ける — 切り口が後ろの錨の辺から外れるなら、�
   });
 });
 
-describe('結ぶ — 動いてから元の座標に戻った頂点は、戻った錨でも付け替える（審査の指摘 3）', () => {
+describe('結ぶ — 動いてから元の座標に戻った頂点は、戻った錨でも付け替える', () => {
   it('隣の面が後ろの錨で共有頂点を動かし、その先で元の座標に戻すと、戻った錨は結んだ国と同じ id を引き、動いた錨は記録の id のまま', () => {
     // A・B は 600 年で終わる。隣の面 L は A の角 a3(0,10) を引き、700 年に (1,10) へ動かし、900 年に戻す。
     const lV = (a3: [number, number]) => [v('x0', -5, 10), v('a3', ...a3), v('x2', 0, 15)];
@@ -1181,7 +1158,7 @@ describe('結ぶ — 動いてから元の座標に戻った頂点は、戻っ�
   });
 });
 
-describe('分ける — 同じ辺の切り口が 2 つあり、後ろの錨の辺に片方だけ乗るなら、乗るほうだけ入れる（GPT の審査 1）', () => {
+describe('分ける — 同じ辺の切り口が 2 つあり、新しい年の歴史の錨の辺に片方だけ乗るなら、乗るほうだけ入れる', () => {
   it('隣の面が後ろの錨で辺を縮めると、縮めた辺の途中にある切り口だけが入る', () => {
     // 隣の面 L は A の下の辺 a0(0,0)–s1(10,0) を参照し、700 年の歴史の錨で s1 を (5,0) へ動かす（A も同じ年に
     // 同じだけ動く）。500 年に分断線を (3,-1)→(3,5)→(7,5)→(7,-1) と通すと、下の辺に切り口 (3,0)・(7,0)

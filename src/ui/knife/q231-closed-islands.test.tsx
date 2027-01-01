@@ -9,7 +9,7 @@ import { createEditProposal, PROCESS_STATUS } from '../../domain/consistency';
 import { serialize } from '../../domain/persistence';
 import { createGeoParams } from '../../domain/geo/geo-params';
 import { POINT_LOCATION } from '../../domain/geometry/index';
-import { arrangeIslands, defaultInheritorIndex, executeSplit, ISLAND_ARRANGEMENT_PROBLEM, islandArrangementProblem, ISLAND_PLACE, largestPieceIndex, pieceAreasKm2 } from '../../domain/knife/index';
+import { arrangeIslands, defaultInheritorIndex, prepareSplit, ISLAND_ARRANGEMENT_PROBLEM, islandArrangementProblem, ISLAND_PLACE, largestPieceIndex, pieceAreasKm2 } from '../../domain/knife/index';
 import { locateInWorldArea } from '../../domain/world-ring/world-ring';
 import { sameWorldLand, worldAreaOfPlanar, worldOverlapDeg2 } from '../../domain/world-ring/world-land';
 import { aggOf, existsIn, F, hist, issues, preSave, project, reopen, standingChildIdsAt, Y } from '../fixtures-vanish-shape';
@@ -21,7 +21,7 @@ import { UI_COMMAND_LABEL } from '../shell/command-result';
 
 const resultOf = (f: ReturnType<typeof face>, line: readonly LonLat[]) => {
   const root = project([oneYear(f)]);
-  return executeSplit(featureByIdAt(root, Y(1000), F('A'))!, verticesAt(root, Y(1000)), lineOf(line, true))!;
+  return prepareSplit(featureByIdAt(root, Y(1000), F('A'))!, verticesAt(root, Y(1000)), lineOf(line, true)).result!;
 };
 const owners = (result: ReturnType<typeof resultOf>, p: LonLat) =>
   result.pieces.flatMap((side, i) => locateInWorldArea(createCoordinate(...p), side.world ?? worldAreaOfPlanar(side.area)) === POINT_LOCATION.Inside ? [i] : []);
@@ -51,7 +51,7 @@ const master: Readonly<Record<string,readonly [number,string]>> = {
   "history": [1, "a70a8f4c0d06f0f60a3543fe1be8a40cf9cd2e6838c9bd0c5cce2b31198e185d"],
 };
 function expectMaster(key:string,f:ReturnType<typeof face>,line:readonly LonLat[],root=project([oneYear(f)])) {
-  const result=executeSplit(featureByIdAt(root,Y(1000),F('A'))!,verticesAt(root,Y(1000)),lineOf(line,true))!;
+  const result=prepareSplit(featureByIdAt(root,Y(1000),F('A'))!,verticesAt(root,Y(1000)),lineOf(line,true)).result!;
   expect(result).toBeDefined();
   const inherit=largestPieceIndex(result,createGeoParams(40075,0));
   expect(inherit,key).toBe(master[key]![0]);
@@ -406,7 +406,7 @@ it.each([false,true])('刃から離れた島を移しても、別の隣地物と
   const neighbour=face('B',box(28,south,32,south+4));
   const line=polar?[[10,30],[19,30],[19,40],[10,40]] as const:[[10,-5],[19,-5],[19,10],[10,10]] as const;
   const before=project([oneYear(f),oneYear(neighbour)]);
-  const result=executeSplit(f.feature,verticesAt(before,Y(1000)),lineOf(line,true))!;
+  const result=prepareSplit(f.feature,verticesAt(before,Y(1000)),lineOf(line,true)).result!;
   expect(result.outlines?.islands).toHaveLength(1);
   const sharedPoints=[[28,south],[28,south+4]] as const;
   const previous=sharedPoints.map(p=>idAt(before,'B',p));

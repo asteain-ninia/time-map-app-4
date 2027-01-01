@@ -44,7 +44,7 @@ export function StyleSection(props: StyleSectionProps): JSX.Element {
             <input
               type="checkbox"
               aria-label={STYLE_STRINGS.autoColorLabel}
-              checked={values.autoColorEnabled}
+              checked={values.autoColorEnabled === true}
               disabled={!toggleEditable}
               onChange={(e) => patch({ autoColorEnabled: e.target.checked })}
             />

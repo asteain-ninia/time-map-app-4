@@ -1,4 +1,4 @@
-// 合体（結合）で消える地物を上位領域に指す記録の決まり（`later-anchors.ts` の先頭。所有者の答え 2026-12-11。B262・B77 の州 P）を、
+// 合体（結合）で消える地物を上位領域に指す記録の決まり（`later-anchors.ts` の先頭。B262・B77 の州 P）を、
 // でたらめな操作の列の後の合体で確かめる。
 //
 // 例の作り: 乱数の種から世界（国 N・R・M、州 S、連合 U、最上位の面。境は共有頂点でつなぐ）を作り、合体でない操作（所属変更・
@@ -11,7 +11,7 @@
 //      壊れた参照（dangling-parent）になるので外すしかなく、その地物がその年に居なかった
 //      （実効では最上位。下位領域の無い国の空の記録があるだけの年も入る）範囲では
 //      実効の姿は変わらない。消えた地物がその年に居た記録まで外れたら、それは違反として数える。
-//      合体でどの年にも存在しなくなった上位領域は、記録ごと無くなる（所有者の答え 2026-12-24、B374）。その記録のうち、
+//      合体でどの年にも存在しなくなった上位領域は、記録ごと無くなる（B374）。その記録のうち、
 //      合体の前から存在しなかった年（下位領域がまだ居ない年）の分が無くなることも、違反に数えない。
 //   2. 合体の前に消える地物を指していて、その年が消える地物の居なくなる区間の中なら、結果地物を指す
 //      直轄領は、番号が替わることがあるので、結果地物の直轄領がちょうど 1 つ居ることを見る（末端地物どうしの合体では、
@@ -58,7 +58,8 @@ import { recordsLeftWithoutExistence } from '../hierarchy/fixtures-existence';
 import { checkConsistency, NEVER_EXISTS_DETAIL } from '../persistence/consistency';
 import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../persistence/fixtures';
 import type { DomainProject, FeatureHistory } from '../persistence/serialize';
-import { collectRawIds, effectiveStateAt } from '../promotion/materialize-over-time';
+import { effectiveStateAt } from '../promotion/materialize-over-time';
+import { collectRawIds } from '../project-ids';
 import { timePointYear } from '../time/time-point';
 import type { Vertex } from '../vertex';
 
@@ -414,7 +415,7 @@ function summaryOf(
 /**
  * 上位領域と下位領域の関係の検査の違反（重なりは見ない。画面の検査を通さないので、重なりは合体前の版でも出る）。
  * 下位領域が存在しない年の集約地物の記録と、上位領域が存在しない年の直轄領の記録は、読み込みの検査が
- * 報告しなくなった（問 2 の段 Q2-3。その年に存在しないだけ）。そのため、現在の合体処理がそれを削除することは記録で
+ * 報告しない（その年に存在しないだけ）。そのため、合体処理がそれを削除することは記録で
  * 直接確認する。
  */
 const HIERARCHY_DETAILS: ReadonlySet<string> = new Set([
@@ -721,6 +722,10 @@ describe('合体（結合）: 存在しない期間の後に再び存在する�
   // 47220: 続く末端地物 t1 が、100 年から国 R の下へ移り、150 年に終わる。R の分としては言わない。
   it.each([608672, 47220])('主体の終わりの予告が、確定した記録と同じ主体を言う（種 %i）', (seed) => {
     for (const carry of [CARRY_ACROSS_ABSENCE.Stop, CARRY_ACROSS_ABSENCE.Carry]) expect(violationsOf(seed, carry, true)).toEqual([]);
+  });
+
+  it('B559 州の予告を再現（種18）', () => {
+    expect(violationsOf(18, CARRY_ACROSS_ABSENCE.Stop, true)).toEqual([]);
   });
 
   it.each([CARRY_ACROSS_ABSENCE.Stop, CARRY_ACROSS_ABSENCE.Carry])('でたらめな操作の列の後の合体で、決まりから外れる所が無い（%s）', (carry) => {

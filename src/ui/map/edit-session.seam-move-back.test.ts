@@ -10,6 +10,7 @@
 //   2. 1200 年に、面の移動で N を元の位置へ戻して確定する。
 //   3. 1000 年に N を縦の線で分ける（新しくできた地物が b を引く分け方）／ N と NE を結ぶ。
 // 期待: 分けた・結んだ年から先、点 (±180, 10) を引く全部の地物が 1 つの id で引く。
+import { vertexAt as v } from '../../test-support/geometry-inputs';
 import { describe, expect, it } from 'vitest';
 
 import { resolveAt } from '../../domain/anchor-series';
@@ -23,7 +24,7 @@ import { FEATURE_KIND, createLeafFeature, referencedVertexIds, type LeafFeature 
 import { asFeatureId, asRingId, asVertexId } from '../../domain/ids';
 import { createOpenKnifeLine } from '../../domain/knife/knife-line';
 import { createInheritanceChoiceAt, toEditProposal } from '../../domain/knife/proposal';
-import { executeSplit } from '../../domain/knife/split-geometry';
+import { prepareSplit } from '../../domain/knife/split-geometry';
 import { propertyInherit } from '../../domain/merge/decision';
 import { MERGE_STATUS, toMergeEditProposal } from '../../domain/merge/proposal';
 import { checkConsistency } from '../../domain/persistence/consistency';
@@ -32,7 +33,7 @@ import type { DomainProject } from '../../domain/persistence/index';
 import { createShape, createTerritoryRing } from '../../domain/ring';
 import { EMPTY_SELECTION, featureBodyHit } from '../../domain/selection';
 import { timePointYear } from '../../domain/time/time-point';
-import { createVertex, createVertexStore, getVertex, type Vertex } from '../../domain/vertex';
+import { createVertexStore, getVertex, type Vertex } from '../../domain/vertex';
 import type { ScreenPoint } from '../../render';
 import { createLiveKnifeBinding, createLiveShapeEditBinding } from '../consistency-binding';
 import { featuresAt, verticesAt } from '../live-lookup';
@@ -45,7 +46,6 @@ import { mergeOnScreen, splitOnScreen } from '../../test-support/screen-proposal
 
 const COLOR = createColorInfo(true, '#102030', '#405060', '#708090', 1, 1);
 const NO_NEIGHBOURS: SlideSnapNeighbours = { edges: [], candidates: [], snapCandidates: [] };
-const v = (id: string, lon: number, lat: number): Vertex => createVertex(asVertexId(id), createCoordinate(lon, lat));
 const leaf = (id: string, vs: readonly Vertex[]): LeafFeature =>
   createLeafFeature(
     asFeatureId(id),
@@ -157,7 +157,7 @@ function splitN(root: DomainProject): DomainProject {
   const target = featuresAt(root, t).find((f) => f.id === asFeatureId('N'));
   if (target === undefined || target.kind !== FEATURE_KIND.Leaf) throw new Error('N が居ない');
   const store = verticesAt(root, t);
-  const result = executeSplit(target, store, createOpenKnifeLine([createCoordinate(175.37, -80), createCoordinate(175.37, 80)]));
+  const result = prepareSplit(target, store, createOpenKnifeLine([createCoordinate(175.37, -80), createCoordinate(175.37, 80)])).result;
   if (result === undefined) throw new Error('分けられない線');
   let n = 0;
   const ids = {

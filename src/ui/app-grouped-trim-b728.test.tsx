@@ -1,5 +1,4 @@
-// B728: App で一周する面を足し、12 個の普通の面を保持する。確定、取り消し・やり直し、実 ZIP の往復を比べる。
-import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { withAutoColorEnabled } from '../domain/attributes';
 import { checkConsistency, serialize } from '../domain/persistence/index';
@@ -20,7 +19,6 @@ vi.mock('./state/store', async (load) =>
   (await import('./fixtures-store-capture')).captureStores(await load()),
 );
 afterEach(() => {
-  cleanup();
   vi.restoreAllMocks();
 });
 

@@ -1,7 +1,4 @@
-// B591: 右サイドバーの「この地物は1500年で終了します。」の横の［存続期間を編集］。押すと「歴史の錨」の中の終了年の
-// 欄が開いて、そこへフォーカスが移る。
-
-import { act, cleanup, fireEvent, screen } from '@testing-library/react';
+import { act, fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { aggregate, fid, history, leafTile } from '../domain/deletion/fixtures';
@@ -16,7 +13,6 @@ vi.mock('./state/store', async (load) =>
 );
 
 afterEach(() => {
-  cleanup();
   vi.restoreAllMocks();
 });
 
@@ -126,7 +122,6 @@ describe('B591: 終了年の文の横の［存続期間を編集］', () => {
     await app.flush();
     expect(screen.getByTestId<HTMLDetailsElement>('anchor-section').open).toBe(false);
     expect(document.activeElement).not.toBe(screen.getByTestId('anchor-interval-end-anchor-a-1-year'));
-    // もう一度押せば、また開く。
     await app.click('edit-end-year');
     expect(document.activeElement).toBe(screen.getByTestId('anchor-interval-end-anchor-a-1-year'));
   });
@@ -158,7 +153,6 @@ describe('B591: 終了年の文の横の［存続期間を編集］', () => {
   });
 });
 
-/** いちばん新しい歴史の錨の印を右クリックして「この錨の開始年を変更」を押す。 */
 async function changeStartFromRail(app: AppBench): Promise<void> {
   const { readRailObservation } = await import('./e2e/rail-observation');
   const lane = screen.getByTestId('anchor-lane');
@@ -176,14 +170,13 @@ describe.each([
   const sectionOpen = (): boolean => screen.getByTestId<HTMLDetailsElement>('anchor-section').open;
   const yearField = (): HTMLElement => screen.getByTestId(`anchor-interval-${field}-anchor-a-1-year`);
 
-  /** 1100 年で名前を変え、保存しないまま 1200 年の歴史の錨の存続期間を開こうとする。 */
   async function pressWithUnsavedName(): Promise<AppBench> {
     const app = await mountAt(1100, 'a');
     const name = document.querySelector(`[data-testid="property-panel"] [aria-label="${PROPERTY_STRINGS.nameLabel}"]`)!;
     act(() => { fireEvent.change(name, { target: { value: '改名エー' } }); });
     await press(app);
     expect(app.has('draft-discard-confirm')).toBe(true);
-    expect(app.store.getState().currentTime.year).toBe(1200);
+    expect(app.store.getState().currentTime.year).toBe(1100);
     return app;
   }
 
@@ -202,7 +195,6 @@ describe.each([
     act(() => { app.store.getState().setActiveFeature(fid('a')); });
     await app.flush();
     expect(sectionOpen()).toBe(false);
-    // もう一度押せば開く。
     await press(app);
     expect(allOpenAround(yearField())).toBe(true);
     expect(document.activeElement).toBe(yearField());
@@ -220,7 +212,6 @@ describe('ナイフの途中で名前も変えてから［存続期間を編集�
   const sectionOpen = (): boolean => screen.getByTestId<HTMLDetailsElement>('anchor-section').open;
   const endYear = (): HTMLElement => screen.getByTestId('anchor-interval-end-anchor-a-1-year');
 
-  /** ナイフの確認で［破棄する］を選び、続けて出る未確定変更の確認まで進める。 */
   async function pressDuringCut(): Promise<AppBench> {
     const app = await mountAt(1100, 'a');
     await app.click('tool-edit.knife');
@@ -242,8 +233,12 @@ describe('ナイフの途中で名前も変えてから［存続期間を編集�
     await app.click('draft-discard-confirm-cancel');
     expect(app.store.getState().currentTime.year).toBe(1100);
     expect(sectionOpen()).toBe(false);
+    expect(app.text('knife-point-count')).toBe('2');
     await app.click('save-button');
     await app.moveTo(1300);
+    expect(app.has('knife-draft-discard-confirm')).toBe(true);
+    await app.click('knife-draft-discard-yes');
+    expect(app.store.getState().currentTime.year).toBe(1300);
     expect(sectionOpen()).toBe(false);
     act(() => { app.store.getState().setActiveFeature(fid('child')); });
     await app.flush();

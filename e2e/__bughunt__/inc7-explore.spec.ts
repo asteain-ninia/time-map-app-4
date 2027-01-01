@@ -19,7 +19,7 @@ import { tmpdir } from 'node:os';
 import { test, expect, type Page } from '@playwright/test';
 
 import { launchAppWithProject, leaveViewMode, openPropertySection, projectStats } from '../helpers';
-import { canonicalPath, REAL_DATA_FILE } from '../real-data-file';
+import { canonicalPath, REAL_DATA_FILE } from '../../src/test-support/real-data-files';
 import type { Finding } from './findings';
 
 /** 集約地物の名前（実データで 60 州を束ねている側）。 */
@@ -162,7 +162,7 @@ async function armReparent(page: Page): Promise<void> {
   await expect(tool).toHaveAttribute('aria-pressed', 'true');
 }
 
-test.describe('増分 7 の探索 — 実データのコピーで 60 州を組み替える', () => {
+test.describe('探索: 実データのコピーで 60 州を組み替える', () => {
   test.skip(
     !existsSync(canonicalPath),
     `実データが無い (${canonicalPath})。DERLE_TMAP_DIR で置き場を指定する`,
@@ -303,7 +303,7 @@ test.describe('増分 7 の探索 — 実データのコピーで 60 州を組�
       const ddAfterFederate = await countByName(page, DIRECT_DOMAIN_SUFFIX);
       if (ddAfterFederate !== 0) {
         findings.push({
-          tag: '[異常] 集約地物を親にしたのに分け残しが生まれた',
+          tag: '[異常] 集約地物を親にしたのに直轄領が生まれた',
           detail: `${String(ddAfterFederate)} 件`,
         });
       }
@@ -366,7 +366,7 @@ test.describe('増分 7 の探索 — 実データのコピーで 60 州を組�
       const ddAfterRefederate = await countByName(page, DIRECT_DOMAIN_SUFFIX);
       if (ddAfterRefederate !== 0) {
         findings.push({
-          tag: '[異常] 2 回目の連邦化で分け残しが生まれた',
+          tag: '[異常] 2 回目の連邦化で直轄領が生まれた',
           detail: `${String(ddAfterRefederate)} 件`,
         });
       }

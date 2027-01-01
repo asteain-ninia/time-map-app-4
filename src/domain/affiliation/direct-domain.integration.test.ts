@@ -1,12 +1,12 @@
-// FR-37 直轄領自動生成 — 所属変更フロー結線の統合テスト (実機データ損失級バグの本筋修正).
+// FR-37 直轄領自動生成 — 所属変更フロー結線の統合テスト.
 //
-// 実機バグ: 形状持ち末端 (例: f11「ラヴィエンド・ウィル同君王国」= 領土1+穴6 の holed leaf)
-// の下へ地物を所属変更 (直轄化) すると、旧実装は親を「形状破棄の集約」へ変換し、元領域−子の和
-// が地図から沈黙裡に消えていた (checkAggregateShapes は元形状を比較しないため無反応)。
+// 形状持ち末端 (例: f11「ラヴィエンド・ウィル同君王国」= 領土1+穴6 の holed leaf) の下へ
+// 地物を所属変更 (直轄化) するとき、親を「形状破棄の集約」へ変換すると、元領域−子の和が
+// 地図から消える (checkAggregateShapes は元形状を比較しないため、その変換では検出できない)。
 //
 // 本テストは「穴あり大 leaf の下へ 小 leaf を直轄化」を FR-37 の正 (元形状 − 子の和 を直轄領
 // 末端地物として自動生成し親領域を保存) で end-to-end に検証する:
-//   1. 編集案 (buildAffiliationProposal) が直轄領を生成し、親を集約化し、新頂点を運ぶ。
+//   1. 編集案 (buildAffiliationProposalForTargets) が直轄領を生成し、親を集約化し、新頂点を運ぶ。
 //   2. U13 apply (toAffiliationEditProposal → applyAffiliationProposal) が直轄領 leaf の
 //      履歴に新頂点を載せ、適用後の DomainProject が checkConsistency (FR-106) で clean。
 //   3. 適用後の実効状態で親 (旧 holed leaf) の面積が元 holed 形状のまま保存される (損失なし)。
@@ -34,7 +34,7 @@ import {
   applyAffiliationProposal,
   toAffiliationEditProposal,
 } from '../editing/apply-affiliation-proposal';
-import { buildAffiliationProposal } from './proposal';
+import { buildAffiliationProposalForTargets } from './proposal';
 import { parentExisting } from './decision';
 import { DEFAULT_UI_SETTINGS } from '../persistence/fixtures';
 
@@ -179,7 +179,7 @@ describe('FR-37 直轄領自動生成 — 穴あり大 leaf の下へ 小 leaf �
     expect(lAreaBefore.status).toBe('ok');
 
     // --- 1. 編集案: 直轄化 S under L ------------------------------------------
-    const result = buildAffiliationProposal(baseFeatures, sId, parentExisting(lId), {
+    const result = buildAffiliationProposalForTargets(baseFeatures, [sId], parentExisting(lId), {
       idState: createIdGeneratorState(),
       now: () => 1,
       vertexStore: baseStore,
@@ -237,9 +237,9 @@ describe('FR-37 直轄領自動生成 — 穴あり大 leaf の下へ 小 leaf �
     }
   });
 
-  // --- f11 実ケース (Codex fix 3): 穴の中の島を直轄化 — 削りゼロの直轄領 ---------
+  // --- f11 の形: 穴の中の島を直轄化 — 削りゼロの直轄領 -------------------------
   //
-  // 最初のテストは子が親の実体部内 (overlap を削る) だが、実データ f11 の再現形は
+  // 最初のテストは子が親の実体部内 (overlap を削る) だが、f11 の形は
   // 「親の穴 [40,60]² の中に子 [45,55]² が浮かぶ島」。このとき 元形状 − 子の和 = 元形状
   // そのもの (重なりゼロ = 削りゼロ) で、直轄領は穴ごと元形状を完全保存し、親の派生面積は
   // 元形状 ∪ 子 = 元形状 + 子 (非重複和) へ「増える」(subdivision ではなく union 意味論)。
@@ -262,7 +262,7 @@ describe('FR-37 直轄領自動生成 — 穴あり大 leaf の下へ 小 leaf �
     expect(multiPolygonArea(lAreaBefore.area)).toBeCloseTo(9600, 6);
     expect(multiPolygonArea(iAreaBefore.area)).toBeCloseTo(100, 6);
 
-    const result = buildAffiliationProposal(baseFeatures, iId, parentExisting(lId), {
+    const result = buildAffiliationProposalForTargets(baseFeatures, [iId], parentExisting(lId), {
       idState: createIdGeneratorState(),
       now: () => 1,
       vertexStore: baseStore,

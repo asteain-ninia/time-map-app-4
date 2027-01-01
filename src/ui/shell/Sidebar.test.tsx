@@ -1,14 +1,13 @@
-// U20 の部品テスト: 右パネルの **上下 2 区画の同時表示**（増分 4 / FR-111 / 設計書 §E-1）。
+// U20 の部品テスト: 右パネルの **上下 2 区画の同時表示**（FR-111 / 設計書 §E-1）。
 //
 // 2 区画は、両方いつも見えているのが正しい。ここで固定するのは 3 つ:
 //   1. 2 つの区画が同時に居て、どちらにも `hidden` が付いていない
 //   2. 見出しのボタンは「その区画へ寄せる」印を移す（`aria-pressed`）
-//   3. 外から寄せる口（`SidebarFocusStore`）が効く ＝ 結合点 #3 の置き換え
+//   3. 外から寄せる口（`SidebarFocusStore`）が効く ＝ 結合点 #3
 //
 // **`role="tab"` / `aria-selected` は使わない。** 2 つとも見えている状態で「選ばれている
 // タブ」を名乗るのは嘘になるので、押されている状態はトグルボタンの `aria-pressed` で表す。
 
-/// <reference types="@testing-library/jest-dom" />
 
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
@@ -25,7 +24,7 @@ describe('Sidebar（増分 4: 上下 2 区画の同時表示）', () => {
         propertiesContent={<div data-testid="pr" />}
       />,
     );
-    // FR-111 の「2 区画」という数は守る。変わったのは **同時に見えるか** だけである。
+    // FR-111 の 2 区画は、どちらも **同時に見える**。
     expect(screen.getByTestId('sidebar-panel-list')).not.toHaveAttribute('hidden');
     expect(screen.getByTestId('sidebar-panel-properties')).not.toHaveAttribute('hidden');
     // 両方の中身が同時に載っている（＝タブを押さなくても素性欄が読める）。

@@ -1,6 +1,6 @@
 // U15 受け入れ基準1: .gimoza (ZIP) の往復 — manifest と base-map が欠落・破損なく往復できること。
-// エントリパスの規約が 1 か所に集約されていること。添付画像の領域は持たない（FR-98 の改定〔
-// 2026-11-03〕で地物の資料の本文は本アプリの外が正本になった）。
+// エントリパスの規約が 1 か所に集約されていること。添付画像の領域は持たない（FR-98:
+// 地物の資料の本文は本アプリの外が正本）。
 
 import { strFromU8, strToU8, unzipSync, Zip, ZipPassThrough, zipSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
@@ -186,13 +186,13 @@ describe('readTmap rejects corrupt / incomplete inputs (受け入れ基準5)', (
 
 // Codex 全体レビュー MED — サイズ上限 (container / zip-bomb) の回帰ロック。
 describe('readTmap size caps (Codex MED)', () => {
-  it('rejects a container larger than the cap without unzipping', () => {
-    const big = new Uint8Array(64);
-    const res = readTmap(big, { maxContainerBytes: 32 });
-    expect(res.ok).toBe(false);
-    if (res.ok) return;
-    expect(res.reason).toBe('too-large');
-    expect(res.message).toContain('大きすぎます');
+  it.each([
+    [32, 0],
+    [1.5 * 1024 * 1024, 1],
+  ])('B161: rejects a container larger than the cap %s bytes without unzipping', (cap, mb) => {
+    const big = new Uint8Array(cap + 1);
+    const res = readTmap(big, { maxContainerBytes: cap });
+    expect(res).toEqual({ ok: false, reason: 'too-large', message: `ファイルが大きすぎます（上限 ${mb} MB）。` });
   });
 
   it('rejects an entry whose EXPANDED size exceeds the cap (zip-bomb guard)', () => {
@@ -315,7 +315,7 @@ describe('buildTmap が書く ZIP の形（B24）', () => {
 
 });
 
-// --- 増分 8D: 世代の一覧の「地物数」 ---------------------------------------------
+// --- 世代の一覧の「地物数」 ---------------------------------------------------
 
 describe('countFeaturesInTmap / countManifestFeatures（増分 8D）', () => {
   it('全部の歴史・全部の錨に出てくる地物 ID の種類を数える（同じ地物は 1 回）', () => {

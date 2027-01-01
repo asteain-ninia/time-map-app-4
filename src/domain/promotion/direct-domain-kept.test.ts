@@ -1,11 +1,3 @@
-// B39 の手直しのうち、追加の後始末を戻したあとも **残したもの** を固定する。
-//
-//   1. 集約地物の下に面を足したとき、上位領域の記録はどれも変わらない（下位領域は、足した面の側の所属だけで決まる）。
-//      直轄領を持たない集約地物で確かめる。
-//   2. 分け残しを作るとき、元の面の頂点 id を座標の一致で引き継ぐ（隣との共有を切らない。T 字 0）。
-//      所属変更（＝分け残しを作る経路）で確かめる。
-//   3. 集約地物が居なくなる区間では、印のある分け残しも一緒に居なくなる（最上位に残らない）。
-
 import { describe, expect, it } from 'vitest';
 
 import { createAnchor, createAnchorSnapshot } from '../anchor';
@@ -35,7 +27,7 @@ import {
 } from '../editing/apply-affiliation-proposal';
 import { deriveAnchorId } from '../anchor-id';
 import { editFeatureInterval } from '../affiliation/interval-edit';
-import { buildAffiliationProposal } from '../affiliation/proposal';
+import { buildAffiliationProposalForTargets } from '../affiliation/proposal';
 import { parentExisting } from '../affiliation/decision';
 import { emptyProject } from '../persistence/fixtures';
 import { effectiveStateAt } from './materialize-over-time';
@@ -80,10 +72,10 @@ function add(root: DomainProject, s: { feature: Feature; vertices: readonly Vert
 
 const effectiveAt = (root: DomainProject, at: TimePoint) => effectiveStateAt(root, at, calendar);
 
-/** 所属変更で `childId` を形を持つ末端 `parentId` の下へ移す（分け残しが生まれる経路）。 */
+/** 所属変更で `childId` を形を持つ末端 `parentId` の下へ移す（直轄領が生まれる経路）。 */
 function reparentUnderLeaf(root: DomainProject, childId: FeatureId, parentId: FeatureId, at = T0): DomainProject {
   const eff = effectiveAt(root, at);
-  const built = buildAffiliationProposal(eff.features, childId, parentExisting(parentId), {
+  const built = buildAffiliationProposalForTargets(eff.features, [childId], parentExisting(parentId), {
     idState: createIdGeneratorState(),
     now: () => 1,
     vertexStore: eff.store,
@@ -125,7 +117,7 @@ describe('B39 の手直しのうち残したもの', () => {
   });
 
 
-  it('分け残しを作るとき、元の面の頂点 id を引き継ぎ、隣との共有が切れない（T 字 0）', () => {
+  it('直轄領を作るとき、元の面の頂点 id を引き継ぎ、隣との共有が切れない（T 字 0）', () => {
     const p = square('P', 0, 0, 100, 100);
     // Q は P の東隣で、境の 2 頂点（100,0）（100,100）を P と共有する。
     const qOwn = [
@@ -151,14 +143,14 @@ describe('B39 の手直しのうち残したもの', () => {
     expect(report.inconsistencies, JSON.stringify(report.inconsistencies)).toHaveLength(0);
   });
 
-  it('集約地物を「この年に終わった」にすると、印のある分け残しはその年から直轄領ではなくなる（最上位になる子に数えるのは本物の子だけ）', () => {
+  it('集約地物を「この年に終わった」にすると、その年から直轄領の印を持つ末端地物がなくなる（最上位になる子に数えるのは本物の子だけ）', () => {
     let root = add(emptyProject(), square('P', 0, 0, 100, 100));
     root = add(root, square('C1', 10, 10, 30, 30));
     root = add(root, square('C2', 50, 10, 70, 30));
     root = reparentUnderLeaf(root, asFeatureId('C1'), P);
-    // 2 人目は集約地物 P の下へ（分け残しと重ならないよう、分け残しを使わない所属変更で）。
+    // 2 人目は集約地物 P の下へ（直轄領と重ならないよう、直轄領を使わない所属変更で）。
     const eff = effectiveAt(root, T0);
-    const built = buildAffiliationProposal(eff.features, asFeatureId('C2'), parentExisting(P), {
+    const built = buildAffiliationProposalForTargets(eff.features, [asFeatureId('C2')], parentExisting(P), {
       idState: createIdGeneratorState(),
       now: () => 2,
       vertexStore: eff.store,

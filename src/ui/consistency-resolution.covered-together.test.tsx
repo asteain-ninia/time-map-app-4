@@ -3,6 +3,7 @@
 // 1 組ずつ順に削ると、途中の削りの角が残した地物の辺に一直線上の頂点として残る。削る地物の歴史の錨の区間の終わりまで
 // 覆われ続けるなら、一部ずつ削らずに存在を切り、残した地物の記録を変えない。土地の結果は 1 組ずつ削るのと同じで、
 // 組の並ぶ順番で結果が変わらないことも固定する。
+import { immediateSteps } from '../test-support/immediate-steps';
 import { describe, expect, it } from 'vitest';
 
 import { createAnchor, createAnchorSnapshot } from '../domain/anchor';
@@ -354,7 +355,7 @@ describe('2 回目からの質問で答えた組が加わって、初めて全�
       checkTime: () => ({ ok: true }),
       checkConstraints: () => [],
       detectSpatial,
-      applyResolution: (state, conflict, resolution, round) => apply(state, conflict, resolution, together ? round : undefined),
+      applyResolutionSteps: immediateSteps((state, conflict, resolution, round) => { return apply(state, conflict, resolution, together ? round : undefined); }),
       makeCommand: () => createCompositeCommand<DomainRoot>('重なりの解決', []),
     };
     return finishProcessSteps(applyResolutionSteps(root, createEditProposal(asFeatureId('x'), at, null), answers, ports));

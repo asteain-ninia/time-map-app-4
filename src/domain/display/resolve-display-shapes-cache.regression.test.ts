@@ -1,10 +1,11 @@
-// Regression (bughunt3): resolveDisplayShapes re-derived EVERY drawable aggregate's
-// 集約形状 — a full bottom-up boolean UNION from the leaves — on EVERY display-pipeline
-// run, including a slider tick that changes only the display control while the forest
-// and vertices stay byte-identical. The shared (root, time, control) memo misses on a
-// control change, so the entire union tree was rebuilt from scratch each tick.
+// resolveDisplayShapes must not re-derive EVERY drawable aggregate's 集約形状 —
+// a full bottom-up boolean UNION from the leaves — on EVERY display-pipeline
+// run: on a slider tick that changes only the display control while the forest
+// and vertices stay byte-identical, the shared (root, time, control) memo
+// misses on the control change, so the entire union tree would be rebuilt from
+// scratch each tick.
 //
-// THE FIX adds an optional incremental geometry cache to resolveDisplayShapes, keyed by
+// An optional incremental geometry cache on resolveDisplayShapes, keyed by
 // geometrySourceId and validated by reference identity of the source's whole subtree
 // (feature objects) and every referenced vertex object. A control-only re-run reuses the
 // prior run's resolved geometry and skips the boolean union entirely; a real geometry /
@@ -14,7 +15,7 @@
 //   1. CORRECTNESS — a cached run yields byte-for-byte the un-cached output, across a
 //      slider change AND after a vertex edit (no stale geometry, no behaviour change).
 //   2. INCREMENTALITY — on a control-only re-run the boolean-union library is NOT called
-//      again (the union work the finding flagged is genuinely skipped), while a vertex
+//      again (the union work is genuinely skipped), while a vertex
 //      edit DOES trigger a re-union of exactly the affected subtree.
 
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';

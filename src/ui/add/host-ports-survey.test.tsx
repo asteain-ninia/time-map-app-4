@@ -1,4 +1,4 @@
-// U37 — FR-15 回帰ロック: the host's PERSISTENT survey slot survives every other
+// U37 — FR-15: the host's PERSISTENT survey slot survives every other
 // repaint path.
 //
 // ROOT RISK the design forbids (仕様書 §3 最重要): the renderer has ONE tool-overlay

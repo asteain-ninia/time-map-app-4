@@ -102,8 +102,8 @@ describe('confirmShape (FR-76 minimum vertices)', () => {
   });
 
   it('D7: 一直線に並んだ 3 点は「面積がありません」で断る（自己交差ではない）', () => {
-    // バグ狩り #11: 実データで一直線の 3 点を確定すると「面の輪郭が自分自身と交差しています。
-    // 交差しない形状にしてください。」と出ていた。何を直せばよいのか分からない案内である。
+    // 一直線の 3 点を「面の輪郭が自分自身と交差しています」と断ると、何を直せば
+    // よいのか分からない案内になる。面積が無いことを言う。
     const r = confirmShape(withVertices(ADD_TOOL_KIND.Face, [[0, 0], [1, 1], [2, 2]]));
     expect(r.status).toBe(CONFIRM_STATUS.Rejected);
     if (r.status === CONFIRM_STATUS.Rejected) {

@@ -1,28 +1,23 @@
-// Bug-hunt regression — focus: moving a SHARED vertex updates only ONE history's
-// snapshot store; another history that cites the same VertexId keeps the stale
-// coordinate and can win the load-time consistency concat (last-write-wins).
+// Moving a SHARED vertex must update every history that cites the same
+// VertexId, not only one history's snapshot store.
 //
-// THE BUG (high severity, area=editing/persistence):
-//   apply-proposal.ts `applyEditProposal` merged the moved vertex bodies ONLY into
-//   the snapshot store of the history that contains the touched feature. A NEIGHBOUR
-//   feature living in its OWN history can cite the SAME VertexId at the same time (a
-//   shared boundary vertex). That neighbour history kept the OLD coordinate, so:
-//     (a) the boundary visibly tore (the neighbour stayed at the old spot), and
+// A NEIGHBOUR feature living in its OWN history can cite the SAME VertexId at
+// the same time (a shared boundary vertex). If `applyEditProposal` merged the
+// moved vertex bodies only into the snapshot store of the history that contains
+// the touched feature, that neighbour history would keep the stale coordinate,
+// so:
+//     (a) the boundary would visibly tear (the neighbour stays at the old spot), and
 //     (b) consistency.ts `checkTimeSlice` concatenates ALL effective histories'
-//         vertices into one `createVertexStore`, where last-write-wins could let the
-//         STALE coordinate override the moved one — the move appeared to partially
-//         revert, and the same-id divergence was never reported.
+//         vertices into one `createVertexStore`, where last-write-wins could let
+//         the stale coordinate override the moved one — the move would appear to
+//         partially revert, and the same-id divergence would never be reported.
 //
-// THE FIX (two halves, one indivisible proposal + a new detector):
-//   1. applyEditProposal now propagates the moved bodies into EVERY effective
-//      history's snapshot that cites a moved VertexId (applyMovedVerticesToHistories),
-//      so same-id coordinates never diverge after a shared-vertex move.
-//   2. consistency.ts gained a VertexCoordinateDivergence check that flags a same-time
-//      same-VertexId coordinate disagreement BEFORE the concat collapses it, and
-//      repair.ts gained a ReconcileVertexCoordinate option that re-joins them.
-//
-// These tests would FAIL on the pre-fix code (history B kept the old coord; the
-// concat surfaced it; nothing was reported). Run ONLY this file:
+// So applyEditProposal propagates the moved bodies into EVERY effective
+// history's snapshot that cites a moved VertexId (applyMovedVerticesToHistories),
+// and consistency.ts carries a VertexCoordinateDivergence check that flags a
+// same-time same-VertexId coordinate disagreement BEFORE the concat collapses
+// it; repair.ts carries a ReconcileVertexCoordinate option that re-joins them.
+// Run ONLY this file:
 //   npx vitest run src/domain/__bughunt__/shared-vertex-move-propagates-across-histories.property.test.ts
 
 import { describe, it } from 'vitest';
@@ -239,11 +234,12 @@ describe('consistency detects + repair reconciles same-id coordinate divergence 
   });
 });
 
-// bughunt#4: ReconcileVertexCoordinate used to canonicalise EVERY vertex id in EVERY
-// anchor of EVERY history to the first body ever seen — ignoring time. A vertex that a
-// later anchor legitimately MOVED (same id, new coordinate at a later time) was snapped
-// back to its oldest coordinate, silently erasing the project's edit history on load.
-// The repair must only re-join same-time disagreements.
+// ReconcileVertexCoordinate must not canonicalise EVERY vertex id in EVERY
+// anchor of EVERY history to the first body ever seen, ignoring time: a vertex
+// that a later anchor legitimately MOVED (same id, new coordinate at a later
+// time) would snap back to its oldest coordinate, silently erasing the
+// project's edit history on load. The repair only re-joins same-time
+// disagreements.
 describe('ReconcileVertexCoordinate preserves legitimate moves over time (bughunt#4)', () => {
   function withSharedBody(project: DomainProject, featureId: string, coord: { lon: number; lat: number }): DomainProject {
     return {

@@ -100,7 +100,6 @@ describe('unwrapLonSequence', () => {
 
 // --- 惑星の形 -----------------------------------------------------------------
 
-/** 地球（赤道長 40,075 km・扁平率 0）。所有者の答えの「球」で、新規作成の既定と同じ。 */
 const EARTH_40075 = createGeoParams(40075, 0);
 /** WGS84（a = 6,378.137 km、f = 1/298.257223563）。扁平率が 0 でないときの既知の値に使う。 */
 const WGS84 = createGeoParams(2 * Math.PI * 6378.137, 1 / 298.257223563);
@@ -539,7 +538,7 @@ describe('flattening (FR-109): the ellipsoid of revolution', () => {
     );
   });
   it('two points on the pole row (same pole, different longitude) are 0 apart', () => {
-    // 審査の指摘: 扁平率 0.0034 で (−51.43, 90)→(51.43, 90) が半子午線（約 2 万 km）と出ていた。
+    // 極では経度が違っても同じ点になる。
     const oblate = createGeoParams(40075, 0.0034);
     for (const [lonA, lonB] of [[-51.43, 51.43], [0, 90], [-180, 180], [10, -170]] as const) {
       expect(greatCircleDistanceKm(c(lonA, 90), c(lonB, 90), oblate)).toBe(0);
@@ -596,9 +595,7 @@ describe('flattening (FR-109): the ellipsoid of revolution', () => {
     }
   });
   it('exact antipodes with latitude are half a meridian, whichever way round', () => {
-    // 範囲4審査で進行を止める指摘: 緯度があるちょうど反対側の 2 点で、弧の向きを求める引き算の
-    // 桁落ちにより、大円距離が数十〜数百 km と大幅に短く計算されていた（逆向きでは正しい値になる
-    // 組もあった）。正しい値は半子午線（約 20,004 km）。
+    // ちょうど反対側の点では、弧の向きを求める引き算で桁落ちが起こりうる。
     const gp = createGeoParams(40075, 1 / 298.257);
     const halfMeridian = lineLengthKm([c(0, -90), c(0, 90)], gp);
     for (const [lonA, latA, lonB, latB] of [

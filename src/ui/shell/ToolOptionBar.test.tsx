@@ -1,13 +1,12 @@
 // 編集道具の帯（{@link ToolOptionBar}）の単体テスト。
 //
-// 実測で見つかった欠陥を釘で留める: **ナイフを構えているのに帯が「✦ 選択」のまま**
-// （編集モードの 8 つの道具が 1 つも押し込んでいなかった）。したがって固定するのは
+// 固定するのは:
 //   1. 構えた道具の名前が帯に出る（既定の「選択」のままにならない）;
 //   2. 選んでいる地物の名前と種類が対象欄に出る（設計書 §C.4 の書式）;
 //   3. **追加モードでは帯を奪わない**（`AddToolController` が押し込んだ中身が残る）;
 //   4. 道具を外す・モードを離れると帯が空へ戻る（教訓 5.2 全経路で破棄）。
 //
-// 実機でさらに 2 つ穴が見つかったので、それも釘で留める:
+// あわせて固定する:
 //   5. **道具を構えていなくても**（編集モードに入った直後）、地物を選べば対象欄に出る;
 //   6. **「所属」「結ぶ」を構えているあいだは対象を押し込まない** ―― この 2 つは自前の
 //      選択を持ち、自分で押し込む。ここが毎回 null で上書きすると、その値が消える。
@@ -15,7 +14,6 @@
 // 帯の **見た目** は `OptionBar.test.tsx` が持つので、ここは `OptionBarStore` の
 // 中身だけを見る（同じことを 2 か所で測らない）。
 
-/// <reference types="@testing-library/jest-dom" />
 
 import { act, cleanup, render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
@@ -108,7 +106,7 @@ describe('ToolOptionBar — 道具名（112px）', () => {
     const optionBar = mount(store);
 
     expect(optionBar.get().toolName).toBe(EDIT_TOOL_STRINGS.knife);
-    // 実測の欠陥そのもの: 既定の「✦ 選択」が出たままになっていない。
+    // 既定の「✦ 選択」が出たままになっていない。
     expect(optionBar.get().toolName).not.toBe(OPTION_BAR_STRINGS.defaultToolName);
   });
 
@@ -145,8 +143,7 @@ describe('ToolOptionBar — 道具名（112px）', () => {
     const optionBar = mount(store);
     expect(optionBar.get().target.name).toBe('アアウェン州（末端地物・州）');
 
-    // **増分 5c で既定が反転した**（道具を持ち替えても地物の選択は残る）。だから
-    // 対象欄は空へ戻らない ―― 戻るのは「自前の対象を持つ道具」へ移ったときだけで、
+    // **道具を持ち替えても地物の選択は残る**。だから対象欄は空へ戻らない ―― 戻るのは「自前の対象を持つ道具」へ移ったときだけで、
     // そのときは道具の側が押し込む責任を持つ。
     act(() => {
       store.getState().setActiveTool(TOOL_ID.EditMerge);
@@ -220,8 +217,8 @@ describe('ToolOptionBar — 対象欄（240px）', () => {
 
 describe('ToolOptionBar — 道具を構えていなくても帯を持つ（穴 A）', () => {
   it('編集モードで道具を構えていなくても、地物を選ぶと対象欄に出る', () => {
-    // 実機の欠陥そのもの: 編集モードに入った直後（道具は null）に地図や一覧から地物を
-    // 選んでも、対象欄が「（未選択）」のままだった。
+    // 編集モードに入った直後（道具は null）に地図や一覧から地物を選んだら、
+    // 対象欄に出なければならない（「（未選択）」のままにしない）。
     const store = makeStore({ mode: EDIT_MODE.Edit, activeTool: null });
     const optionBar = mount(store);
 
@@ -438,9 +435,9 @@ describe('ToolOptionBar — 追加の道具と喧嘩しない', () => {
   });
 
   it('**読むだけでも選んでいる地物の名前を対象欄に出す**（増分 5 の手直し C2 / バグ狩り #5）', () => {
-    // 所有者の裁定は「読むだけでも **選べる・読める**・直せない」。旧版は帯を持つ
-    // 条件が「編集モードであること」だったので、鍵を閉じたまま地図や一覧で選んでも
-    // **対象欄は「（未選択）」のまま**だった ―― 選んだものの名前がどこにも
+    // 所有者の裁定は「読むだけでも **選べる・読める**・直せない」。帯を持つ条件を
+    // 「編集モードであること」に限ると、鍵を閉じたまま地図や一覧で選んでも
+    // **対象欄は「（未選択）」のまま**になる ―― 選んだものの名前がどこにも
     // 出ないのは裁定の前半に反する。
     const store = makeStore({ mode: EDIT_MODE.View, activeFeature: AAWEN.id });
     const optionBar = mount(store);
@@ -493,7 +490,7 @@ describe('ToolOptionBar — 降りたら空へ戻る（教訓 5.2）', () => {
 
     // 道具名は既定へ戻る。
     expect(optionBar.get().toolName).toBeNull();
-    // **対象は残る**（増分 5c で `setActiveTool` の既定が反転した＝`docs/現状.md` B28）。
+    // **対象は残る**（`setActiveTool` の既定では選択が残る＝`docs/現状.md` B28）。
     // 道具を外しても「いま選んでいる地物」は変わらないので、対象欄も変わらないのが
     // 画面と状態の一致である。
     expect(optionBar.get().target).toEqual({
@@ -501,7 +498,7 @@ describe('ToolOptionBar — 降りたら空へ戻る（教訓 5.2）', () => {
       name: describeOptionBarTarget(AAWEN),
     });
     // **帯は持ったまま**。道具を構えていなくても地物を選べば対象欄に出す必要があるので、
-    // 帯を持つ条件は「編集モードであること」に広げてある（穴 A）。
+    // 帯を持つ条件は「編集モードであること」とする（穴 A）。
     expect(optionBar.hasOwner()).toBe(true);
   });
 

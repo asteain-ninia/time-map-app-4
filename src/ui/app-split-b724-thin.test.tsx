@@ -1,5 +1,4 @@
-// B724: 画面で閉じた分断線を確定する入口と、記録・取り消しを確かめる。
-import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createCoordinate as c } from '../domain/coordinate';
@@ -19,7 +18,7 @@ import { featuresAt } from './live-lookup';
 vi.mock('./state/store', async (load) =>
   (await import('./fixtures-store-capture')).captureStores(await load()),
 );
-afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+afterEach(() => { vi.restoreAllMocks(); });
 
 const y = timePointYear(1200);
 const current = (app: AppBench) => app.store.getState().domain;

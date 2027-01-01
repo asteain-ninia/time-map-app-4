@@ -4,7 +4,7 @@
 import { expect, test, type Page } from '@playwright/test';
 
 import {
-  clickClearOfStickyBars,
+  clickSidebarInFront,
   enterEditMode,
   jumpToYear,
   launchApp,
@@ -48,10 +48,10 @@ test.describe('B78 — 錨を消す前の板が、どの年にも存在しなく
       await loneFederation(page);
       await page.getByTestId('sidebar-tab-properties').click();
       await openPropertySection(page, 'anchor-section');
-      await clickClearOfStickyBars(page.locator('[data-testid^="anchor-interval-summary-"]').last());
+      await clickSidebarInFront(page.locator('[data-testid^="anchor-interval-summary-"]').last());
       const del = page.locator('[data-testid^="anchor-interval-delete-"]').last();
 
-      await clickClearOfStickyBars(del);
+      await clickSidebarInFront(del);
       const cascaded = page.getByTestId('anchor-delete-impact-cascaded');
       await expect(cascaded).toContainText(FED);
       await expect(cascaded).toContainText('記録も同時に削除されます');
@@ -61,7 +61,7 @@ test.describe('B78 — 錨を消す前の板が、どの年にも存在しなく
       expect(await countListed(page, FED)).toBe(1);
 
       await page.getByTestId('sidebar-tab-properties').click();
-      await clickClearOfStickyBars(del);
+      await clickSidebarInFront(del);
       await page.getByTestId('anchor-delete-impact-confirm').click();
       await expect(page.getByTestId('anchor-delete-impact')).toHaveCount(0);
       await expect(page.locator('[role="status"]')).toContainText(
@@ -109,8 +109,8 @@ test.describe('B78 — 錨を消す前の板が、どの年にも存在しなく
       await page.getByTestId('feature-list-item-syn-nest-parent').click();
       await page.getByTestId('sidebar-tab-properties').click();
       await openPropertySection(page, 'anchor-section');
-      await clickClearOfStickyBars(page.locator('[data-testid^="anchor-interval-summary-"]').last());
-      await clickClearOfStickyBars(page.locator('[data-testid^="anchor-interval-delete-"]').last());
+      await clickSidebarInFront(page.locator('[data-testid^="anchor-interval-summary-"]').last());
+      await clickSidebarInFront(page.locator('[data-testid^="anchor-interval-delete-"]').last());
       await expect(page.getByTestId('anchor-delete-impact')).toBeVisible();
       await expect(page.getByTestId('anchor-delete-impact-cascaded')).toHaveCount(0);
     } finally {

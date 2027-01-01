@@ -237,7 +237,7 @@ describe('B346: 終わりを外す・後ろへ延ばすで、戻した下位領�
 });
 
 describe('B346: 輪を持ったまま開いた記録（直す前のアプリが書いたファイル）', () => {
-  /** {@link swapped} から F の 2500 年の歴史の錨を抜いた記録（直す前の確定が書いた形）。2500 年から B と F が輪になる。 */
+  /** {@link swapped} から F の 2500 年の歴史の錨を抜いた記録。2500 年から B と F が輪になる。 */
   function broken(): DomainRoot {
     const root = swapped();
     return {

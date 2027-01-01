@@ -123,7 +123,7 @@ export interface ReparentHighlightInput {
 export interface MarkedHighlightInput {
   /** 面の形。集約地物は、下位領域を合わせた形（`resolveFeatureArea`）を渡す。 */
   readonly markedShapes: readonly (TargetShape | undefined)[];
-  /** 点情報の位置。点情報と線情報は専用の描画要素で出力する（反証 1-2）。 */
+  /** 点情報の位置。点情報と線情報は専用の描画要素で出力する。 */
   readonly markedPoints?: readonly (WorldPoint | undefined)[];
   /** 線情報の折れ線（2 点以上）。 */
   readonly markedLines?: readonly (readonly WorldPoint[] | undefined)[];

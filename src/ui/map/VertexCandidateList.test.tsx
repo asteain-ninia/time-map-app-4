@@ -1,10 +1,10 @@
-// 増分 8A — 頂点の候補一覧（設計書 §B.5 の台帳 #12）の閉じ方と、鍵盤の持ち主への名乗り。
+// 頂点の候補一覧（設計書 §B.5 の台帳 #12）の閉じ方と、鍵盤の持ち主への名乗り。
 //
 // 固定すること: 出たら `onOpenChange(true)`、閉じたら・部品ごと外れたら `false`
 // （名乗りっぱなしで鍵盤が戻らない、を作らない）／Escape と一覧の外の押下で必ず消える／
 // 一覧の中の押下では消えない／行を押すと選んで閉じる／行の本文は中身の書式どおり。
-// 増分 8A の手直し: 21 件目より先は「もっと見る」で出せる（GPT #1）／行に乗っている間、
-// その頂点の座標が置き場の「乗っている頂点」に入る（地図の輪。設計適合 2-3）。
+// 21 件目より先は「もっと見る」で出せる／行に乗っている間、その頂点の座標が置き場の
+// 「乗っている頂点」に入る（地図の輪）。
 
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
@@ -116,8 +116,16 @@ describe('頂点の候補一覧', () => {
     // 全部出ているときは「ほか N 件」も「もっと見る」も出さない。
     expect(screen.queryByTestId('vertex-candidates-more')).toBeNull();
     fireEvent.click(row);
-    expect(onPick).toHaveBeenCalledWith('A', 'v412');
+    expect(onPick).toHaveBeenCalledWith('A', 'v412', undefined);
     expect(store.get()).toBeNull();
+  });
+
+  it('Shift を押して出した一覧なら、押す前の選択を添えて選ぶ（B1514）', () => {
+    const { store, onPick } = setup();
+    const shiftBase = { vertexIds: new Set([asVertexId('v1')]), vertexOwner: asFeatureId('A') };
+    act(() => store.set({ ...STATE, shiftBase }));
+    fireEvent.click(screen.getByTestId('vertex-candidate-v412'));
+    expect(onPick).toHaveBeenCalledWith('A', 'v412', shiftBase);
   });
 
   it('21 件以上なら最初は 20 行と残りの件数。「もっと見る」で残りが出て、最後の 1 つも選べる', () => {
@@ -134,7 +142,7 @@ describe('頂点の候補一覧', () => {
     expect(screen.getAllByTestId(/^vertex-candidate-c\d+$/)).toHaveLength(n);
     expect(screen.queryByTestId('vertex-candidates-more')).toBeNull();
     fireEvent.click(screen.getByTestId(`vertex-candidate-c${String(n - 1)}`));
-    expect(onPick).toHaveBeenCalledWith('A', `c${String(n - 1)}`);
+    expect(onPick).toHaveBeenCalledWith('A', `c${String(n - 1)}`, undefined);
   });
 
   it('出し直した一覧は最初の 20 行に戻る', () => {
@@ -163,10 +171,10 @@ describe('頂点の候補一覧', () => {
   });
 });
 
-// B86（2026-10-03 の観察）の確認: 一覧が出たまま地図の別の点 B を押すと、一覧を閉じる押下はそのまま
-// 地図の押下として届き、B の候補で一覧が出直す ―― **素の状態から B を押したのと同じ**。観察された
-// 「前の一覧の持ち主が選ばれる」は、B が一覧の矩形の上にあって行を押していた（正しい動き: 行を
-// 押せばその頂点を選ぶ）。ここでは「一覧の外の押下」の順序を、document のキャプチャ段階で閉じる
+// B86: 一覧が出たまま地図の別の点 B を押すと、一覧を閉じる押下はそのまま地図の押下として
+// 届き、B の候補で一覧が出直す ―― **素の状態から B を押したのと同じ**。B が一覧の矩形の
+// 上にあって行を押した場合は、その頂点を選ぶのが正しい動きである。ここでは「一覧の外の
+// 押下」の順序を、document のキャプチャ段階で閉じる
 // （`use-dismissable`）→ 地図の押下 → 解放、という本番と同じ並びで固定する。
 describe('B86: 一覧が出たまま別の点を押すと、素の状態から押したのと同じ結果になる', () => {
   const at = (owner: string, id: string, lon: number): DescribedVertexCandidate => ({

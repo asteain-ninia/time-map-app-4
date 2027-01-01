@@ -1,7 +1,4 @@
-// B492: 設定でタイムラインの範囲を狭めて、いま見ている年が範囲の外へ出るとき、ツールに破棄の確認が必要な
-// 描きかけがあれば、設定を保存する前に確認する（所有者の裁定 2026-12-23）。［設定に戻る］を選ぶと設定は変わらず、
-// 描きかけも残る。実際の App で確認する。
-import { act, cleanup, fireEvent, screen } from '@testing-library/react';
+import { act, fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createBasicAttributes } from '../domain/attributes';
 import { history, leafTile } from '../domain/deletion/fixtures';
@@ -18,11 +15,9 @@ vi.mock('./state/store', async (load) =>
 );
 
 afterEach(() => {
-  cleanup();
   vi.restoreAllMocks();
 });
 
-/** 1000 年から在る面「A国」を 1 つ持つ書類を開き、1500 年で鍵を開ける。 */
 async function mount(): Promise<AppBench> {
   const tile = leafTile('A', 0, 0, 20, 20);
   const project: DomainProject = { ...buildEmptyProject(), histories: [
@@ -35,7 +30,6 @@ async function mount(): Promise<AppBench> {
   return app;
 }
 
-/** 設定を開き、タイムライン最大年を打って［保存］を押す。 */
 async function saveMaxYear(app: AppBench, year: number): Promise<void> {
   await app.click('menu-tools');
   const command = screen.getByTestId('menu-items-tools').querySelector('[data-command="tools.settings"]');
@@ -51,7 +45,6 @@ async function saveMaxYear(app: AppBench, year: number): Promise<void> {
   await app.click('settings-save');
 }
 
-/** 面の道具で、A国から離れた所に点を打つ。 */
 async function drawFacePoints(app: AppBench, count: number): Promise<void> {
   await app.click('tool-add.area');
   const points = [[40, 40], [60, 40], [60, 60], [40, 60]] as const;
@@ -68,7 +61,6 @@ describe('B492: 描きかけを捨てることになる設定の保存は、保�
     await saveMaxYear(app, 1100);
     expect(app.has('settings-drawing-consent')).toBe(true);
     expect(app.text('settings-drawing-consent')).toContain(SETTINGS_STRINGS.drawingConsentBody);
-    // まだ何も確定していない。
     expect(maxYear(app)).toBe(10000);
     expect(app.store.getState().currentTime.year).toBe(1500);
     expect(app.text('add-vertex-count')).toBe('3');
@@ -76,7 +68,6 @@ describe('B492: 描きかけを捨てることになる設定の保存は、保�
 
     await app.click('settings-drawing-keep');
     expect(app.has('settings-drawing-consent')).toBe(false);
-    // 設定のダイアログは開いたままで、打った値も残る。
     expect(app.has('settings-dialog')).toBe(true);
     expect(screen.getByLabelText(PROJECT_FIELD_STRINGS.timelineMaxYear)).toHaveValue(1100);
     expect(maxYear(app)).toBe(10000);
@@ -221,7 +212,6 @@ describe('拒否される設定は描きかけを捨てる確認より先に断�
     expect(app.has('settings-errors')).toBe(true);
     expect(maxYear(app)).toBe(10000);
     expect(app.text('add-vertex-count')).toBe('3');
-    // 値を直したときは通常の確認に進み、そこで戻ることもできる。
     act(()=>fireEvent.change(screen.getByLabelText(PROJECT_FIELD_STRINGS.equatorLengthKm),{target:{value:'40075'}}));
     await app.click('settings-save');
     expect(app.has('settings-drawing-consent')).toBe(true);

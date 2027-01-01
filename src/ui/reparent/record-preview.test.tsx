@@ -5,7 +5,7 @@ import { toAffiliationEditProposal } from '../../domain/editing/apply-affiliatio
 import { PROCESS_STATUS } from '../../domain/consistency';
 import { createIdGeneratorState } from '../../domain/id-generator';
 import { B191_ABSENT_YEAR,B191_CHILD,B191_PARENT,B191_RETURNED_YEAR,b191Root } from '../../domain/hierarchy/fixtures-b191';
-import { collectRawIds } from '../../domain/promotion/materialize-over-time';
+import { collectRawIds } from '../../domain/project-ids';
 import { createLiveAffiliationBinding } from '../consistency-binding';
 import { featuresAt,verticesAt } from '../live-lookup';
 import { aggregate,fid,history,leafTile } from '../../domain/deletion/fixtures';
@@ -38,7 +38,7 @@ describe('B466: 確定前後の記録の同一性と文',()=>{
   });
   it('増える年と、なくなる年をそれぞれ区別する',()=>{
     expect(affiliationRecordChanges(root([one]),root([two]),calendar)?.map(c=>[c.kind,c.at.year])).toContainEqual(['added',1200]);
-    // 所有者裁定 2026-12-23: 記録を、の読点は入れない。新設と除去の文を固定する。
+    // 「記録を、」の読点は入れない。新設と除去の文を固定する。
     expect(affiliationRecordPreview(root([one]),root([two]),calendar)).toContain('「leaf-a」に1200年の記録を作成します。');
     expect(affiliationRecordPreview(root([two]),root([one]),calendar)).toContain('「leaf-a」から1200年の記録を削除します。');
     expect(affiliationRecordChanges(root([two]),root([one]),calendar)?.map(c=>[c.kind,c.at.year])).toContainEqual(['removed',1200]);

@@ -1,5 +1,4 @@
-// B521: 実際の結合・穴あけの確定後、一覧から飛び地のある面へ寄る。
-import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { aggregate, history, leafTile } from '../domain/deletion/fixtures';
 import { checkConsistency, type DomainProject } from '../domain/persistence';
@@ -16,7 +15,7 @@ import { LONGITUDE_SHIFT_TEXT } from './map/strings';
 vi.mock('./state/store', async (load) =>
   (await import('./fixtures-store-capture')).captureStores(await load()),
 );
-afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+afterEach(() => { vi.restoreAllMocks(); });
 const Y = timePointYear(1200);
 const WAIT = { interval: 10, timeout: 3000 };
 

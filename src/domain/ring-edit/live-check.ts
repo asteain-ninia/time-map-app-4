@@ -41,7 +41,7 @@ export function addDraftedRing(
 export type DraftEdge = readonly [WorldCoordinate, WorldCoordinate];
 
 export interface RingDraftBreak {
-  /** 反している制約。もとからある輪の違反だけが理由で確定できないときは null。 */
+  /** 反している制約。新しい違反を特定できない場合は null。 */
   readonly kind: RingViolationKind | null;
   /** 置いた線は反しておらず、最後の点と最初の点をつないで閉じると反する。 */
   readonly closingOnly: boolean;
@@ -93,7 +93,7 @@ export function ringDraftBreak(feature: LeafFeature, draft: RingAddDraft, store:
   const settled = kinds.slice(0, placed.length).find((kind) => kind !== null);
   if (settled === undefined && !closedBreaks) return null;
   return {
-    kind: settled ?? (closedBreaks ? kinds.at(-1)! : null),
+    kind: settled ?? (closedBreaks ? kinds.at(-1) ?? closed.validation?.violations[0]?.kind ?? null : null),
     closingOnly: settled === undefined && circling === null,
     edges: [...placed, ...closing].filter((_, i) => kinds[i] !== null),
   };

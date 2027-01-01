@@ -1,22 +1,5 @@
-// BUG HUNT (discover-only): hole / enclave / ring-alternation.
-//
-// Focus: the territory -> hole -> territory -> ... alternation invariant and the
-// deletion-reorganization that must preserve it (src/domain/ring.ts and
-// src/domain/ring-hierarchy.ts). These property / stateful tests generate random
-// hierarchies (both purely structural AND with real nested-rectangle geometry)
-// and a vertex store, then assert the documented invariants after every public
-// operation:
-//   - alternation validity (FR-24): role flips along every parent->child path,
-//     outermost rings are territories, no dangling/cyclic parents;
-//   - referential integrity: no dangling parent reference survives deletion;
-//   - forest validity: every ring reaches a root in finite steps (no cycle);
-//   - geometry validity (FR-25): holes contained, siblings/enclaves non-overlap;
-//   - coordinates never NaN/Infinity;
-//   - metamorphic: delete-absent = identity, determinism, full deletion -> empty,
-//     stateful multi-step deletion keeps the invariant at every step.
-//
-// Determinism: seed fixed to 2001, numRuns large. These tests are a permanent
-// asset; they must NOT be relaxed to paint over a real defect.
+// hole / enclave / ring-alternation invariants (FR-24/FR-25) under deletion
+// and edit streams. Do not relax these checks to paint over a real defect.
 //
 // 検査の本体は hole-enclave-ring-alternation.property.test.ts と hole-enclave-ring-alternation-N.property.test.ts に割ってある。
 // vitest はファイル単位でしか並列に分配しないので、1 本に詰めると全件の待ち時間がその 1 本で決まる。
@@ -35,18 +18,11 @@ export const SEED = 2001;
 export const RUNS = 500;
 export const cfg = { seed: SEED, numRuns: RUNS } as const;
 
-// Second, independent campaign — the task's focal seed/run budget. Kept separate
-// from `cfg` so both seeds shrink/replay deterministically and a regression in
-// either is attributable.
+// Kept separate from `cfg` so a regression is attributable to one seed.
 export const SEED2 = 2002;
 export const RUNS2 = 600;
 export const cfg2 = { seed: SEED2, numRuns: RUNS2 } as const;
 
-// ---------------------------------------------------------------------------
-// Shared structural invariant checks
-// ---------------------------------------------------------------------------
-
-/** Every ring's parent (if any) is present in the shape. */
 export function noDanglingParents(shape: Shape): boolean {
   const ids = new Set(shape.rings.map((r) => r.id));
   for (const r of shape.rings) {
@@ -56,7 +32,6 @@ export function noDanglingParents(shape: Shape): boolean {
   return true;
 }
 
-/** Every ring reaches a parentless root within shape.rings.length steps. */
 export function noCycles(shape: Shape): boolean {
   const byId = new Map(shape.rings.map((r) => [r.id, r] as const));
   const limit = shape.rings.length + 1;
@@ -68,18 +43,16 @@ export function noCycles(shape: Shape): boolean {
       if (p === undefined) break;
       cur = byId.get(p);
       steps += 1;
-      if (steps > limit) return false; // cycle
+      if (steps > limit) return false;
     }
   }
   return true;
 }
 
-/** All ring IDs are unique. */
 export function uniqueIds(shape: Shape): boolean {
   return new Set(shape.rings.map((r) => r.id)).size === shape.rings.length;
 }
 
-/** Bundle: a structurally well-formed alternating forest. */
 export function assertStructurallyValid(shape: Shape): void {
   expect(uniqueIds(shape)).toBe(true);
   expect(noDanglingParents(shape)).toBe(true);
@@ -88,22 +61,11 @@ export function assertStructurallyValid(shape: Shape): void {
   expect(validateAlternation(shape).valid).toBe(true);
 }
 
-// ---------------------------------------------------------------------------
-// Geometry generator: concentric nested rectangles realize a valid hierarchy.
-//
-// A top-level territory is an axis-aligned rectangle. A hole is a strictly
-// smaller rectangle centered inside it; an enclave is a strictly smaller
-// rectangle centered inside the hole; recursion bounded by depth. Multiple
-// top-level territories are placed in disjoint longitude bands so enclaves
-// never overlap. All coordinates are finite by construction.
-// ---------------------------------------------------------------------------
-
 export interface GeoShape {
   readonly shape: Shape;
   readonly store: VertexStore;
 }
 
-/** Build a centered rectangle ring (4 vertices) with fresh vertex IDs. */
 export function rectRing(
   id: RingId,
   cx: number,
@@ -130,16 +92,10 @@ export function rectRing(
     : createHoleRing(id, vids, parentId ?? asRingId('UNREACHABLE'));
 }
 
-/**
- * Generate a geometry-valid concentric hierarchy: an array of top-level
- * territories, each optionally containing a hole, each hole optionally an
- * enclave. Territories occupy disjoint longitude bands.
- */
 export function geoShapeArb(): fc.Arbitrary<GeoShape> {
   return fc
     .array(
       fc.record({
-        // half-size of the top territory rectangle
         halfW: fc.double({ min: 4, max: 8, noNaN: true, noDefaultInfinity: true }),
         halfH: fc.double({ min: 4, max: 8, noNaN: true, noDefaultInfinity: true }),
         hasHole: fc.boolean(),
@@ -154,8 +110,6 @@ export function geoShapeArb(): fc.Arbitrary<GeoShape> {
       let counter = 0;
       const fresh = (): RingId => asRingId(`g${counter++}`);
 
-      // Disjoint longitude bands (width 40 each, well separated) keep top-level
-      // territories non-overlapping enclaves.
       let bandCenter = -120;
       for (const spec of specs) {
         const cx = bandCenter;
@@ -168,14 +122,12 @@ export function geoShapeArb(): fc.Arbitrary<GeoShape> {
         );
 
         if (!spec.hasHole) continue;
-        // Hole strictly inside the territory (half the size, centered).
         const hHalfW = spec.halfW * 0.5;
         const hHalfH = spec.halfH * 0.5;
         const hId = fresh();
         rings.push(rectRing(hId, cx, cy, hHalfW, hHalfH, RING_KIND.Hole, tId, vertices));
 
         if (!spec.hasEnclave) continue;
-        // Enclave strictly inside the hole.
         const eHalfW = hHalfW * 0.5;
         const eHalfH = hHalfH * 0.5;
         const eId = fresh();
@@ -184,7 +136,6 @@ export function geoShapeArb(): fc.Arbitrary<GeoShape> {
         );
 
         if (!spec.enclaveHasHole) continue;
-        // Hole strictly inside the enclave.
         const ehId = fresh();
         rings.push(
           rectRing(ehId, cx, cy, eHalfW * 0.5, eHalfH * 0.5, RING_KIND.Hole, eId, vertices),
@@ -198,7 +149,6 @@ export function geoShapeArb(): fc.Arbitrary<GeoShape> {
     });
 }
 
-/** Every coordinate in the store is finite (no NaN / Infinity). */
 export function storeFinite(store: VertexStore): boolean {
   for (const v of store.byId.values()) {
     if (!Number.isFinite(v.coordinate.lon) || !Number.isFinite(v.coordinate.lat)) {
@@ -208,21 +158,8 @@ export function storeFinite(store: VertexStore): boolean {
   return true;
 }
 
-// ===========================================================================
-// 5. SECOND CAMPAIGN (seed=2002) — deeper invariants + metamorphic laws
-//
-// Focus per the bughunt brief: after every public operation the focal invariants
-// hold (ring alternation, non-self-intersection, valid containment, valid forest
-// = parent depth is child depth - 1, finite coordinates, selection-of-a-ring
-// stays valid) and the metamorphic laws (delete-absent = identity, determinism,
-// the boolean predicate agrees with the structured validator). These are NEW
-// properties, not duplicates of campaign 1, and they run on seed 2002.
-// ===========================================================================
-
-/** Resolve a ring's vertices to a plain coordinate ring via the PUBLIC store
- * API (no seam unwrap / quantization — we only need the raw stored geometry for
- * finiteness + self-intersection checks). Returns undefined if any vertex is
- * missing (treated as not-geometrically-checkable, mirroring the unit). */
+/** Raw stored geometry via the public store API (no seam unwrap / quantization).
+ * Undefined if any vertex is missing (not geometrically checkable). */
 export function rawRing(store: VertexStore, ring: Ring): GeoRing | undefined {
   const out: { lon: number; lat: number }[] = [];
   for (const vid of ring.vertexIds) {
@@ -233,7 +170,6 @@ export function rawRing(store: VertexStore, ring: Ring): GeoRing | undefined {
   return out;
 }
 
-/** Every resolvable ring's stored coordinates are finite (no NaN / Infinity). */
 export function allRingsFinite(shape: Shape, store: VertexStore): boolean {
   for (const ring of shape.rings) {
     const geo = rawRing(store, ring);
@@ -245,7 +181,6 @@ export function allRingsFinite(shape: Shape, store: VertexStore): boolean {
   return true;
 }
 
-/** No resolvable ring self-intersects (each is a simple polygon). */
 export function noRingSelfIntersects(shape: Shape, store: VertexStore): boolean {
   for (const ring of shape.rings) {
     const geo = rawRing(store, ring);
@@ -255,18 +190,9 @@ export function noRingSelfIntersects(shape: Shape, store: VertexStore): boolean 
   return true;
 }
 
-// ===========================================================================
-// 7. THIRD CAMPAIGN (seed=2004) — focal brief: richer multi-child geometry,
-//    save->load identity, and op∘inverse metamorphic laws.
-//
-// The campaign-1/2 geometry generator only ever produces ONE hole per territory
-// and ONE enclave per hole. The defect class this guards (deletion
-// MANUFACTURING an overlap by absorbing/lifting siblings) only fires when a ring
-// has MULTIPLE same-parent siblings. This campaign therefore generates trees
-// with up to 3 holes per territory and up to 3 enclaves per hole, all laid out
-// in disjoint sub-columns so the starting shape is geometry-valid by
-// construction, then asserts the full invariant bundle survives every deletion.
-// ===========================================================================
+// Rich geometry (seed 2004): deletion manufacturing an overlap by absorbing/
+// lifting siblings only fires with multiple same-parent siblings, so generate
+// up to 3 holes/enclaves per parent in disjoint sub-columns.
 
 export const SEED3 = 2004;
 export const RUNS3 = 700;
@@ -279,17 +205,14 @@ export interface Rect {
   readonly halfH: number;
 }
 
-/** Split a rectangle into `n` disjoint child rectangles along the X axis, each
- * strictly inside the parent with a gutter between them so siblings never touch.
- * A child's half-height is also shrunk so it sits clear of the parent's top/
- * bottom edge. Returns [] for n<=0. Geometry-valid by construction. */
+/** Split into `n` disjoint child rectangles strictly inside the parent, with
+ * gutters so siblings never touch and clearance from the top/bottom edge. */
 export function disjointChildRects(parent: Rect, n: number): readonly Rect[] {
   if (n <= 0) return [];
-  // Usable interior width with a margin on each side and gutters between cells.
   const margin = parent.halfW * 0.15;
   const innerHalfW = parent.halfW - margin;
   const cellWidth = (2 * innerHalfW) / n;
-  const childHalfW = cellWidth * 0.3; // leaves a gutter (cell is 0.6 filled)
+  const childHalfW = cellWidth * 0.3;
   const childHalfH = parent.halfH * 0.4;
   const out: Rect[] = [];
   for (let i = 0; i < n; i += 1) {
@@ -299,15 +222,12 @@ export function disjointChildRects(parent: Rect, n: number): readonly Rect[] {
   return out;
 }
 
-/** A nested plan with explicit per-level child COUNTS and rectangles. */
 export interface GeoPlan {
   readonly rect: Rect;
   readonly kind: typeof RING_KIND.Territory | typeof RING_KIND.Hole;
   readonly children: readonly GeoPlan[];
 }
 
-/** Build a geo plan: a territory rect with `holeCounts.length` holes, each hole
- * carrying that many enclaves, each enclave carrying `enclaveHoles` holes. */
 export function buildTerritoryPlan(
   rect: Rect,
   holeCounts: readonly number[],
@@ -331,7 +251,6 @@ export function buildTerritoryPlan(
   return { rect, kind: RING_KIND.Territory, children: holes };
 }
 
-/** Materialize a GeoPlan into rings + vertices with globally-unique IDs. */
 export function materializePlan(
   plan: GeoPlan,
   parentId: RingId | undefined,
@@ -348,16 +267,12 @@ export function materializePlan(
   }
 }
 
-/** Rich geometry generator: multiple top-level territories in disjoint longitude
- * bands; each territory has 0..3 holes; each hole has 0..3 enclaves; each enclave
- * has 0..2 inner holes. Geometry-valid by construction. */
 export function richGeoShapeArb(): fc.Arbitrary<GeoShape> {
   return fc
     .array(
       fc.record({
         halfW: fc.double({ min: 10, max: 16, noNaN: true, noDefaultInfinity: true }),
         halfH: fc.double({ min: 10, max: 16, noNaN: true, noDefaultInfinity: true }),
-        // For each hole: how many enclaves it has (length => number of holes).
         holeCounts: fc.array(fc.integer({ min: 0, max: 3 }), { minLength: 0, maxLength: 3 }),
         enclaveHoles: fc.integer({ min: 0, max: 2 }),
       }),
@@ -368,8 +283,7 @@ export function richGeoShapeArb(): fc.Arbitrary<GeoShape> {
       const vertices: { id: VertexId; lon: number; lat: number }[] = [];
       let counter = 0;
       const fresh = (): RingId => asRingId(`x${counter++}`);
-      // Disjoint longitude bands, wide enough (80 apart) that top territories of
-      // half-width <=16 never touch.
+      // Bands 80 apart: top territories of half-width <=16 never touch.
       let bandCenter = -160;
       for (const spec of specs) {
         const rect: Rect = { cx: bandCenter, cy: 0, halfW: spec.halfW, halfH: spec.halfH };
@@ -384,54 +298,25 @@ export function richGeoShapeArb(): fc.Arbitrary<GeoShape> {
     });
 }
 
-/** Serialize a shape to plain JSON-safe data and back — the structural core of a
- * save->load round-trip (the model is "plain data" by design, lesson 5.20/5.31).
- * If the in-memory model is genuinely plain, JSON.parse(JSON.stringify(x)) must
- * reproduce it exactly. A non-plain field (a class instance, a Map, a function,
- * a -0, a non-finite number) would surface here as a round-trip mismatch. */
+/** JSON round-trip (plain-data model, lesson 5.20/5.31): a non-plain field
+ * (class instance, Map, function, -0, non-finite) surfaces as a mismatch. */
 export function jsonRoundTrip<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T;
 }
 
-// ===========================================================================
-// 8. FOURTH CAMPAIGN (seed=22001) — STATEFUL edit-command stream over a
-//    (Shape, VertexStore) model, exploring a region NOT covered by campaigns
-//    1-3 (seeds 2001/2002/2004, which only ever DELETE rings).
-//
-// The brief asks for "ランダムな編集コマンド列" (a random edit-command sequence) and
-// the full invariant bundle after EVERY operation, plus the metamorphic laws
-// undo∘op = identity, op∘inverse = identity, and save∘load = identity.
-//
-// New ground vs. prior campaigns:
-//   - The model carries BOTH a shape and a mutable vertex store, and the command
-//     set includes a geometry mutation (rigid translation of a whole top-level
-//     subtree), not only structural deletion. A rigid translation by a finite
-//     offset preserves containment / non-self-intersection WITHIN a subtree and,
-//     because top-level bands start 80° apart with half-width ≤16 and the offset
-//     is clamped to ±15, never collides two bands (min gap 80-30-30 = 20 > 0).
-//     So a correct system MUST keep validateGeometry clean across the whole
-//     stream — any violation is a real defect, not a generator artifact.
-//   - undo is modelled by snapshotting state BEFORE each op and asserting the
-//     snapshot reproduces the pre-state verbatim (the editor undo contract).
-//   - op∘inverse for the translation command: translate by +d then by -d on the
-//     SAME subtree must restore the exact prior store (a true inverse pair).
-//   - save∘load identity is asserted on the live (Shape, store) state at every
-//     step, not just the initial state.
-//
-// Determinism: seed fixed to 22001, numRuns large; permanent asset, no green-fake.
-// ===========================================================================
+// Stateful edit stream (seed 22001): translating a top-level subtree by at
+// most ±15 cannot collide bands 80 apart with half-width ≤16
+// (min gap 80-30-30 = 20 > 0), so validateGeometry must stay clean.
 
 export const SEED4 = 22001;
 export const RUNS4 = 500;
 export const cfg4 = { seed: SEED4, numRuns: RUNS4 } as const;
 
-/** Live editor state: a shape plus the vertex store its rings resolve against. */
 export interface EditState {
   readonly shape: Shape;
   readonly store: VertexStore;
 }
 
-/** The set of ring IDs in `ringId`'s subtree (itself + all descendants). */
 export function subtreeRingIds(shape: Shape, ringId: RingId): ReadonlySet<RingId> {
   const childrenByParent = new Map<RingId, RingId[]>();
   for (const r of shape.rings) {
@@ -452,10 +337,8 @@ export function subtreeRingIds(shape: Shape, ringId: RingId): ReadonlySet<RingId
   return out;
 }
 
-/** Rigidly translate every vertex of every ring in `ringId`'s subtree by
- * (dLon, dLat). Returns a NEW store; the shape is unchanged (geometry lives in
- * the store, parent links in the shape). A rigid translation preserves the
- * subtree's internal containment/simplicity exactly. */
+/** Translate a subtree's vertices by (dLon, dLat) into a NEW store; the shape
+ * is unchanged (geometry lives in the store, parent links in the shape). */
 export function translateSubtree(
   state: EditState,
   ringId: RingId,
@@ -481,8 +364,6 @@ export function translateSubtree(
   return store;
 }
 
-/** Serialize the whole editor state (shape + store as an array) and back — the
- * structural save→load round-trip over the LIVE state at any step. */
 export function saveLoadState(state: EditState): EditState {
   const savedShape = JSON.parse(JSON.stringify(state.shape)) as Shape;
   const vertexArray = [...state.store.byId.values()].map((v) => ({
@@ -495,19 +376,13 @@ export function saveLoadState(state: EditState): EditState {
   return { shape: savedShape, store: createVertexStore(reloadedVertices) };
 }
 
-/** The full focal invariant bundle for one (shape, store) state. */
 export function assertFullBundle(state: EditState): void {
-  // alternation + acyclic + unique + finite-depth forest
   assertStructurallyValid(state.shape);
-  // coordinates never NaN/Infinity
   expect(storeFinite(state.store)).toBe(true);
   expect(allRingsFinite(state.shape, state.store)).toBe(true);
-  // non self-intersection
   expect(noRingSelfIntersects(state.shape, state.store)).toBe(true);
-  // valid containment / sibling & enclave non-overlap
   expect(validateGeometry(state.shape, state.store).violations).toEqual([]);
-  // selection validity: a non-empty valid forest always exposes a selectable
-  // top-level territory, and childrenOf agrees with the stored parent links.
+  // childrenOf must agree with the stored parent links.
   if (state.shape.rings.length > 0) {
     expect(state.shape.rings.filter(isTopLevelRing).length).toBeGreaterThan(0);
   }
@@ -516,7 +391,6 @@ export function assertFullBundle(state: EditState): void {
       expect(k.parentRingId).toBe(r.id);
     }
   }
-  // save -> load = identity over the LIVE state at this step.
   const reloaded = saveLoadState(state);
   expect(reloaded.shape).toEqual(state.shape);
   for (const v of state.store.byId.values()) {
@@ -527,7 +401,6 @@ export function assertFullBundle(state: EditState): void {
   }
 }
 
-/** A generated edit command, resolved against the current state at run time. */
 export type EditCommand =
   | { readonly tag: 'delete'; readonly sel: number }
   | {
@@ -572,46 +445,10 @@ export function pickAny(shape: Shape, sel: number): RingId | undefined {
   return shape.rings[idx]?.id;
 }
 
-// ===========================================================================
-// 9. FIFTH CAMPAIGN (seed=22002) — NEW exploration: a richer stateful edit
-//    stream that exercises interactions NONE of campaigns 1-4 reach.
-//
-// Prior campaigns translated ONLY top-level subtrees (campaign 22001) and only
-// ever DELETED or rigidly moved a top band. This campaign adds three genuinely
-// new command/interaction classes, then asserts the full focal invariant bundle
-// after EVERY operation plus the metamorphic laws (undo∘op = identity,
-// op∘inverse = identity, save∘load = identity):
-//
-//   (a) TRANSLATE-ANY-SUBTREE within a tiny clearance: move an ARBITRARY ring's
-//       subtree (an enclave or even a single hole — not just a top band) by an
-//       offset small enough to stay inside the parent's gutter. The rich
-//       generator leaves a known clearance (hole half-W = 0.3*cell, parent inner
-//       half-W = parent.halfW-margin), so a sub-degree rigid nudge can never push
-//       an enclave out of its hole nor make two siblings touch. A correct system
-//       MUST keep validateGeometry clean; any violation is a real re-link/contain
-//       defect — NOT a generator artifact.
-//   (b) EXTRACT-SUBTREE (a "promote to its own feature" structural move): lift a
-//       chosen ring to top-level by clearing its parent link and dropping every
-//       ring NOT in its subtree, re-rooting the chosen ring. The closure law
-//       under test: a subtree of a valid alternating forest, re-rooted, is itself
-//       a valid alternating forest with consistent depths — and if the chosen
-//       root was a HOLE (alternation would break at top level), the system's
-//       validators must FLAG it rather than silently accept it. This is the
-//       sub-shape closure / role-at-root interaction no prior campaign probed.
-//   (c) DELETE-DESCENDANTS-FIRST ordering vs. DELETE-ANCESTOR-FIRST: deleting a
-//       whole subtree leaf-up must reach the same surviving forest as deleting
-//       its root once (a confluence/metamorphic law on overlapping ancestry,
-//       complementing campaign 2004's DISJOINT-subtree order independence).
-//
-// Determinism: seed fixed to 22002, numRuns large; permanent asset, no green-fake.
-// ===========================================================================
-
 export const SEED5 = 22002;
 export const RUNS5 = 400;
 export const cfg5 = { seed: SEED5, numRuns: RUNS5 } as const;
 
-/** Rigidly translate an ARBITRARY ring's subtree (mirror of translateSubtree but
- * accepting any ring id, used to nudge enclaves/holes, not only top bands). */
 export function translateAnySubtree(
   state: EditState,
   ringId: RingId,
@@ -621,26 +458,15 @@ export function translateAnySubtree(
   return translateSubtree(state, ringId, dLon, dLat);
 }
 
-/**
- * Extract a TERRITORY `rootId`'s subtree into a standalone shape: keep only rings
- * in the subtree, and re-root the chosen territory by clearing its parent link.
- *
- * This is the "promote an enclave/territory to its own feature" operation. It is
- * only well-defined for a TERRITORY root: a territory's children are holes, and a
- * top-level territory with those same hole children is still a valid alternating
- * forest (the role at the new root — territory — is exactly what a top-level ring
- * must be). Re-rooting a HOLE would instead require dropping it and lifting its
- * (territory) children, which is the DELETION operation, not extraction — so this
- * helper is intentionally restricted to territory roots and callers must pass one.
- */
+/** Extract a TERRITORY subtree as a standalone shape, re-rooted. Territory
+ * roots only: re-rooting a hole would need lifting its territory children,
+ * which is deletion, not extraction. Callers must pass a territory. */
 export function extractTerritorySubtree(shape: Shape, rootId: RingId): Shape {
   const ids = subtreeRingIds(shape, rootId);
   const out: Ring[] = [];
   for (const r of shape.rings) {
     if (!ids.has(r.id)) continue;
     if (r.id === rootId) {
-      // Re-root the territory: drop its parent link, keep its vertices. (Caller
-      // guarantees r is a territory, so this preserves the kind and alternation.)
       out.push(createTerritoryRing(r.id, r.vertexIds, undefined));
       continue;
     }
@@ -649,9 +475,8 @@ export function extractTerritorySubtree(shape: Shape, rootId: RingId): Shape {
   return createShape(out);
 }
 
-/** Pick a TERRITORY ring id from a shape via a [0,1) selector; undefined if the
- * shape has no territory (only possible for an empty / all-hole malformed shape;
- * a valid forest always has at least the top-level territories). */
+/** Pick a TERRITORY ring id via a [0,1) selector; undefined only for an
+ * empty / all-hole malformed shape. */
 export function pickTerritory(shape: Shape, sel: number): RingId | undefined {
   const territories = shape.rings.filter((r) => r.kind === RING_KIND.Territory);
   if (territories.length === 0) return undefined;
@@ -659,8 +484,6 @@ export function pickTerritory(shape: Shape, sel: number): RingId | undefined {
   return territories[idx]?.id;
 }
 
-/** All ring IDs reachable as descendants of `rootId` (excluding the root),
- * ordered leaf-first (deepest first) for ancestor-safe deletion. */
 export function descendantsLeafFirst(shape: Shape, rootId: RingId): readonly RingId[] {
   const ids = [...subtreeRingIds(shape, rootId)].filter((id) => id !== rootId);
   // A descendant's subtree is strictly smaller than its ancestor's, so sort by subtree size.
@@ -671,25 +494,12 @@ export function descendantsLeafFirst(shape: Shape, rootId: RingId): readonly Rin
 }
 
 /**
- * Upper CAP on a nudge (only binding for a ring that has neither a parent nor a
- * sibling, where the geometry imposes no bound of its own).
- *
- * This used to be the whole story: a single hand-picked constant justified by the
- * clearance at the SHALLOWEST level of the rich generator (territory halfW>=10 ⇒
- * gap ≈1.13). That justification does not survive nesting. Rings shrink ~0.17–0.51×
- * per level, so a level-3 inner hole sits inside a parent of halfW ≈0.29 with a
- * clearance ≈0.09 — a fifth of this constant — and the grow campaign shrinks further
- * still (each added child is 0.2× its parent). The property "a nudge within the
- * clearance preserves every invariant" was therefore being asserted for nudges that
- * are NOT within the clearance; it only stayed green because the sampled runs never
- * happened to pick a deep target together with a large offset. (Exposed when U07's
- * containment check gained its missing nested-territory half: shrinking immediately
- * walked into an offset that pushes a deep ring out of its parent — a genuine
- * violation the old bound permitted.)
- *
- * The bound is now DERIVED from the actual geometry per target ({@link nudgeClearance}),
- * which is both sound at every depth and STRONGER near the root (where it allows
- * offsets far bigger than 0.4).
+ * Upper cap on a nudge, binding only for a ring with neither parent nor
+ * sibling. A fixed 0.4 exceeds the clearance at depth (rings shrink
+ * ~0.17-0.51x per level; a level-3 inner hole has clearance ≈0.09, and
+ * grown children are 0.2x their parent), so the bound must be derived
+ * per target ({@link nudgeClearance}); a fixed bound lets a deep ring be
+ * pushed out of its parent while staying green on shallow samples.
  */
 export const NUDGE_CAP = 0.4;
 
@@ -699,8 +509,7 @@ export const NUDGE_FRACTION = 0.5;
 
 export type Bounds = { minLon: number; maxLon: number; minLat: number; maxLat: number };
 
-/** Axis-aligned bounds of a ring's whole SUBTREE (every ring in this campaign's
- * generators is an axis-aligned rectangle, so bounds are exact geometry). */
+/** Bounds of a ring's whole subtree (rectangles, so bounds are exact). */
 export function subtreeBounds(state: EditState, ringId: RingId): Bounds | undefined {
   const ids = subtreeRingIds(state.shape, ringId);
   let out: Bounds | undefined;
@@ -722,17 +531,11 @@ export function subtreeBounds(state: EditState, ringId: RingId): Bounds | undefi
 }
 
 /**
- * The largest rigid translation magnitude that PROVABLY keeps `ringId`'s subtree
- * inside its parent and clear of its siblings — the real precondition of the
- * "sub-clearance nudge" property, read off the actual rectangles instead of guessed:
- *   - vs the PARENT: the smallest of the four axis distances from the subtree's box
- *     to the parent's box, so any offset below it leaves the subtree contained;
- *   - vs each SIBLING: the LARGER of the two axis gaps between the boxes. Two boxes
- *     are disjoint as soon as ONE axis separates them, so keeping the offset below
- *     the widest separating gap keeps that axis separating (the narrow axis may
- *     close — that alone is not an overlap).
- * Non-siblings need no term: the subtree stays inside its parent, and everything
- * outside the parent is separated by the parent's own containment.
+ * Largest translation keeping the subtree inside its parent and clear of
+ * siblings, derived from the rectangles: vs the parent, the smallest axis
+ * distance to the parent box; vs each sibling, the LARGER axis gap (one
+ * separating axis suffices for disjointness). Non-siblings need no term:
+ * the subtree stays inside its parent, which separates it from the rest.
  */
 export function nudgeClearance(state: EditState, ringId: RingId): number {
   const self = subtreeBounds(state, ringId);
@@ -756,7 +559,7 @@ export function nudgeClearance(state: EditState, ringId: RingId): number {
 
   for (const other of state.shape.rings) {
     if (other.id === ringId) continue;
-    if (other.parentRingId !== parentId) continue; // siblings only
+    if (other.parentRingId !== parentId) continue;
     const o = subtreeBounds(state, other.id);
     if (o === undefined) continue;
     const gapLon = Math.max(o.minLon - self.maxLon, self.minLon - o.maxLon);
@@ -764,11 +567,10 @@ export function nudgeClearance(state: EditState, ringId: RingId): number {
     limit = Math.min(limit, Math.max(gapLon, gapLat));
   }
 
-  if (!Number.isFinite(limit)) return NUDGE_CAP; // no parent, no sibling: cap only
+  if (!Number.isFinite(limit)) return NUDGE_CAP;
   return Math.max(0, Math.min(NUDGE_CAP, limit));
 }
 
-/** Scale a generated offset FRACTION (|f| <= 1) into the target's real clearance. */
 export function scaledNudge(state: EditState, ringId: RingId, fraction: number): number {
   return fraction * NUDGE_FRACTION * nudgeClearance(state, ringId);
 }
@@ -804,46 +606,14 @@ export function editCommand5Arb(): fc.Arbitrary<EditCommand5> {
   );
 }
 
-// ===========================================================================
-// 10. SIXTH CAMPAIGN (seed=22003) — NEW exploration: edit streams that GROW the
-//     shape (ADD a hole / ADD an enclave) interleaved with delete / nudge /
-//     save-load, PLUS an ascending non-duplicate ANCHOR series carried alongside
-//     the (shape, store) state.
-//
-// Every prior campaign (seeds 2001/2002/2004/22001/22002) only ever SHRINKS or
-// rigidly MOVES the shape — none of them ADDS a ring, so the add-then-validate
-// re-link path and the "newly created hole must be contained + sibling-disjoint"
-// geometry path were never exercised by this file. This campaign closes that gap
-// and also adds the brief's explicit "錨列の昇順・非重複" (anchor series ascending
-// & non-duplicate) and "save->load=恒等" laws over a combined editor state.
-//
-// New ground vs. campaigns 1-5:
-//   (a) ADD-HOLE: punch a fresh, strictly-smaller, centered hole into a LEAF
-//       TERRITORY (a territory with no existing children). Centered + 0.2× the
-//       parent half-size keeps it strictly inside with no sibling to overlap, so
-//       a correct system MUST keep validateGeometry clean; any violation is a real
-//       containment/re-link defect, not a generator artifact.
-//   (b) ADD-ENCLAVE: the mirror — drop a fresh, strictly-smaller, centered
-//       territory (enclave) into a LEAF HOLE, preserving hole→territory
-//       alternation and containment.
-//   (c) ANCHOR SERIES: a sorted, duplicate-free list of integer anchor positions
-//       (the temporal-axis ordering the spec FR-54 anchors live on). Insert keeps
-//       it strictly ascending and unique; remove keeps it sorted; both must round-
-//       trip through save→load. Asserted after EVERY command in the stream.
-//   (d) Metamorphic laws on the GROWN state: undo∘add = delete-of-the-added-ring
-//       (the added ring is removed and the prior forest restored), op∘inverse for
-//       the nudge, and save∘load = identity over the full (shape, store, anchors)
-//       triple.
-//
-// Determinism: seed fixed to 22003, numRuns large; permanent asset, no green-fake.
-// ===========================================================================
+// Grow stream (seed 22003): add a centered hole/enclave at 0.2x the leaf
+// parent's half-size (strictly contained, no sibling), plus an ascending
+// duplicate-free anchor series (FR-54) carried alongside the state.
 
 export const SEED6 = 22003;
 export const RUNS6 = 350;
 export const cfg6 = { seed: SEED6, numRuns: RUNS6 } as const;
 
-/** Axis-aligned bounds of a ring resolved against the store (the rich generator
- * builds axis-aligned rectangles, so min/max over the vertices is the rect). */
 export function ringBounds(
   store: VertexStore,
   ring: Ring,
@@ -866,14 +636,12 @@ export function ringBounds(
   return { minLon, maxLon, minLat, maxLat };
 }
 
-/** A ring is a LEAF iff it has no children in the shape. */
 export function isLeafRing(shape: Shape, ringId: RingId): boolean {
   return childrenOf(shape, ringId).length === 0;
 }
 
-/** The combined editor state for campaign 6: a shape, its store, a monotonically
- * increasing fresh-id counter (so added rings/vertices never collide), and an
- * ascending duplicate-free anchor-position series. */
+/** Grow state: shape, store, fresh-id counter (added ids never collide),
+ * and an ascending duplicate-free anchor series. */
 export interface GrowState {
   readonly shape: Shape;
   readonly store: VertexStore;
@@ -881,36 +649,31 @@ export interface GrowState {
   readonly anchors: readonly number[];
 }
 
-/** The anchor series is strictly ascending (=> also duplicate-free). */
 export function anchorsAscendingUnique(anchors: readonly number[]): boolean {
   for (let i = 1; i < anchors.length; i += 1) {
     const prev = anchors[i - 1];
     const cur = anchors[i];
     if (prev === undefined || cur === undefined) return false;
-    if (!(cur > prev)) return false; // not strictly increasing => duplicate or out of order
+    if (!(cur > prev)) return false;
   }
   return true;
 }
 
-/** Insert `value` into a sorted unique list, keeping it sorted & unique. A value
- * already present is a no-op (set semantics: the temporal axis has at most one
- * anchor per position). */
+/** Insert keeping the list sorted & unique; an existing value is a no-op
+ * (at most one anchor per position). */
 export function insertAnchor(anchors: readonly number[], value: number): readonly number[] {
   if (anchors.includes(value)) return anchors;
   const out = [...anchors, value].sort((a, b) => a - b);
   return out;
 }
 
-/** Remove the anchor at sorted index `idx` (no-op if out of range). */
 export function removeAnchorAt(anchors: readonly number[], idx: number): readonly number[] {
   if (idx < 0 || idx >= anchors.length) return anchors;
   return anchors.filter((_, i) => i !== idx);
 }
 
-/** Add a centered, strictly-smaller HOLE into a LEAF TERRITORY. Returns the new
- * state plus the added ring id, or undefined if `territoryId` is not an
- * addable leaf territory (no children, resolvable bounds). The hole is 0.2× the
- * territory half-size, centered, so it is strictly contained with no sibling. */
+/** Add a centered hole at 0.2x into a LEAF territory; undefined if not an
+ * addable leaf territory (no children, resolvable bounds). */
 export function addHoleToLeafTerritory(
   state: GrowState,
   territoryId: RingId,
@@ -924,7 +687,7 @@ export function addHoleToLeafTerritory(
   const cy = (b.minLat + b.maxLat) / 2;
   const halfW = ((b.maxLon - b.minLon) / 2) * 0.2;
   const halfH = ((b.maxLat - b.minLat) / 2) * 0.2;
-  if (!(halfW > 0) || !(halfH > 0)) return undefined; // degenerate parent, skip
+  if (!(halfW > 0) || !(halfH > 0)) return undefined;
 
   const counter = state.nextId;
   const addedId = asRingId(`add${counter}`);
@@ -941,9 +704,6 @@ export function addHoleToLeafTerritory(
   };
 }
 
-/** Add a centered, strictly-smaller ENCLAVE (territory) into a LEAF HOLE — the
- * mirror of {@link addHoleToLeafTerritory}, preserving hole→territory alternation
- * and containment. */
 export function addEnclaveToLeafHole(
   state: GrowState,
   holeId: RingId,
@@ -974,7 +734,6 @@ export function addEnclaveToLeafHole(
   };
 }
 
-/** Save→load the combined GrowState (shape + store + anchors) and back. */
 export function saveLoadGrowState(state: GrowState): GrowState {
   const reloadedShapeStore = saveLoadState({ shape: state.shape, store: state.store });
   const reloadedAnchors = JSON.parse(JSON.stringify(state.anchors)) as readonly number[];
@@ -986,14 +745,9 @@ export function saveLoadGrowState(state: GrowState): GrowState {
   };
 }
 
-/** Full focal invariant bundle for a GrowState: the (shape, store) bundle PLUS
- * the anchor-series ascending/non-duplicate law and the combined save→load
- * identity. */
 export function assertGrowBundle(state: GrowState): void {
   assertFullBundle({ shape: state.shape, store: state.store });
-  // Anchor series: strictly ascending => sorted AND duplicate-free (FR-54).
   expect(anchorsAscendingUnique(state.anchors)).toBe(true);
-  // save → load = identity over the full triple.
   const reloaded = saveLoadGrowState(state);
   expect(reloaded.shape).toEqual(state.shape);
   expect(reloaded.anchors).toEqual(state.anchors);
@@ -1005,7 +759,6 @@ export function assertGrowBundle(state: GrowState): void {
   }
 }
 
-/** A sixth-campaign edit command. */
 export type EditCommand6 =
   | { readonly tag: 'add-hole'; readonly sel: number }
   | { readonly tag: 'add-enclave'; readonly sel: number }
@@ -1036,66 +789,29 @@ export function editCommand6Arb(): fc.Arbitrary<EditCommand6> {
   );
 }
 
-// ===========================================================================
-// 11. SEVENTH CAMPAIGN (seed=22004) — NEW exploration (bughunt run #2).
-//
-// Distinct from the prior six campaigns (seeds 2001/2002/2004/22001/22002/
-// 22003) in BOTH the seed and the operation set. Prior campaigns covered:
-// delete (all), rigid translate of a top/any subtree, extract-territory,
-// leaf-first deletion confluence, add-hole / add-enclave, and an anchor series.
-// This run adds operation/interaction classes none of them reach, and carries a
-// LIVE SELECTION across the whole stream so the brief's "選択が常に有効" law is
-// asserted after EVERY operation (no prior campaign carried a selection):
-//
-//   (a) SCALE-SUBTREE about its own centroid by a factor k ∈ [0.5, 1.0): a
-//       contraction toward the centroid. Shrinking a subtree rigidly toward its
-//       own centroid keeps every contained child contained (a point inside a
-//       rectangle stays inside when the whole rectangle shrinks toward an
-//       interior centroid) and keeps disjoint siblings disjoint (each shrinks
-//       within its own cell). So a correct system MUST keep validateGeometry
-//       clean; any violation is a real re-link/containment defect. op∘inverse:
-//       scaling the SAME subtree back by 1/k restores coordinates within a tight
-//       float epsilon (multiply-then-divide is not bit-exact).
-//   (b) LIVE SELECTION re-resolution: the editor holds a selected ring id.
-//       After every command the selection contract must hold — the selected id
-//       is EITHER still present in the shape (a valid selectable ring) OR has
-//       been re-resolved (to undefined, i.e. "nothing selected") because its
-//       ring was deleted/absorbed. It must NEVER point at a ring absent from the
-//       shape (a dangling selection — the analogue of a dangling parent for the
-//       UI layer). We model the re-resolution explicitly and assert it.
-//   (c) FULL-STREAM UNDO: a snapshot is taken (via save→load) BEFORE each
-//       command; after the command we assert that the snapshot still reproduces
-//       the exact pre-command state (undo∘op = identity for delete, scale,
-//       save-load, and the absent-delete no-op alike).
-//   (d) save→load = identity over the (shape, store, selection) triple at every
-//       step, including the selection field.
-//
-// Determinism: seed fixed to 22004, numRuns large; permanent asset, no green-fake.
-// ===========================================================================
+// Scale + selection stream (seed 22004): contracting a subtree toward its
+// centroid keeps children contained and siblings disjoint; scaling back by
+// 1/k restores coordinates only within a float epsilon (not bit-exact).
+// A selection must never dangle after its ring is deleted/absorbed.
 
 export const SEED7 = 22004;
 export const RUNS7 = 450;
 export const cfg7 = { seed: SEED7, numRuns: RUNS7 } as const;
 
-/** A live editor state that carries a SELECTION alongside the shape + store. The
- * selection is a ring id or undefined ("nothing selected"). */
 export interface SelState {
   readonly shape: Shape;
   readonly store: VertexStore;
   readonly selected: RingId | undefined;
 }
 
-/** The selection contract: a selection is valid iff it is undefined OR points at
- * a ring actually present in the shape. A selection that survived a deletion of
- * its ring (dangling) is INVALID — the bug class this law guards against. */
+/** Selection validity: undefined, or a ring present in the shape. */
 export function selectionValid(state: SelState): boolean {
   if (state.selected === undefined) return true;
   return state.shape.rings.some((r) => r.id === state.selected);
 }
 
-/** Re-resolve a selection after a structural edit: keep it if its ring is still
- * present, otherwise clear it (undefined). This is the editor's documented
- * "selection follows the model" behavior — never leave a dangling selection. */
+/** Re-resolve a selection after an edit: keep it if present, else clear it
+ * (never leave a dangling selection). */
 export function reresolveSelection(
   shape: Shape,
   selected: RingId | undefined,
@@ -1104,8 +820,6 @@ export function reresolveSelection(
   return shape.rings.some((r) => r.id === selected) ? selected : undefined;
 }
 
-/** Centroid (mean of all subtree vertices) of `ringId`'s subtree in the store.
- * Returns undefined if the subtree has no resolvable vertex. */
 export function subtreeCentroid(
   state: SelState,
   ringId: RingId,
@@ -1131,11 +845,8 @@ export function subtreeCentroid(
   return { lon: sumLon / n, lat: sumLat / n };
 }
 
-/** Scale every vertex of `ringId`'s subtree about a fixed center by factor k
- * (c + k*(p-c)). Returns a NEW store; the shape (parent links) is unchanged. A
- * contraction (k<1) toward an interior center preserves containment + disjointness.
- * The center is passed in (the subtree's centroid, captured BEFORE scaling) so the
- * forward and inverse scale share the SAME pivot — a true op∘inverse pair. */
+/** Scale a subtree about a fixed center by k into a NEW store. The center
+ * is captured before scaling so forward/inverse share the same pivot. */
 export function scaleSubtreeAbout(
   state: SelState,
   ringId: RingId,
@@ -1164,7 +875,6 @@ export function scaleSubtreeAbout(
   return store;
 }
 
-/** Save→load the (shape, store, selection) triple and back. */
 export function saveLoadSelState(state: SelState): SelState {
   const reloaded = saveLoadState({ shape: state.shape, store: state.store });
   // The selection is a primitive id (string brand); round-trip it as JSON too so
@@ -1177,20 +887,14 @@ export function saveLoadSelState(state: SelState): SelState {
   };
 }
 
-/** Full focal bundle for a SelState: the (shape, store) bundle PLUS the selection
- * validity law and the (shape, store, selection) save→load identity. */
 export function assertSelBundle(state: SelState): void {
   assertFullBundle({ shape: state.shape, store: state.store });
-  // SELECTION is always valid: undefined, or a ring present in the shape. Never
-  // dangling.
   expect(selectionValid(state)).toBe(true);
-  // save → load = identity over the full triple (including the selection).
   const reloaded = saveLoadSelState(state);
   expect(reloaded.shape).toEqual(state.shape);
   expect(reloaded.selected).toEqual(state.selected);
 }
 
-/** A seventh-campaign edit command. */
 export type EditCommand7 =
   | { readonly tag: 'select'; readonly sel: number }
   | { readonly tag: 'delete-selected' }
@@ -1216,56 +920,15 @@ export function editCommand7Arb(): fc.Arbitrary<EditCommand7> {
   );
 }
 
-// ===========================================================================
-// 12. EIGHTH CAMPAIGN (seed=32002) — NEW exploration (bughunt run #3).
-//
-// Distinct from ALL seven prior campaigns (seeds 2001/2002/2004/22001/22002/
-// 22003/22004) in BOTH the seed AND the operation set / generators. The brief
-// for this run asks for a *different exploration* from the previous seeds
-// (1000-6000 / 21000-26000 are explicitly excluded; this file's prior seeds are
-// the 2xxx / 22xxx ranges). Two genuinely new ingredients here:
-//
-//   (1) Two new RIGID-MOTION transforms not used by any prior campaign:
-//       - ROTATE-TOP-SUBTREE: rotate a whole top-level band about its own
-//         centroid by an arbitrary angle. Rotation is an isometry, so it
-//         preserves every ring's simplicity AND the internal containment of the
-//         whole subtree exactly (a child rectangle inside a parent rectangle
-//         stays inside when the WHOLE band rotates rigidly about a shared
-//         pivot). Top bands start 80° apart; even the worst-case rotated
-//         half-diagonal of a half-width/height ≤16 rectangle is 16·√2 ≈ 22.6, so
-//         two bands' rotated extents (≤45.3 wide) never reach the 80° gap — no
-//         enclave-overlap is manufactured. A correct system MUST keep
-//         validateGeometry clean; any violation is a real re-link/containment
-//         defect, not a generator artifact. op∘inverse: rotate back by −θ about
-//         the SAME captured pivot restores coordinates within a tight epsilon.
-//       - REFLECT-TOP-SUBTREE: reflect a whole top-level band across the
-//         vertical line through its centroid (lon → 2·cx − lon). A reflection is
-//         an isometry confined to the band's own bounding box, so it likewise
-//         preserves simplicity + internal containment and cannot reach a
-//         neighbouring band. It is its OWN inverse (reflect twice = identity),
-//         giving an exact op∘op = identity law (not merely within epsilon — a
-//         reflection about a fixed axis is bit-exact: 2·cx − (2·cx − x) = x for
-//         the small finite magnitudes here, asserted with a tight epsilon to be
-//         safe against any rounding).
-//
-//   (2) The FIRST campaign to carry BOTH a live SELECTION *and* an ascending
-//       duplicate-free ANCHOR series in the SAME state (campaign 6 had anchors
-//       but no selection; campaign 7 had a selection but no anchors). After
-//       EVERY command this asserts the full focal bundle PLUS: selection is
-//       never dangling, the anchor series stays strictly ascending & unique, and
-//       save→load is the identity over the WHOLE (shape, store, selection,
-//       anchors) quadruple.
-//
-// Determinism: seed fixed to 32002, numRuns large; permanent asset, no green-fake.
-// ===========================================================================
+// Rotate/reflect stream (seed 32002): bands start 80 apart and a rotated
+// half-width/height ≤16 rectangle has half-diagonal 16·√2 ≈ 22.6, so two
+// bands' extents (≤45.3) never reach across the gap. Reflection is its own
+// inverse; assert with a tight epsilon against rounding.
 
 export const SEED8 = 32002;
 export const RUNS8 = 500;
 export const cfg8 = { seed: SEED8, numRuns: RUNS8 } as const;
 
-/** The combined editor state for campaign 8: shape + store + a live selection +
- * an ascending duplicate-free anchor series + a fresh-id counter. The first
- * state in this file to carry a selection AND an anchor series together. */
 export interface FullState {
   readonly shape: Shape;
   readonly store: VertexStore;
@@ -1273,10 +936,8 @@ export interface FullState {
   readonly anchors: readonly number[];
 }
 
-/** Rotate every vertex of `ringId`'s subtree about a fixed pivot by `angle`
- * radians (a rigid isometry). Returns a NEW store; the shape (parent links) is
- * unchanged. The pivot is passed in (captured BEFORE the rotation) so the forward
- * and inverse rotation share the SAME center — a true op∘inverse pair. */
+/** Rotate a subtree about a fixed pivot into a NEW store; the pivot is
+ * captured before rotation so forward/inverse share the same center. */
 export function rotateSubtreeAbout(
   state: FullState,
   ringId: RingId,
@@ -1306,9 +967,7 @@ export function rotateSubtreeAbout(
   return store;
 }
 
-/** Reflect every vertex of `ringId`'s subtree across the vertical line lon = axisLon
- * (lon → 2·axisLon − lon; lat unchanged). A rigid isometry that is its OWN inverse
- * (reflecting twice restores the original). Returns a NEW store; shape unchanged. */
+/** Reflect a subtree across lon = axisLon into a NEW store; its own inverse. */
 export function reflectSubtreeAbout(
   state: FullState,
   ringId: RingId,
@@ -1333,7 +992,6 @@ export function reflectSubtreeAbout(
   return store;
 }
 
-/** Save→load the whole (shape, store, selection, anchors) quadruple and back. */
 export function saveLoadFullState(state: FullState): FullState {
   const reloaded = saveLoadState({ shape: state.shape, store: state.store });
   const reloadedSel = JSON.parse(JSON.stringify(state.selected ?? null)) as string | null;
@@ -1346,18 +1004,12 @@ export function saveLoadFullState(state: FullState): FullState {
   };
 }
 
-/** Full focal invariant bundle for a FullState: the (shape, store) bundle PLUS
- * selection validity, anchor ascending/unique, and the quadruple save→load
- * identity. */
 export function assertFullStateBundle(state: FullState): void {
   assertFullBundle({ shape: state.shape, store: state.store });
-  // SELECTION is always valid: undefined, or a ring present in the shape.
   expect(selectionValid({ shape: state.shape, store: state.store, selected: state.selected })).toBe(
     true,
   );
-  // ANCHOR series: strictly ascending => sorted AND duplicate-free (FR-54).
   expect(anchorsAscendingUnique(state.anchors)).toBe(true);
-  // save → load = identity over the full quadruple.
   const reloaded = saveLoadFullState(state);
   expect(reloaded.shape).toEqual(state.shape);
   expect(reloaded.selected).toEqual(state.selected);
@@ -1370,12 +1022,10 @@ export function assertFullStateBundle(state: FullState): void {
   }
 }
 
-/** Pick a TOP-LEVEL ring id from a [0,1) selector; undefined when none. */
 export function pickTopLevelId(shape: Shape, sel: number): RingId | undefined {
   return pickTopLevel(shape, sel);
 }
 
-/** An eighth-campaign edit command. */
 export type EditCommand8 =
   | { readonly tag: 'select'; readonly sel: number }
   | { readonly tag: 'delete-any'; readonly sel: number }
@@ -1389,7 +1039,6 @@ export type EditCommand8 =
 export function editCommand8Arb(): fc.Arbitrary<EditCommand8> {
   const sel = (): fc.Arbitrary<number> =>
     fc.double({ min: 0, max: 1, noNaN: true, noDefaultInfinity: true });
-  // Full-circle rotation angle in radians.
   const angle = (): fc.Arbitrary<number> =>
     fc.double({ min: -Math.PI, max: Math.PI, noNaN: true, noDefaultInfinity: true });
   return fc.oneof(
@@ -1404,57 +1053,17 @@ export function editCommand8Arb(): fc.Arbitrary<EditCommand8> {
   );
 }
 
-// ===========================================================================
-// 13. NINTH CAMPAIGN (seed=32003) — NEW exploration (bughunt run #3, focal seed).
-//
-// The brief for THIS run mandates a seed distinct from every prior campaign
-// (the 2xxx / 22xxx / 32002 ranges already used in this file, and the
-// 1000-6000 / 21000-26000 ranges explicitly excluded). It also asks for a NEW
-// command set / generator. Two genuinely new ingredients none of campaigns 1-8
-// exercise:
-//
-//   (1) A NON-rigid affine transform: VERTICAL SHEAR of a whole top-level band
-//       about its own centroid longitude — lat → lat + s·(lon − cx), lon
-//       unchanged. Unlike every prior transform (translate/scale/rotate/reflect,
-//       which are similarity/isometry maps), a shear is a general affine map. It
-//       is still BIJECTIVE and affine, so it maps each simple rectangle to a
-//       simple parallelogram (simplicity preserved) AND preserves containment
-//       exactly (a point inside a polygon stays inside under any invertible affine
-//       map applied to BOTH). Because it only changes lat, and top bands are
-//       separated in LON (80° apart), it can never make two bands collide. So a
-//       correct system MUST keep validateGeometry clean after a shear of a whole
-//       band; any violation is a real re-link/containment defect — NOT a generator
-//       artifact. op∘inverse: shearing the SAME band by −s restores coordinates
-//       within a tight float epsilon (multiply-add-then-subtract is not bit-exact).
-//
-//   (2) A RE-KEY (rename every ring id + vertex id by a bijection) metamorphic
-//       law: renaming all ids consistently must commute with deletion. Formally,
-//       for the bijection ρ on ids, delete(rekey_ρ(s), ρ(t)) and
-//       rekey_ρ(delete(s, t)) must be the SAME forest up to the renaming — the
-//       operation does not depend on the particular id strings, only on the graph
-//       structure (an alpha-equivalence / naming-invariance law no prior campaign
-//       probed). This catches any accidental string-order dependence inside the
-//       reorganizer (e.g. a `localeCompare` tie-break that leaks into the result).
-//
-// The state carries BOTH a live selection and an ascending duplicate-free anchor
-// series (reusing FullState), so the full focal bundle — alternation, acyclic,
-// unique ids, finite-depth forest, depth-consistency, finite coords, simplicity,
-// containment/non-overlap, selection-never-dangling, anchors ascending-unique,
-// save→load identity over the quadruple — is asserted after EVERY command.
-//
-// Determinism: seed fixed to 32003, numRuns large; permanent asset, no green-fake.
-// ===========================================================================
+// Shear + rekey stream (seed 32003): vertical shear changes only lat, and
+// bands are separated in lon, so bands cannot collide. Rekey-commutes-with-
+// delete catches accidental id-string-order dependence in the reorganizer
+// (e.g. a localeCompare tie-break).
 
 export const SEED9 = 32003;
 export const RUNS9 = 500;
 export const cfg9 = { seed: SEED9, numRuns: RUNS9 } as const;
 
-/** Vertical shear every vertex of `ringId`'s subtree about a fixed longitude
- * pivot: lat → lat + s·(lon − pivotLon), lon unchanged. A bijective affine map;
- * applied to a whole band it preserves each ring's simplicity and the band's
- * internal containment exactly. The pivot longitude is passed in (captured BEFORE
- * the shear) so the forward and inverse share the SAME axis — a true op∘inverse
- * pair. Returns a NEW store; the shape (parent links) is unchanged. */
+/** Vertical shear about a fixed longitude pivot into a NEW store; the pivot
+ * is captured before shearing so forward/inverse share the same axis. */
 export function shearSubtreeAbout(
   state: FullState,
   ringId: RingId,
@@ -1480,10 +1089,8 @@ export function shearSubtreeAbout(
   return store;
 }
 
-/** A consistent renaming (bijection) of every ring id and vertex id in an
- * (shape, store) state, plus the image of a chosen target id under that same
- * bijection. The renaming is a fixed prefix swap ("r…"/"x…"/"g…" → "Z…") that is
- * injective on the generator's id strings, so distinct ids stay distinct. */
+/** Consistent renaming of every ring/vertex id by a fixed prefix swap,
+ * injective on the generator's id strings, plus the target's image. */
 export function rekeyState(
   state: EditState,
   targetId: RingId,
@@ -1507,9 +1114,8 @@ export function rekeyState(
   };
 }
 
-/** Normalize a forest to an id-keyed structural signature, with every ring id
- * stripped of the `Z__` rekey prefix so a renamed-then-deleted forest and a
- * deleted-then-renamed forest compare equal (naming invariance). */
+/** Structural signature with the `Z__` rekey prefix stripped, so renamed
+ * and unrenamed forests compare equal. */
 export function structuralSignature(shape: Shape, stripPrefix: boolean): string {
   const strip = (id: string): string =>
     stripPrefix && id.startsWith('Z__') ? id.slice(3) : id;
@@ -1524,7 +1130,6 @@ export function structuralSignature(shape: Shape, stripPrefix: boolean): string 
   );
 }
 
-/** A ninth-campaign edit command. */
 export type EditCommand9 =
   | { readonly tag: 'select'; readonly sel: number }
   | { readonly tag: 'delete-any'; readonly sel: number }
@@ -1552,67 +1157,18 @@ export function editCommand9Arb(): fc.Arbitrary<EditCommand9> {
   );
 }
 
-// ===========================================================================
-// 14. TENTH CAMPAIGN (seed=32004) — NEW exploration (bughunt run #3, focal seed).
-//
-// The brief for THIS run mandates a seed distinct from EVERY prior campaign in
-// this file (the 2xxx / 22xxx / 32002 / 32003 ranges) AND distinct from the
-// explicitly-excluded 1000-6000 / 21000-26000 ranges, with a NEW command set /
-// generator. Three genuinely new ingredients none of campaigns 1-9 exercise:
-//
-//   (1) A NON-UNIFORM ANISOTROPIC SCALE of a whole top-level band about its own
-//       centroid: lon → cx + kx·(lon − cx), lat → cy + ky·(lat − cy), with
-//       INDEPENDENT contraction factors kx, ky ∈ [0.5, 1.0). Every prior affine
-//       campaign used a UNIFORM scale (campaign 7: single factor k about the
-//       centroid), a rotation (8), a reflection (8), or a vertical shear (9). A
-//       non-uniform diagonal scale is a distinct affine map: it maps each
-//       axis-aligned rectangle to a SMALLER axis-aligned rectangle (so simplicity
-//       is preserved), and being a bijective affine map applied to BOTH a parent
-//       and its children, it preserves containment exactly AND keeps disjoint
-//       siblings disjoint (each child shrinks within its own cell toward the
-//       shared band centroid, which lies in the band's interior). Because both
-//       factors are < 1 the band's bounding box only ever SHRINKS, so two bands
-//       80° apart can never collide. A correct system MUST therefore keep
-//       validateGeometry clean; any violation is a real re-link/containment
-//       defect — NOT a generator artifact. op∘inverse: scaling the SAME band back
-//       by (1/kx, 1/ky) about the SAME captured centroid restores coordinates
-//       within a tight float epsilon (multiply-then-divide is not bit-exact).
-//
-//   (2) A DIRECT-CHILD-ABSORPTION + referential-integrity law on the structural
-//       reorganizer that no prior campaign asserts directly. The documented
-//       contract (deleteHole / deleteTerritory) is NOT "absorb the whole subtree":
-//       deleting a ring removes the ring itself AND its DIRECT children (the holes
-//       under a deleted territory, or the enclaves under a deleted hole — these
-//       are absorbed because they have no surviving parent to punch/sit in), while
-//       GRAND-children are RE-LINKED up to the deleted ring's grandparent (lifted,
-//       not dropped). So the precise law we pin is: after delete(s, root), (a) the
-//       root is gone, (b) every DIRECT child of root in the ORIGINAL shape is gone
-//       too, and (c) NO surviving ring still references the root or any removed
-//       direct child as its parent (no dangling parent survives — 教訓5.21). Then
-//       re-deleting the (now-absent) root id is the identity. This is the correct
-//       reorganization contract, distinct from campaign 2004's twice-delete law.
-//
-//   (3) The state carries BOTH a live selection AND an ascending duplicate-free
-//       anchor series (reusing FullState), so the full focal bundle — alternation,
-//       acyclic, unique ids, finite-depth forest, depth-consistency, finite
-//       coords, simplicity, containment/non-overlap, selection-never-dangling,
-//       anchors ascending-unique, save→load identity over the quadruple — is
-//       asserted after EVERY command, plus full-stream undo (undo∘op = identity).
-//
-// Determinism: seed fixed to 32004, numRuns large; permanent asset, no green-fake.
-// ===========================================================================
+// Anisotropic-scale + absorption stream (seed 32004): both factors < 1, so
+// a band's bounding box only shrinks and bands 80 apart cannot collide.
+// Deletion removes a ring and its direct children and lifts grandchildren
+// (ring-hierarchy.ts deleteHole/deleteTerritory; 教訓5.21).
 
 export const SEED10 = 32004;
 export const RUNS10 = 450;
 export const cfg10 = { seed: SEED10, numRuns: RUNS10 } as const;
 
-/** Non-uniformly scale every vertex of `ringId`'s subtree about a fixed center by
- * INDEPENDENT factors (kx, ky): lon → cx + kx·(lon − cx), lat → cy + ky·(lat − cy).
- * Returns a NEW store; the shape (parent links) is unchanged. A diagonal affine
- * map: applied to a whole band with both factors in (0,1] it maps each
- * axis-aligned rectangle to a smaller axis-aligned rectangle (simplicity kept) and
- * preserves containment/disjointness. The center is passed in (captured BEFORE the
- * scale) so the forward and inverse share the SAME pivot — a true op∘inverse pair. */
+/** Scale a subtree by independent factors (kx, ky) about a fixed center
+ * into a NEW store; the center is captured before scaling so the inverse
+ * shares the same pivot. */
 export function scaleSubtreeAnisotropic(
   state: FullState,
   ringId: RingId,
@@ -1642,7 +1198,6 @@ export function scaleSubtreeAnisotropic(
   return store;
 }
 
-/** A tenth-campaign edit command. */
 export type EditCommand10 =
   | { readonly tag: 'select'; readonly sel: number }
   | { readonly tag: 'delete-any'; readonly sel: number }
@@ -1660,8 +1215,7 @@ export type EditCommand10 =
 export function editCommand10Arb(): fc.Arbitrary<EditCommand10> {
   const sel = (): fc.Arbitrary<number> =>
     fc.double({ min: 0, max: 1, noNaN: true, noDefaultInfinity: true });
-  // Contraction factor strictly in [0.5, 1.0): never expands, never collapses
-  // below half (keeps geometry comfortably simple and inside its cell).
+  // Contraction in [0.5, 1.0): never expands, never collapses below half.
   const factor = (): fc.Arbitrary<number> =>
     fc.double({ min: 0.5, max: 0.999, noNaN: true, noDefaultInfinity: true });
   return fc.oneof(
@@ -1675,43 +1229,9 @@ export function editCommand10Arb(): fc.Arbitrary<EditCommand10> {
   );
 }
 
-// ===========================================================================
-// CAMPAIGN 11 (seed=42001) — a fresh exploration disjoint from every earlier
-// seed in this file (2001/2002/2004, 22001-22004, 32002-32004) AND from the
-// past bughunt campaigns at 1000-6000 / 21000-26000 / 31000-36000. It adds NEW
-// command kinds / generators not exercised before here:
-//
-//   (1) COMPOSITE affine "place" of a top-level band: rotate ∘ uniform-scale
-//       about the band's OWN centroid, applied as ONE operation with a true
-//       inverse (un-rotate then un-scale about the SAME centroid). Earlier
-//       campaigns rotate, scale, shear, reflect and aniso-scale SEPARATELY;
-//       none composes a rotation with a uniform contraction as a single
-//       op∘inverse pair. A pure rotation about the centroid + a uniform
-//       contraction about the same point are each band-safe (a top-level square
-//       of half-width ≤16 has circumradius ≤16√2≈22.6 < the 40 half-gap between
-//       80-spaced bands), so their composite keeps containment / band non-
-//       overlap, and its inverse restores coordinates to a tight epsilon.
-//
-//   (2) UNIFORM scale of an ARBITRARY (possibly nested) subtree about its own
-//       centroid by a contraction factor — a true op∘inverse pair on any ring,
-//       not just a top-level band.
-//
-//   (3) REKEY-COMMUTES-WITH-DELETE checked INLINE within the live command
-//       stream (rename(delete(s)) ≡ delete(rename(s)) up to the rename
-//       prefix), rather than only as a standalone property as campaign 9 does.
-//
-//   (4) A NEW stream command mix: select / delete-selected / delete-any /
-//       place-top (composite) / uscale-any / anchor-insert / anchor-remove /
-//       save-load / rekey-commutes / delete-absent-noop — interleaved, with the
-//       full focal bundle (alternation, acyclic, unique ids, finite-depth
-//       forest, finite coords, simplicity, containment / sibling & enclave non-overlap, selection
-//       never dangling, anchors strictly ascending = sorted+unique, save→load
-//       identity over the whole quadruple) asserted after EVERY command, PLUS
-//       full-stream undo (undo∘op = identity via an independent pre-command
-//       snapshot) and the delete-absent identity at every step.
-//
-// Determinism: seed fixed to 42001, numRuns large; permanent asset, no green-fake.
-// ===========================================================================
+// Composite-place stream (seed 42001): rotate ∘ uniform-scale about the
+// band centroid; a half-width ≤16 square has circumradius ≤16√2≈22.6 <
+// the 40 half-gap between 80-spaced bands, so the composite is band-safe.
 
 export const SEED11 = 42001;
 export const RUNS11 = 600;
@@ -1720,14 +1240,8 @@ export const cfg11 = { seed: SEED11, numRuns: RUNS11 } as const;
 // give it a still-large but bounded budget so the campaign stays runnable.
 export const cfg11Stream = { seed: SEED11, numRuns: 220 } as const;
 
-/**
- * COMPOSITE rigid+similarity transform of `ringId`'s subtree about a fixed
- * center: first uniformly scale by `k` (c + k·(p−c)), then rotate the scaled
- * point about the SAME center by `angle` radians. Equivalent to applying the
- * single linear map R(angle)·(k·I) to (p−c) and re-adding c. Returns a NEW
- * store; the shape (parent links) is unchanged. The center + (k, angle) are
- * captured BEFORE the move so {@link unplaceSubtree} forms a true inverse.
- */
+/** Scale by k then rotate about the same center into a NEW store; center
+ * and (k, angle) are captured before the move so unplaceSubtree inverts it. */
 export function placeSubtree(
   state: FullState,
   ringId: RingId,
@@ -1747,10 +1261,8 @@ export function placeSubtree(
   for (const vid of moved) {
     const v = getVertex(store, vid);
     if (v === undefined) continue;
-    // scale first
     const sx = k * (v.coordinate.lon - center.lon);
     const sy = k * (v.coordinate.lat - center.lat);
-    // then rotate the scaled offset about the center
     const placed = withVertexCoordinate(
       v,
       createCoordinate(center.lon + sx * cos - sy * sin, center.lat + sx * sin + sy * cos),
@@ -1760,10 +1272,8 @@ export function placeSubtree(
   return store;
 }
 
-/** Exact inverse of {@link placeSubtree} for the SAME center / k / angle:
- * un-rotate by −angle then un-scale by 1/k. Composing place then unplace
- * restores coordinates to a tight float epsilon (the forward map is a
- * similarity, its inverse the reciprocal similarity about the same center). */
+/** Inverse of placeSubtree for the same center/k/angle: un-rotate, then
+ * un-scale; restores coordinates to a tight float epsilon. */
 export function unplaceSubtree(
   state: FullState,
   ringId: RingId,
@@ -1784,12 +1294,10 @@ export function unplaceSubtree(
   for (const vid of moved) {
     const v = getVertex(store, vid);
     if (v === undefined) continue;
-    // un-rotate first (inverse order)
     const dx = v.coordinate.lon - center.lon;
     const dy = v.coordinate.lat - center.lat;
     const rx = dx * cos - dy * sin;
     const ry = dx * sin + dy * cos;
-    // then un-scale
     const restored = withVertexCoordinate(
       v,
       createCoordinate(center.lon + invK * rx, center.lat + invK * ry),
@@ -1799,10 +1307,8 @@ export function unplaceSubtree(
   return store;
 }
 
-/** Uniform contraction of an ARBITRARY subtree about its own centroid by `k`
- * (reuses {@link scaleSubtreeAbout}); the centroid is captured here so the
- * inverse (k → 1/k about the same centroid) is exact. Returns undefined when
- * the subtree has no resolvable centroid (e.g. a vertex is missing). */
+/** Uniform contraction of any subtree about its own centroid (captured
+ * here so the inverse is exact); undefined if no resolvable centroid. */
 export function uniformScaleAnySubtree(
   state: FullState,
   ringId: RingId,
@@ -1822,7 +1328,6 @@ export function uniformScaleAnySubtree(
   return { store, center };
 }
 
-/** An eleventh-campaign edit command. */
 export type EditCommand11 =
   | { readonly tag: 'select'; readonly sel: number }
   | { readonly tag: 'delete-selected' }
@@ -1843,9 +1348,7 @@ export type EditCommand11 =
 export function editCommand11Arb(): fc.Arbitrary<EditCommand11> {
   const sel = (): fc.Arbitrary<number> =>
     fc.double({ min: 0, max: 1, noNaN: true, noDefaultInfinity: true });
-  // Uniform contraction strictly in [0.5, 1.0): never expands (which could push a
-  // band out of its cell or a subtree past its parent), never collapses below
-  // half (keeps each rectangle comfortably non-degenerate / simple).
+  // Contraction in [0.5, 1.0): never expands past parent/cell, never below half.
   const factor = (): fc.Arbitrary<number> =>
     fc.double({ min: 0.5, max: 0.999, noNaN: true, noDefaultInfinity: true });
   const angle = (): fc.Arbitrary<number> =>

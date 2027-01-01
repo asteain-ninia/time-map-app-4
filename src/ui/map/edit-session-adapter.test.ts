@@ -1,12 +1,13 @@
 // U40↔U24 integration — 受け入れ基準9 / 教訓5.7「ロジックがあっても UI から呼ばれず
 // 機能しない状態を作らない」.
 //
-// This fixes the contract the review flagged as missing: a real edit-mode pointer
+// A real edit-mode pointer
 // gesture, routed by the PointerDispatcher through the EditSessionPort adapter,
 // MUST actually run U24's completion trigger (prepareRelease → U13). We assert the
 // U13 pipeline ran (time check + spatial detect + one command) — i.e. the confirm
 // is reached from the UI, not only from the domain.
 
+import { immediateSteps } from '../../test-support/immediate-steps';
 import { describe, expect, it } from 'vitest';
 
 import { PointerDispatcher, type NormalizedPointer } from './PointerDispatcher';
@@ -72,7 +73,7 @@ function recordingPorts(log: PortLog): ConsistencyPorts<FakeState, FeatureSnapsh
       log.detectSpatial += 1;
       return [];
     },
-    applyResolution: (state) => state,
+    applyResolutionSteps: immediateSteps((state) => { return state; }),
     makeCommand: () => {
       log.makeCommand += 1;
       return fakeCommand();
@@ -185,11 +186,11 @@ describe('edit-mode vertex drag drives U24 prepareRelease from the UI (受け入
     expect(dispatcher.activeCount).toBe(0);
   });
 
-  // 受け入れ基準9 / 教訓5.24 / 5.30 — the BLOCKER regression: a 1–3px sub-threshold
+  // 受け入れ基準9 / 教訓5.24 / 5.30: a 1–3px sub-threshold
   // press jitters below DRAG_THRESHOLD_PX (4), so the dispatcher / U22 treat it as a
-  // CLICK. After quantization that 1–3px maps to a NON-zero world delta, so the old
-  // isNoOp()/prepareRelease() world-equality guard would have committed a ghost edit
-  // and pushed an undo. Honouring wasDrag in release makes U24 agree with the single
+  // CLICK. After quantization that 1–3px maps to a NON-zero world delta, so a
+  // world-equality guard in isNoOp()/prepareRelease() would commit a ghost edit
+  // and push an undo. Honouring wasDrag in release makes U24 agree with the single
   // threshold: a sub-threshold press is a click → NO confirm, NO U13, NO undo.
   it.each([1, 2, 3])(
     'a %dpx sub-threshold press on a vertex is a click — no U13 run, no ghost undo',
@@ -231,7 +232,7 @@ describe('edit-mode vertex drag drives U24 prepareRelease from the UI (受け入
     expect(outcomes).toHaveLength(0);
   });
 
-  // 増分 8A の手直し（設計書 §E.1 V9「ドラッグ中は Escape で元の位置へ」/ 設計適合 2-5）: Escape
+  // 設計書 §E.1 V9「ドラッグ中は Escape で元の位置へ」: Escape
   // が呼ぶ処理。取り消したあとに届く解放では何も確定しない。
   it('cancelSelectEdit: ドラッグ中に取り消すと何も確定せず、そのあとの解放も確定しない', () => {
     const previews: (DragSession | null)[] = [];
@@ -607,7 +608,7 @@ describe('edit-mode edge-handle drag drives an EdgeAdd session (FR-87)', () => {
     expect(dispatcher.activeCount).toBe(0);
   });
 
-  // 増分 8A（N-06）: 辺の中点の印は **クリック**でも頂点が増える。
+  // N-06: 辺の中点の印は **クリック**でも頂点が増える。
   it('増分 8A: 中点の印をクリックすると、辺のちょうど中点に頂点を足して 1 回だけ確定する', () => {
     const MID: WorldCoordinate = { lon: 55, lat: 66 };
     const { dispatcher, log, outcomes, sessions } = edgeSetup({ edgeClickPoint: () => MID });

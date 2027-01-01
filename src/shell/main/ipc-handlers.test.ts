@@ -9,7 +9,7 @@ import { serialize } from '../../domain/persistence/serialize';
 import { richValidProject } from '../../domain/persistence/fixtures';
 import { MAX_BASE_MAP_IMAGE_BYTES } from '../../domain/basemap/index';
 import { BASEMAP_ENTRY, MANIFEST_ENTRY } from '../io/entry-paths';
-import { buildTmap, readTmap } from '../io/tmap';
+import { buildTmap, MAX_TMAP_BYTES, readTmap } from '../io/tmap';
 import {
   DEFAULT_APP_PREFS,
   IPC_CHANNEL,
@@ -82,7 +82,7 @@ function makeDeps(overrides: Partial<IpcDeps> = {}): {
   let pending: PendingLoadEntry | undefined;
   let tokenSeq = 0;
   let loadCommitCount = 0;
-  // 増分 8D: 世代の一覧で渡した id の表と、世代から戻した元のファイル。
+  // 世代の一覧で渡した id の表と、世代から戻した元のファイル。
   let issued: ReadonlyMap<string, IssuedBackup> = new Map();
   let restored: string | undefined;
   let candidate: string | undefined;
@@ -600,8 +600,9 @@ describe('handlers take shared args and return shared return types (受け入れ
   });
 
   it('F5: OpenImage returns read-failed (not a reject) when the PICKER itself fails', async () => {
-    // The dialog port throwing must resolve read-failed across IPC, not reject. Regression: the dialog await used
-    // to sit OUTSIDE the try, so a picker rejection propagated across the IPC boundary.
+    // The dialog port throwing must resolve read-failed across IPC, not reject:
+    // if the dialog await sat OUTSIDE the try, a picker rejection would propagate
+    // across the IPC boundary.
     const { deps } = makeDeps({
       dialog: {
         showSaveDialog: vi.fn(async () => undefined),
@@ -774,7 +775,7 @@ describe('UC1 round-2: 読み込み先はコミットされて初めて保存宛
     expect(deps.currentPath.get()).toBe('/A.gimoza');
   });
 
-  // B206（横断レビュー 2026-11-21 の疑い 11）: 照合に合わないコミットを黙って捨てると、描画側は新しい
+  // B206: 照合に合わないコミットを黙って捨てると、描画側は新しい
   // ファイルを保存先と思い込み、主プロセスは前のファイルを指したままになる。結果を返して描画側に伝える。
   it('保存先を移したかを返す: 合えば true、印が古い・別の窓・2 度目は false', async () => {
     const { deps } = makeDeps();
@@ -855,7 +856,7 @@ describe('保存する内容の JSON への変換（B24）', () => {
 });
 
 describe('読込のサイズ上限 (stat 事前拒否 / Codex MED「巨大ファイルで main 停止」)', () => {
-  it('上限超過の .gimoza は read 前に read-failed で拒否され readFile は呼ばれない', async () => {
+  it('B161: 上限超過の .gimoza は read 前に read-failed で拒否され readFile は呼ばれない', async () => {
     const { deps } = makeDeps({
       readFile: {
         readFile: vi.fn(async () => new Uint8Array()),
@@ -867,7 +868,9 @@ describe('読込のサイズ上限 (stat 事前拒否 / Codex MED「巨大ファ
     if (res.ok) return;
     expect(res.reason).toBe('read-failed');
     if (res.reason !== 'read-failed') return;
-    expect(res.message).toContain('大きすぎます');
+    const mb = Math.floor(MAX_TMAP_BYTES / (1024 * 1024));
+    expect(res.message).toBe(`ファイルが大きすぎます（上限 ${mb} MB）。`);
+    expect(res.message).toBe(SHELL_IO_STRINGS.fileTooLarge(mb));
     expect(deps.readFile.readFile).not.toHaveBeenCalled();
   });
 });
@@ -918,7 +921,7 @@ describe('validateSaveRequest — エントリごとの上限', () => {
     // Inject a small cap: the fixture manifest's own JSON is far larger than 64B.
     const result = validateSaveRequest(req, { maxEntryBytes: 64 });
     expect(result).toEqual({ ok: false, message: expect.stringContaining('大きすぎる') });
-    // With the real cap the same manifest passes (regression guard for legit saves).
+    // With the real cap the same manifest passes (guard for legit saves).
     expect(validateSaveRequest(req).ok).toBe(true);
   });
 });
@@ -941,7 +944,7 @@ describe('validateSaveRequest — 合計の上限', () => {
   });
 });
 
-// --- 増分 8D: 世代の一覧と復元（設計書 §E.1 の V14）---------------------------
+// --- 世代の一覧と復元（設計書 §E.1 の V14）-------------------------------------
 
 describe('増分 8D: 世代の一覧と、一覧の id でしか開けない口', () => {
   const SENDER = 5;
@@ -1167,7 +1170,7 @@ describe('増分 8D: 世代の一覧と、一覧の id でしか開けない口'
     handleCommitLoadedPath(deps, other.commitToken, SENDER);
     expect(deps.currentPath.get()).toBe(SOURCE);
     expect(deps.restoredSource.get()).toBeUndefined();
-    // 反証 #9: 前の一覧の id は、別のファイルを開いた時点で使えない。
+    // 前の一覧の id は、別のファイルを開いた時点で使えない。
     expect(deps.backupListing.get().size).toBe(0);
     await expect(handleOpenBackup(deps, stale[0]!.id, SENDER)).resolves.toEqual({
       ok: false,
@@ -1241,7 +1244,7 @@ describe('増分 8D: 世代の一覧と、一覧の id でしか開けない口'
     });
   });
 
-  // --- 手直し: 重 3「戻そうとした世代が、未保存の確認の保存で間引かれて消える」-------------
+  // --- 重 3「戻そうとした世代が、未保存の確認の保存で間引かれて消える」-------------------
 
   it('上限まで溜まった状態で最古の行を選び、未保存の確認で「保存」しても、選んだ世代は消えずに開ける', async () => {
     const { deps, disk } = makeDiskDeps({ maxGenerations: 3 });
@@ -1289,7 +1292,7 @@ describe('増分 8D: 世代の一覧と、一覧の id でしか開けない口'
     expect(deps.pendingLoadPath.get()).toBeUndefined();
   });
 
-  // --- 手直し: 主プロセスが「新規」を知らない ---------------------------------------
+  // --- 主プロセスが「新規」を知らない ---------------------------------------------
 
   it('新規を伝えると、保存先・元のファイル・候補・一覧を捨て、名前を付けて保存の既定も付かない', async () => {
     const { deps } = makeDiskDeps();
@@ -1325,7 +1328,7 @@ describe('増分 8D: 世代の一覧と、一覧の id でしか開けない口'
     await expect(handleCountBackups(deps)).resolves.toEqual({ basis: 'none' });
   });
 
-  // --- 手直し: 世代のファイルを直接開くと、世代そのものが保存先になる ------------------
+  // --- 世代のファイルを直接開くと、世代そのものが保存先になる ------------------------
 
   it('世代のファイルを D&D で開いても保存先にならず、名前を付けて保存の既定は元のファイル', async () => {
     const { deps, disk } = makeDiskDeps();
@@ -1363,7 +1366,7 @@ describe('増分 8D: 世代の一覧と、一覧の id でしか開けない口'
     expect(deps.restoredSource.get()).toBe(SOURCE);
   });
 
-  // --- 手直し: 元のファイルが壊れていると、世代へ辿れず「無い」と言う ------------------
+  // --- 元のファイルが壊れていると、世代へ辿れず「無い」と言う ------------------------
 
   it('開けなかったファイルの世代を「バックアップから開く」が一覧する（基準の候補）。確定したら候補は消える', async () => {
     const { deps, disk } = makeDiskDeps();

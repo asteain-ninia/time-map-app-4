@@ -1,4 +1,4 @@
-// 増分 8A（N-06）— 辺の中点の印のクリックで足す座標は「描いている印と同じ中点」。
+// N-06 — 辺の中点の印のクリックで足す座標は「描いている印と同じ中点」。
 
 import { afterEach, describe, expect, it } from 'vitest';
 

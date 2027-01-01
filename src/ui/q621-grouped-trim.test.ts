@@ -6,7 +6,7 @@ import { storedCoordinate } from '../domain/geo/seam';
 import { FEATURE_KIND, withLeafShape } from '../domain/feature';
 import { asRingId, asVertexId } from '../domain/ids';
 import { serialize } from '../domain/persistence/serialize';
-import * as land from '../domain/promotion/land';
+import * as directDomain from '../domain/promotion/direct-domain';
 import * as released from '../domain/promotion/direct-domain-released';
 import { loadTmapBytes } from '../shell/io/load';
 import { buildTmap } from '../shell/io/tmap';
@@ -40,9 +40,9 @@ function run(seed: number, enabled: boolean, count = 12, coastSize = 3, material
   let next = 0;
   const actual = grouped.prepareGroupedLandCuts;
   const allocations: string[] = [];
-  const intermediate: ReturnType<typeof land.buildLandShape>[] = [];
-  const build = land.buildLandShape;
-  const trace = vi.spyOn(land, 'buildLandShape').mockImplementation((...args) => {
+  const intermediate: ReturnType<typeof directDomain.buildLandShape>[] = [];
+  const build = directDomain.buildLandShape;
+  const trace = vi.spyOn(directDomain, 'buildLandShape').mockImplementation((...args) => {
     const result = build(...args);
     if (count === 12 || material !== undefined) intermediate.push(structuredClone(result));
     return result;

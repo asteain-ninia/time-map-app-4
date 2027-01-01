@@ -24,7 +24,7 @@ export interface SplitOutline {
   readonly defaultSide?: 0 | 1;
   /** 幾何の結果の中の、元の構成要素の順番。 */
   readonly outputIndex?: number;
-  /** 切り口。`checkSplittable` では付けず、`executeSplit` が付ける。 */
+  /** 切り口。`checkSplittable` では付けず、`prepareSplit` の結果に付く。 */
   readonly edgeCuts?: readonly EdgeCutPoint[];
   /** 線を延ばした先でも切れているか。省略＝偽。 */
   readonly cutsBeyondLine?: boolean;

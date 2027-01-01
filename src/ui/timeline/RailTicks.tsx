@@ -4,7 +4,7 @@
 // 右端の「単位」には専用の余白がある。目盛りの文字は、かからない所まで左へ寄せる
 // （`tickLabelShiftPx`）。
 
-import type { CSSProperties } from 'react';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
 
 import type { Calendar } from '../../domain/time/calendar';
 import type { RailTick } from '../time/rail-ticks';
@@ -45,6 +45,29 @@ export function RailTicks(props: RailTicksProps): JSX.Element {
     onArrowStep,
   } = props;
 
+  // 確認で年が止まっている間も、押したまま引くつまみの値は受け取る。
+  // 現在の割合へ毎回書き戻すと、元の位置へ引き戻したときに同じ値だとみなされ、最後の変更が届かない。
+  // 年が実際に動けば確定した割合を表示し、手を離したら打ちかけの割合を捨てる。
+  const dragging = useRef(false);
+  const [requested, setRequested] = useState<{ readonly from: number; readonly to: number } | null>(null);
+  useEffect(() => {
+    let timer: number | undefined;
+    const end = (): void => {
+      if (!dragging.current) return;
+      dragging.current = false;
+      // ブラウザは pointerup の後に、つまみの確定の change を出す。先に表示を戻すと、戻した値が最後の要求になる。
+      timer = window.setTimeout(() => { if (!dragging.current) setRequested(null); }, 0);
+    };
+    window.addEventListener('pointerup', end);
+    window.addEventListener('pointercancel', end);
+    window.addEventListener('blur', end);
+    return () => {
+      window.removeEventListener('pointerup', end);
+      window.removeEventListener('pointercancel', end);
+      window.removeEventListener('blur', end);
+      window.clearTimeout(timer);
+    };
+  }, []);
   const ticks: readonly RailTick[] = railTicks(view, calendar, targetTicks);
 
   return (
@@ -86,9 +109,17 @@ export function RailTicks(props: RailTicksProps): JSX.Element {
           min={0}
           max={1}
           step={0.0001}
-          value={fraction}
-          onPointerDown={onDragStart}
-          onChange={(e) => onFraction(Number(e.target.value))}
+          value={requested?.from === fraction ? requested.to : fraction}
+          onPointerDown={() => {
+            dragging.current = true;
+            setRequested(null);
+            onDragStart();
+          }}
+          onChange={(e) => {
+            const to = Number(e.target.value);
+            if (dragging.current) setRequested({ from: fraction, to });
+            onFraction(to);
+          }}
           onKeyDown={(e) => {
             // Alt+← は「戻る」のショートカットなので、ここでは扱わない。
             if (e.altKey) return;

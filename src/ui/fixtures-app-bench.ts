@@ -116,8 +116,8 @@ export interface AppBench {
   readonly flush: () => Promise<void>;
   readonly key: (key: string, init?: KeyboardEventInit) => Promise<void>;
   readonly click: (testId: string) => Promise<void>;
-  /** 地図の上の道具の入力層を、地理座標で押す。 */
-  readonly tap: (layerTestId: string, lon: number, lat: number) => Promise<void>;
+  /** 地図の上の道具の入力層を、地理座標で押す。`init` で修飾キーを足せる。 */
+  readonly tap: (layerTestId: string, lon: number, lat: number, init?: { readonly shiftKey?: boolean }) => Promise<void>;
   /** 地図上のツールの入力層で、ポインタを地理座標へ移動する（クリックはしない）。再描画が終わるまで待つ。 */
   readonly hover: (layerTestId: string, lon: number, lat: number) => Promise<void>;
   /** 地図の上を、地理座標で引く（頂点・動かすの道具）。 */
@@ -189,14 +189,19 @@ export async function mountApp(
     });
     await flush();
   };
-  const tap = async (layerTestId: string, lon: number, lat: number): Promise<void> => {
+  const tap = async (
+    layerTestId: string,
+    lon: number,
+    lat: number,
+    init: { readonly shiftKey?: boolean } = {},
+  ): Promise<void> => {
     const at = clientOf(lon, lat);
     const layer = screen.getByTestId(layerTestId);
     act(() => {
-      fireEvent.pointerDown(layer, { button: 0, buttons: 1, pointerId: 1, ...at });
+      fireEvent.pointerDown(layer, { button: 0, buttons: 1, pointerId: 1, ...at, ...init });
     });
     act(() => {
-      fireEvent.pointerUp(layer, { button: 0, pointerId: 1, ...at });
+      fireEvent.pointerUp(layer, { button: 0, pointerId: 1, ...at, ...init });
     });
     await flush();
   };

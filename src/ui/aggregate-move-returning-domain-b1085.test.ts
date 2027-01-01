@@ -1,5 +1,3 @@
-// B1085: 国が解散している間にふつうの面として別の国へ移した直轄領を、国ごと動かす。
-// 実際の所属変更・地物移動の提案とバインディング、通知、取り消し・やり直し・保存を通す。
 import { describe, expect, it } from 'vitest';
 
 import { createBasicAttributes } from '../domain/attributes';
@@ -19,10 +17,10 @@ import { createIdGeneratorState } from '../domain/id-generator';
 import { asFeatureId, asRingId, asVertexId, type VertexId } from '../domain/ids';
 import { createOpenKnifeLine } from '../domain/knife/knife-line';
 import { createInheritanceChoiceAt, toEditProposal as toSplitEditProposal } from '../domain/knife/proposal';
-import { executeSplit } from '../domain/knife/split-geometry';
+import { prepareSplit } from '../domain/knife/split-geometry';
 import { projectsEqual, serialize, type FeatureHistory } from '../domain/persistence/serialize';
 import { defaultDirectDomainName } from '../domain/promotion/direct-domain';
-import { collectRawIds } from '../domain/promotion/materialize-over-time';
+import { collectRawIds } from '../domain/project-ids';
 import { compare } from '../domain/time/normalized';
 import { timePointYearMonth, timePointYearMonthDay, type TimePoint } from '../domain/time/time-point';
 import { createVertex, getVertex } from '../domain/vertex';
@@ -282,7 +280,6 @@ describe('B1085: 国ごと動かした解散中の直轄領の記録を、戻る
   });
 });
 
-// 2026-12-30 の裁定（国を動かす場合、国の外にいる隣と共有する角は元の位置）。
 describe('B1085: 戻る直轄領との共有辺は元の位置へ、国の側だけの角は動いた位置へ', () => {
   const cases: readonly Material[] = [
     { label: 'D と続く普通の Y', p: DAY, withY: true, fresh: true, sharing: 'ordinary' },
@@ -453,7 +450,7 @@ function splitSource(root: DomainRoot): { state: DomainRoot; piece: string } {
   const target = at(root, 'D', t);
   if (target?.kind !== 'leaf') throw new Error('分割元がない');
   const store = verticesAt(root, t);
-  const result = executeSplit(target, store, createOpenKnifeLine([createCoordinate(8, -1), createCoordinate(8, 5)]));
+  const result = prepareSplit(target, store, createOpenKnifeLine([createCoordinate(8, -1), createCoordinate(8, 5)])).result;
   if (result === undefined) throw new Error('分割できない');
   const left = result.pieces.findIndex((p) => p.area.flat(2).some((v) => v.lon < 8));
   expect(left).toBeGreaterThanOrEqual(0);

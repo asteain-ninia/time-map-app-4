@@ -1,7 +1,6 @@
 export {
   FEATURE_KIND_AXIS,
   type FeatureKindAxis,
-  type DomainFeatureKind,
   kindAxisOf,
 } from './axes';
 
@@ -12,8 +11,6 @@ export {
   setDepthThreshold,
   setOpacity,
   setIndividualHidden,
-  setEmphasizedIds,
-  setEmphasizedKinds,
   setEmphasizedDepth,
   KIND_LABEL_TOGGLE,
   type KindLabelToggle,

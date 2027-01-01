@@ -117,7 +117,7 @@ function compose(
     emphasized?: ReadonlySet<FeatureId>;
     /** The live FR-113 filter state backing the axis-emphasis lookup (default = inert). */
     filter?: FilterState;
-    /** 増分 2 の手直し A5: 「いま見ている年にこの地物の錨があるか」を引く口。 */
+    /** A5: 「いま見ている年にこの地物の錨があるか」を引く口。 */
     hasAnchorAt?: (featureId: FeatureId) => boolean;
   } = {},
 ): ContextMenuModel | NoMenu {
@@ -172,7 +172,7 @@ describe('context-menu-adapter — live lookup wiring (実ドメイン結線の�
     const ks = kinds(compose(root, selection));
     expect(ks).toContain(MENU_ITEM_KIND.Unshare);
     expect(ks).toContain(MENU_ITEM_KIND.EditProperties);
-    // 乖離解消: a vertex selection shows 頂点を削除, never the whole-feature 削除.
+    // A vertex selection shows 頂点を削除, never the whole-feature 削除.
     expect(ks).toContain(MENU_ITEM_KIND.DeleteVertex);
     expect(ks).not.toContain(MENU_ITEM_KIND.Delete);
   });
