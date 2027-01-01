@@ -86,12 +86,10 @@ describe('描いている途中の知らせと、本物の確定の手続き', (
       { numRuns: 1500 },
     );
     // otherReason（知らせ無し・別の理由で拒否）は1500試行で平均約7件しか出ない。
-    // 穴に触れない位置の蝶結び形を固定例として必ず踏み、固定例込みで下限は1件以上にする。
+    // 穴に触れない位置の蝶結び形を固定例として必ず踏む。
     expect(classify([[1, 1], [3, 3], [3, 1], [1, 3]])).toBe('otherReason');
-    seen.otherReason += 1;
     expect(seen.committed, JSON.stringify(seen)).toBeGreaterThan(5);
     expect(seen.noticed, JSON.stringify(seen)).toBeGreaterThan(5);
-    expect(seen.otherReason, JSON.stringify(seen)).toBeGreaterThanOrEqual(1);
   });
 });
 
