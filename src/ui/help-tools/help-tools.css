@@ -192,7 +192,7 @@
   padding: 8px 12px;
   margin: 0 0 12px;
   list-style: none;
-  color: #842029;
+  color: var(--c-danger-strong);
 }
 
 .settings-section label :where(input:not([type='checkbox'], [type='radio']), select, textarea) {
@@ -264,7 +264,7 @@
 .settings-section__readonly {
   font-size: 13px;
   color: #664d03;
-  background: #fff3cd;
+  background: var(--c-warning-bg);
   border: 1px solid #ffe69c;
   border-radius: 4px;
   padding: 8px 12px;
@@ -360,5 +360,5 @@
 .settings-field__error {
   margin: -6px 0 10px;
   font-size: 13px;
-  color: #842029;
+  color: var(--c-danger-strong);
 }

@@ -16,6 +16,7 @@ import {
 import { BASE_MAP_IMAGE_REJECTION } from '../map/base-map-image-guard';
 import { MAX_BASE_MAP_IMAGE_BYTES } from '../../domain/basemap/format';
 import { BASEMAP_REPLACE_TEXT } from './strings';
+import { BASEMAP_ASPECT_CHOICE } from './basemap-aspect';
 import { PRESET_BASEMAP_ID, FULL_WORLD_META } from '../../domain/basemap/index';
 import type { BaseMapReference } from '../../domain/persistence/index';
 
@@ -55,6 +56,39 @@ function makePorts(overrides: Partial<BasemapReplacePorts> = {}): {
 }
 
 describe('runBasemapReplace — valid image adoption (FR-04)', () => {
+  it.each([
+    [300, 200, '2:3', 600],
+    [400, 200, '1:2', 800],
+    [200, 400, null, 0],
+  ] as const)('B85: JPEG の %i×%i が回転して描かれるときは、描画時の寸法で確認と補正をする', async (w, h, ratio, target) => {
+    const bytes = new Uint8Array([0xff, 0xd8, 0xff, 0xc0, 0, 11, 8, h >> 8, h, w >> 8, w, 1, 1, 17, 0]);
+    const close = vi.fn();
+    vi.stubGlobal('createImageBitmap', async () => ({ width: h, height: w, close }));
+    try {
+      const confirmAspect = vi.fn(async () => BASEMAP_ASPECT_CHOICE.Correct);
+      const correctImage = vi.fn<NonNullable<BasemapReplacePorts['correctImage']>>(
+        async (_bytes, _mime, size) => pngHeaderBytes(size.widthPx, size.heightPx),
+      );
+      const { ports, applied } = makePorts({
+        pickImage: async () => ({ ok: true, bytes }), confirmAspect, correctImage,
+      });
+      expect(await runBasemapReplace(ports)).toMatchObject({
+        status: 'applied', aspect: ratio === null ? 'adequate' : 'corrected', ratioLabel: ratio,
+      });
+      expect(close).toHaveBeenCalledOnce();
+      if (ratio === null) {
+        expect(confirmAspect).not.toHaveBeenCalled();
+        expect(correctImage).not.toHaveBeenCalled();
+        expect(applied[0]!.bytes).toBe(bytes);
+      } else {
+        expect(confirmAspect).toHaveBeenCalledWith(expect.objectContaining({ widthPx: h, heightPx: w, ratioLabel: ratio }));
+        expect(correctImage).toHaveBeenCalledWith(bytes, 'image/jpeg', { widthPx: target, heightPx: w });
+      }
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('applies a valid PNG on a PRESET project: user marker source, kept meta, bytes', async () => {
     const bytes = pngHeaderBytes();
     const { ports, applied } = makePorts({ pickImage: async () => ({ ok: true, bytes: bytes }) });
@@ -158,7 +192,7 @@ describe('runBasemapReplace — F4 async decode validation (header-valid but und
       applyReplacement,
       notify: (m) => notices.push(m),
       // The sync guard passes; the async decode proves the bytes are NOT decodable.
-      decodeProbe: async () => false,
+      decodeProbe: async () => null,
     });
 
     expect(outcome.status).toBe(BASEMAP_REPLACE_OUTCOME.Rejected);
@@ -175,9 +209,9 @@ describe('runBasemapReplace — F4 async decode validation (header-valid but und
       pickImage: async () => ({ ok: true, bytes: pngHeaderBytes() }),
       getBaseMap: () => PRESET_BASEMAP,
       applyReplacement: () => probeOrder.push('apply') > 0,
-      decodeProbe: async (_bytes, mimeType) => {
-        probeOrder.push(`probe:${mimeType}`);
-        return true;
+      decodeProbe: async (_bytes, header) => {
+        probeOrder.push(`probe:${header.mimeType}`);
+        return header;
       },
     });
 
