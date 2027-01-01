@@ -37,7 +37,7 @@
 // 決定的に採番する。集合演算が失敗するか面積が合わない年は、その国を変えない。
 
 import { createAnchor, createAnchorSnapshot } from '../anchor';
-import { effectiveEnd, normalizeSeries, withUniqueAnchorId, type AnchorEntry, type AnchorSeries } from '../anchor-series';
+import { effectiveEnd, normalizeSeries, withUniqueAnchorId, createAnchorEntry, withEntrySnapshot, type AnchorEntry, type AnchorSeries } from '../anchor-series';
 import { deriveAnchorId } from '../anchor-id';
 import { withName } from '../attributes';
 import type { WorldCoordinate } from '../coordinate';
@@ -775,11 +775,7 @@ function rewriteEntries<P extends { readonly vertices: readonly Vertex[] }>(
       if (plan === undefined || next === undefined) return entry;
       const features = entry.anchor.snapshot.features.map((f) => (f.id === ownerId ? next : f));
       const vertices = createVertexStore([...entry.anchor.snapshot.vertices.byId.values(), ...plan.vertices]);
-      return {
-        anchor: createAnchor(entry.anchor.id, createAnchorSnapshot(features, pruneVertexStore(vertices, features))),
-        start: entry.start,
-        end: entry.end,
-      };
+      return withEntrySnapshot(entry, createAnchorSnapshot(features, pruneVertexStore(vertices, features)));
     }),
     calendar,
   );
@@ -854,7 +850,7 @@ function insertRecords(series: AnchorSeries, ownerId: FeatureId, plans: readonly
         createAnchorSnapshot([insertFeature], pruneVertexStore(createVertexStore(plan.vertices), [insertFeature])),
       ),
     );
-    out = normalizeSeries([...out.entries, { anchor, start: span.start, end: span.end }], calendar);
+    out = normalizeSeries([...out.entries, createAnchorEntry(anchor, span.start, span.end)], calendar);
   }
   return out;
 }

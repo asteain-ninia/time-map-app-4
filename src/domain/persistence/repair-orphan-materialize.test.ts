@@ -47,6 +47,7 @@ function orphanProject(): DomainProject {
     ),
     start: timePointYear(year),
     end: null,
+    secondary: false,
   }));
   const histories: FeatureHistory[] = [
     { featureId: fid('P'), series: { entries: pEntries } },
@@ -54,7 +55,7 @@ function orphanProject(): DomainProject {
       featureId: fid('Z'),
       series: {
         entries: [
-          { anchor: anchorOf('anchor-Z', [z.feature], z.vertices), start: timePointYear(1000), end: null },
+          { anchor: anchorOf('anchor-Z', [z.feature], z.vertices), start: timePointYear(1000), end: null, secondary: false },
         ],
       },
     },
@@ -134,6 +135,7 @@ describe('食い違う頂点を揃える修復 — 使われている版を正�
                 anchor: anchorOf('anchor-Z', [z.feature], [...z.vertices, stray]),
                 start: timePointYear(0),
                 end: null,
+                secondary: false,
               },
             ],
           },
@@ -142,7 +144,7 @@ describe('食い違う頂点を揃える修復 — 使われている版を正�
           featureId: fid('a'),
           series: {
             entries: [
-              { anchor: anchorOf('anchor-a', [a.feature], a.vertices), start: timePointYear(0), end: null },
+              { anchor: anchorOf('anchor-a', [a.feature], a.vertices), start: timePointYear(0), end: null, secondary: false },
             ],
           },
         },
@@ -183,7 +185,7 @@ function duplicateWithOrphanProject(): DomainProject {
       featureId: fid('P'),
       series: {
         entries: [
-          { anchor: anchorOf('anchor-P-live', [p.feature], p.vertices), start: timePointYear(1000), end: null },
+          { anchor: anchorOf('anchor-P-live', [p.feature], p.vertices), start: timePointYear(1000), end: null, secondary: false },
         ],
       },
     },
@@ -192,7 +194,7 @@ function duplicateWithOrphanProject(): DomainProject {
       featureId: fid('P'),
       series: {
         entries: [
-          { anchor: anchorOf('anchor-P-orphan', [c.feature], c.vertices), start: timePointYear(1000), end: null },
+          { anchor: anchorOf('anchor-P-orphan', [c.feature], c.vertices), start: timePointYear(1000), end: null, secondary: false },
         ],
       },
     },
@@ -257,6 +259,7 @@ function partlyOwnedProject(renamedOwn = false): DomainProject {
               anchor: anchorOf('O-1000', [c1000.feature, d1000.feature], [...c1000.vertices, ...d1000.vertices]),
               start: timePointYear(1000),
               end: null,
+              secondary: false,
             },
           ],
         },
@@ -264,7 +267,7 @@ function partlyOwnedProject(renamedOwn = false): DomainProject {
       {
         featureId: fid('c'),
         series: {
-          entries: [{ anchor: anchorOf('c-1200', [own], c1200.vertices), start: timePointYear(1200), end: null }],
+          entries: [{ anchor: anchorOf('c-1200', [own], c1200.vertices), start: timePointYear(1200), end: null, secondary: false }],
         },
       },
     ],
@@ -319,6 +322,7 @@ describe('孤立した歴史の修復 — 一部の年だけ自分の年表を�
                 anchor: anchorOf(`O-${String(year)}`, tiles.map((t) => t.feature), tiles.flatMap((t) => t.vertices)),
                 start: timePointYear(year),
                 end: null,
+                secondary: false,
               })),
             },
           },
@@ -330,7 +334,7 @@ describe('孤立した歴史の修復 — 一部の年だけ自分の年表を�
           histories.push({
             featureId: fid(`c${String(i)}`),
             series: {
-              entries: [{ anchor: anchorOf(`c${String(i)}-own`, [t.feature], t.vertices), start: timePointYear(year), end: null }],
+              entries: [{ anchor: anchorOf(`c${String(i)}-own`, [t.feature], t.vertices), start: timePointYear(year), end: null, secondary: false }],
             },
           });
         });

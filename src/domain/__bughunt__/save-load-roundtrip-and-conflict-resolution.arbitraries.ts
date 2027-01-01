@@ -479,6 +479,7 @@ export function applyCmd(project: DomainProject, cmd: EditCmd): DomainProject {
         ),
         start: e.start,
         end: e.end,
+        secondary: false,
       }));
       return replaceSeries({ entries: newEntries });
     }
@@ -505,6 +506,7 @@ export function applyCmd(project: DomainProject, cmd: EditCmd): DomainProject {
               ),
               start: e.start,
               end: e.end,
+              secondary: false,
             }
           : e,
       );
@@ -538,6 +540,7 @@ export function cloneHistories(project: DomainProject): FeatureHistory[] {
         ),
         start: e.start,
         end: e.end,
+        secondary: false,
       })),
     },
   }));
@@ -562,6 +565,7 @@ export function mapFirstEntryFeatures(
               ),
               start: e.start,
               end: e.end,
+              secondary: false,
             }
           : e,
       ),
@@ -617,6 +621,7 @@ export function corrupt(
                   ),
                   start: e.start,
                   end: e.end,
+                  secondary: false,
                 }
               : e,
           ),
@@ -645,6 +650,7 @@ export function corrupt(
             ),
             start: e.start,
             end: e.end,
+            secondary: false,
           })),
         },
       };
@@ -695,7 +701,7 @@ export function corrupt(
       const at = timePointYear(0);
       histories[0] = {
         featureId: hA.featureId,
-        series: { entries: [{ anchor: eA.anchor, start: at, end: null }] },
+        series: { entries: [{ anchor: eA.anchor, start: at, end: null, secondary: false }] },
       };
       // B: single entry at year 0, store augmented with the SAME id at a divergent
       // coordinate (+25,+25 — far beyond the U06 quantization grid, so not noise).
@@ -715,6 +721,7 @@ export function corrupt(
               ),
               start: at,
               end: null,
+              secondary: false,
             },
           ],
         },
@@ -735,7 +742,7 @@ export function corrupt(
         (e0.start.granularity === 'year' ? e0.start.year : 0) - 5,
       );
       reversed.push(e0);
-      reversed.push({ anchor: e1.anchor, start: badStart, end: e1.end });
+      reversed.push({ anchor: e1.anchor, start: badStart, end: e1.end, secondary: false });
       for (let i = 2; i < h.series.entries.length; i += 1) reversed.push(h.series.entries[i]!);
       const candidate: AnchorSeries = { entries: reversed };
       if (validateSeries(candidate, CAL).ok) return null;
@@ -1000,6 +1007,7 @@ export function applyStructCmd(
             anchor: createAnchor(e.anchor.id, createAnchorSnapshot(newFeatures, newStore)),
             start: e.start,
             end: e.end,
+            secondary: false,
           }
         : e,
     );
@@ -1210,6 +1218,7 @@ export function corrupt3(
               ),
               start: e.start,
               end: e.end,
+              secondary: false,
             })),
           },
         };
@@ -1251,7 +1260,7 @@ export function corrupt3(
       );
       histories[iA] = {
         featureId: hA.featureId,
-        series: { entries: [{ anchor: eA.anchor, start: at, end: null }] },
+        series: { entries: [{ anchor: eA.anchor, start: at, end: null, secondary: false }] },
       };
       histories[iB] = {
         featureId: hB.featureId,
@@ -1264,6 +1273,7 @@ export function corrupt3(
               ),
               start: at,
               end: null,
+              secondary: false,
             },
           ],
         },
@@ -1542,7 +1552,7 @@ export function corruptDegenerateEnd(
   const e0 = h.series.entries[0]!;
   const degenerateEnd = e0.start;
   const corruptedEntries: AnchorEntry[] = h.series.entries.map((e, i) =>
-    i === 0 ? { anchor: e.anchor, start: e.start, end: degenerateEnd } : e,
+    i === 0 ? { anchor: e.anchor, start: e.start, end: degenerateEnd, secondary: false } : e,
   );
   const candidate: AnchorSeries = { entries: corruptedEntries };
   if (validateSeries(candidate, CAL).ok) return null;
@@ -1829,7 +1839,7 @@ export function corruptOverlapEnd(
   // +5 beyond e1.start guarantees a real overrun (INV-2: end ≤ next start).
   const overrunEnd = timePointYear(e1.start.year + 5);
   const corruptedEntries: AnchorEntry[] = entries.map((e, i) =>
-    i === 0 ? { anchor: e.anchor, start: e.start, end: overrunEnd } : e,
+    i === 0 ? { anchor: e.anchor, start: e.start, end: overrunEnd, secondary: false } : e,
   );
   const candidate: AnchorSeries = { entries: corruptedEntries };
   if (validateSeries(candidate, CAL).ok) return null;

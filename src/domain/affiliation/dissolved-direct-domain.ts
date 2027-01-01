@@ -13,7 +13,7 @@
 // 直轄領の記録のまま残す。ただし、直した地物が直轄領の戻る年まで続かないとき（分割でできた
 // 片など）は、直轄領と共有する角の動きを、戻る年の手前で止める（{@link cornerStayAt}）。
 
-import { createAnchorEntry, effectiveEnd, endMarked, endsWithChildren, endTime, hasGapAfter, normalizeSeries, resolveAt, setEnd, setEndWithChildren, withUniqueAnchorId, type AnchorEnd, type AnchorEntry, type AnchorSeries, type SeriesResult } from '../anchor-series';
+import { effectiveEnd, endMarked, endsWithChildren, endTime, hasGapAfter, normalizeSeries, resolveAt, setEnd, setEndWithChildren, withUniqueAnchorId, withEntryAnchor, withEntryEnd, type AnchorEnd, type AnchorEntry, type AnchorSeries, type SeriesResult } from '../anchor-series';
 import { applyCarryForward, carriedAttributesOf, changedCarriedAttributes } from '../editing/carry-forward';
 import { isDirectDomainLeaf, referencedVertexIds, type LeafFeature } from '../feature';
 import { directDomainReading, dissolvedIntervalsOf, existenceIndexOf, existenceIntervals, splitTimeOf, type ExistenceIndex } from '../hierarchy/existence';
@@ -362,7 +362,7 @@ function rejoinedKept(
   const index = series.entries.findIndex((e) => e.anchor.id === anchorId);
   if (index < 0) return series;
   const withEnd = (entries: readonly AnchorEntry[], end: AnchorEnd | null): readonly AnchorEntry[] =>
-    entries.map((e, i) => (i === index ? createAnchorEntry(e.anchor, e.start, end) : e));
+    entries.map((e, i) => (i === index ? withEntryEnd(e, end) : e));
   let { entries } = series;
   for (;;) {
     const kept = keptReturnOf(histories, { entries }, featureId, anchorId, calendar);
@@ -607,7 +607,7 @@ function keepFrom(
     const head = cutOwnedSeries(h.series, h.featureId, [{ start: since, end: null }], calendar)?.entries ?? [];
     const entries = [...head];
     for (const e of old === undefined ? [] : tailOf(old, since)) {
-      entries.push(createAnchorEntry(withUniqueAnchorId(entries, e.anchor), e.start, e.end));
+      entries.push(withEntryAnchor(e, withUniqueAnchorId(entries, e.anchor)));
     }
     if (entries.length > 0) out.push({ featureId: h.featureId, series: joined(entries, calendar) });
   }
@@ -625,20 +625,20 @@ function joined(entries: readonly AnchorEntry[], calendar: Calendar): AnchorSeri
   return normalizeSeries(entries.map((e, i) => {
     const following = next(i);
     return e.end !== null && following !== undefined && compare(e.end, following.start, calendar) === 0
-      ? createAnchorEntry(e.anchor, e.start, null)
+      ? withEntryEnd(e, null)
       : e;
   }), calendar);
 }
 
 /**
- * 2 つの記録の並びが、同じ年に同じ内容を持つか。内容は参照で比べる。違うと判定しても、同じ内容を
- * 書き直すだけで済む。
+ * 2 つの記録の並びが、同じ年に同じ内容と同じ二次錨の印を持つか。内容は参照で比べる。違うと判定
+ * しても、同じ内容を書き直すだけで済む。
  */
 function sameRecords(a: readonly AnchorEntry[], b: readonly AnchorEntry[], calendar: Calendar): boolean {
   return a.length === b.length && a.every((x, i) => {
     const y = b[i]!;
     const [p, q] = [effectiveEnd(a, i, calendar), effectiveEnd(b, i, calendar)];
-    if (compare(x.start, y.start, calendar) !== 0) return false;
+    if (compare(x.start, y.start, calendar) !== 0 || x.secondary !== y.secondary) return false;
     if (p === null || q === null ? p !== q : compare(p, q, calendar) !== 0) return false;
     const [s, t] = [x.anchor.snapshot, y.anchor.snapshot];
     return s === t || (s.features.length === t.features.length && s.features.every((f, k) => f === t.features[k]) &&

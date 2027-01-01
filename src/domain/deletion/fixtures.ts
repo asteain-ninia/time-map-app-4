@@ -152,6 +152,7 @@ export function history(owner: string, specs: readonly EntrySpec[]): FeatureHist
         anchor: anchorOf(`anchor-${owner}-${String(i)}`, s.features, s.vertices),
         start: s.monthOfStart === true ? timePointYearMonth(s.year, 1) : timePointYear(s.year),
         end: s.end === undefined || s.end === null ? null : timePointYear(s.end),
+        secondary: false,
       })),
     },
   };

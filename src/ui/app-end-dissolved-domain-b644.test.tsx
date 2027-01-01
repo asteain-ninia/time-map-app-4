@@ -30,6 +30,7 @@ function world(cut: boolean): DomainProject {
     anchor: anchorOf(`anchor-${id}-${String(year)}`, [feature], vertices),
     start: timePointYear(year),
     end: end === null ? null : timePointYear(end),
+    secondary: false,
   });
   return projectOf([
     { featureId: fid('P'), series: { entries: [

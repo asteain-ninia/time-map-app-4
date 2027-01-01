@@ -73,7 +73,7 @@ function oneTileDomain(): DomainProject {
         featureId: fid('a'),
         series: {
           entries: [
-            { anchor: anchorOf('anchor-a', [a.feature], a.vertices), start: timePointYear(1000), end: null },
+            { anchor: anchorOf('anchor-a', [a.feature], a.vertices), start: timePointYear(1000), end: null, secondary: false },
           ],
         },
       },
@@ -2238,7 +2238,7 @@ function askingDomain(): DomainProject {
         featureId: fid('agg'),
         series: {
           entries: [
-            { anchor: anchorOf('anchor-agg-1000', [aggregate('agg')], []), start: timePointYear(1000), end: null },
+            { anchor: anchorOf('anchor-agg-1000', [aggregate('agg')], []), start: timePointYear(1000), end: null, secondary: false },
           ],
         },
       },
@@ -2246,7 +2246,7 @@ function askingDomain(): DomainProject {
         featureId: fid('a'),
         series: {
           entries: [
-            { anchor: anchorOf('anchor-a', [a.feature], a.vertices), start: timePointYear(1000), end: null },
+            { anchor: anchorOf('anchor-a', [a.feature], a.vertices), start: timePointYear(1000), end: null, secondary: false },
           ],
         },
       },
@@ -2883,7 +2883,7 @@ describe('B201: 自動保存が書けなかったことを「最終保存」の�
         histories: [
           {
             featureId: fid('o'),
-            series: { entries: [{ anchor: anchorOf('anchor-o', [orphan.feature], orphan.vertices), start: timePointYear(1000), end: null }] },
+            series: { entries: [{ anchor: anchorOf('anchor-o', [orphan.feature], orphan.vertices), start: timePointYear(1000), end: null, secondary: false }] },
           },
         ],
       }, createCommandResult({}));
@@ -2910,6 +2910,7 @@ describe('開くときに、上位領域の歴史の錨の中の下位領域の�
                 anchor: anchorOf('anchor-P', [a.feature, b.feature, aggregate('P')], [...a.vertices, ...b.vertices]),
                 start: timePointYear(1000),
                 end: null,
+                secondary: false,
               },
             ],
           },
@@ -2989,12 +2990,12 @@ describe('開くときに、上位領域の歴史の錨の中の下位領域の�
           featureId: fid('P'),
           series: {
             entries: [
-              { anchor: anchorOf('P-100', [p.feature], p.vertices), start: timePointYear(100), end: null },
-              { anchor: anchorOf('P-150', [p.feature, other], [...p.vertices, ...c.vertices]), start: timePointYear(150), end: null },
+              { anchor: anchorOf('P-100', [p.feature], p.vertices), start: timePointYear(100), end: null, secondary: false },
+              { anchor: anchorOf('P-150', [p.feature, other], [...p.vertices, ...c.vertices]), start: timePointYear(150), end: null, secondary: false },
             ],
           },
         },
-        { featureId: fid('c'), series: { entries: [{ anchor: anchorOf('c-100', [c.feature], c.vertices), start: timePointYear(100), end: null }] } },
+        { featureId: fid('c'), series: { entries: [{ anchor: anchorOf('c-100', [c.feature], c.vertices), start: timePointYear(100), end: null, secondary: false }] } },
       ],
     };
   }
@@ -3013,11 +3014,12 @@ describe('開くときに、上位領域の歴史の錨の中の下位領域の�
                 anchor: anchorOf('P-100', [b.feature, a.feature, aggregate('P')], [...b.vertices, ...a.vertices]),
                 start: timePointYear(100),
                 end: null,
+                secondary: false,
               },
             ],
           },
         },
-        { featureId: fid('O'), series: { entries: [{ anchor: anchorOf('O-200', [a.feature], a.vertices), start: timePointYear(200), end: null }] } },
+        { featureId: fid('O'), series: { entries: [{ anchor: anchorOf('O-200', [a.feature], a.vertices), start: timePointYear(200), end: null, secondary: false }] } },
       ],
     };
   }

@@ -47,6 +47,7 @@ function project(): DomainProject {
             anchor: anchorOf('anchor-P-1000', [aggregate('P')], []),
             start: timePointYear(1000),
             end: timePointYear(1100),
+            secondary: false,
           },
         ],
       },
@@ -55,24 +56,24 @@ function project(): DomainProject {
       featureId: C,
       series: {
         entries: [
-          { anchor: anchorOf('anchor-c-1000', [cInP.feature], cInP.vertices), start: timePointYear(1000), end: timePointYear(1100) },
-          { anchor: anchorOf('anchor-c-1200', [cInQ.feature], cInQ.vertices), start: timePointYear(1200), end: null },
+          { anchor: anchorOf('anchor-c-1000', [cInP.feature], cInP.vertices), start: timePointYear(1000), end: timePointYear(1100), secondary: false },
+          { anchor: anchorOf('anchor-c-1200', [cInQ.feature], cInQ.vertices), start: timePointYear(1200), end: null, secondary: false },
         ],
       },
     },
     {
       featureId: asFeatureId('d'),
-      series: { entries: [{ anchor: anchorOf('anchor-d', [d.feature], d.vertices), start: timePointYear(1000), end: timePointYear(1100) }] },
+      series: { entries: [{ anchor: anchorOf('anchor-d', [d.feature], d.vertices), start: timePointYear(1000), end: timePointYear(1100), secondary: false }] },
     },
     {
       featureId: asFeatureId('Q'),
       series: {
-        entries: [{ anchor: anchorOf('anchor-Q-1200', [aggregate('Q')], []), start: timePointYear(1200), end: null }],
+        entries: [{ anchor: anchorOf('anchor-Q-1200', [aggregate('Q')], []), start: timePointYear(1200), end: null, secondary: false }],
       },
     },
     {
       featureId: asFeatureId('e'),
-      series: { entries: [{ anchor: anchorOf('anchor-e', [e.feature], e.vertices), start: timePointYear(1200), end: null }] },
+      series: { entries: [{ anchor: anchorOf('anchor-e', [e.feature], e.vertices), start: timePointYear(1200), end: null, secondary: false }] },
     },
   ];
   return { histories, settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP, uiSettings: DEFAULT_UI_SETTINGS };

@@ -26,6 +26,7 @@ function project(times: readonly TimePoint[], maxYear: number): DomainProject {
     series: { entries: times.map((start, i) => ({
       start, end: null,
       anchor: anchorOf(`rail-${String(i)}`, [withName(face.feature, `地物${String(i)}`)], face.vertices),
+      secondary: false,
     })) },
   }] };
 }

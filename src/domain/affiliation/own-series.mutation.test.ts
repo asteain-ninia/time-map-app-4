@@ -30,6 +30,7 @@ function entry(
     anchor: anchorOf(id, features, vertices),
     start: timePointYear(year),
     end: end === null ? null : timePointYear(end),
+    secondary: false,
   };
 }
 

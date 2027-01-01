@@ -23,6 +23,8 @@ import { readSourceText } from './read-source-text';
 import {
   CAST_NOTE,
   FIRST_VERTEX_PROBE_NOTE,
+  NEW_HISTORY_ANCHOR,
+  NEW_HISTORY_ANCHOR_FILES,
   PAST_EDIT_WRITE,
   PAST_EDIT_WRITE_FILES,
   POINT_CONTAINMENT_PREDICATES,
@@ -33,6 +35,9 @@ import {
   RECORD_PRESENCE_READS,
   SCAN_FIXTURE_FILE_PATTERN,
   SCAN_TEST_FILE_PATTERN,
+  SECONDARY_MARK_FIELD,
+  SECONDARY_MARK_SETTER,
+  SECONDARY_MARK_WRITE_FILES,
   SNAPSHOT_FILES,
   SNAPSHOT_PATH_TEMPLATE,
   TEXT_LOCK_NOTE,
@@ -697,6 +702,70 @@ describe('§5.116 アプリが境へ出し入れする形を作らない頂点�
       calls,
       'アプリがする、形を作らない頂点の出入り・同じ点の付け替えは、見ている年に歴史の錨を立てずに src/domain/editing/shape-neutral-vertex.ts の部品で書く。形が本当に変わる書き込みか、利用者が自分でした頂点の削除・追加なら、scripts/test-lesson-rules.mjs の PAST_EDIT_WRITE_FILES の数と理由を直す（開発ガイド §5.116。B368）',
     ).toEqual(Object.fromEntries(Object.entries(PAST_EDIT_WRITE_FILES).map(([file, { calls: n }]) => [file, n])));
+  });
+});
+
+/** オブジェクトの直書きで、名前 `field` の欄を書いている箇所。 */
+function literalFieldsNamed(field: string): (file: string, text: string) => Finding[] {
+  return (file, text) => {
+    const sf = parseSource(file, text);
+    const out: Finding[] = [];
+    const visit = (node: ts.Node): void => {
+      if (
+        (ts.isPropertyAssignment(node) || ts.isShorthandPropertyAssignment(node)) &&
+        ts.isObjectLiteralExpression(node.parent) &&
+        (ts.isIdentifier(node.name) || ts.isStringLiteral(node.name)) &&
+        node.name.text === field
+      ) {
+        out.push({ file, line: lineOf(sf, node) + 1, text: field });
+      }
+      ts.forEachChild(node, visit);
+    };
+    visit(sf);
+    return out;
+  };
+}
+
+describe('B1520 二次錨の印は、記録の写しで落とさない', () => {
+  const isBody = (f: string): boolean =>
+    f.startsWith('src/') && !f.includes('/__bughunt__/') && !/\.test(-d)?\.tsx?$/.test(f) && !SCAN_FIXTURE_FILE_PATTERN.test(f);
+  const findMarkWrites = (file: string, text: string): Finding[] => [
+    ...callsTo([SECONDARY_MARK_SETTER])(file, text),
+    ...literalFieldsNamed(SECONDARY_MARK_FIELD)(file, text),
+  ];
+
+  it('検出器は、印を替える呼び出しと、直書きの欄を拾う', () => {
+    const finds = (body: string): number => findMarkWrites('src/domain/x.ts', body).length;
+    expect(finds(`const e = { anchor, start, end, secondary: false };`)).toBe(1);
+    expect(finds(`const e = { ...entry, secondary };`)).toBe(1);
+    expect(finds(`const e = withEntrySecondary(entry, true);`)).toBe(1);
+    expect(finds(`if (entry.secondary) {}`)).toBe(0);
+    expect(finds(`const e = copyAnchorEntry(entry, anchor, start, end);`)).toBe(0);
+    expect(finds(`interface E { readonly secondary: boolean }`)).toBe(0);
+  });
+
+  it('src の本体で新しい歴史の錨を作る所が、一覧（数と理由つき）と一致する', () => {
+    const found = scan(isBody, callsTo([NEW_HISTORY_ANCHOR]));
+    const calls: Record<string, number> = {};
+    for (const f of found) calls[f.file] = (calls[f.file] ?? 0) + 1;
+    expect(
+      calls,
+      '元の記録がある所（分ける・切る・つなぐ・戻す・移す）は、src/domain/anchor-series.ts の copyAnchorEntry か withEntry… で元の記録から作る（createAnchorEntry は二次錨の印を落とす）。元の記録の無い、新しい歴史の錨なら、scripts/test-lesson-rules.mjs の NEW_HISTORY_ANCHOR_FILES の数と理由を直す（B1520）',
+    ).toEqual(Object.fromEntries(Object.entries(NEW_HISTORY_ANCHOR_FILES).map(([file, { calls: n }]) => [file, n])));
+  });
+
+  it('src の本体で二次錨の印を書くファイルが、一覧（理由つき）と一致する', () => {
+    const found = scan(isBody, findMarkWrites);
+    const writing = [...new Set(found.map((f) => f.file))].sort();
+    const listed = Object.keys(SECONDARY_MARK_WRITE_FILES).sort();
+    expect(
+      found.filter((f) => !listed.includes(f.file)).map((f) => `${f.file}:${String(f.line)} ${f.text}`),
+      '記録を欄ごとに組み直さず、src/domain/anchor-series.ts の copyAnchorEntry か withEntry… で元の記録から作る。印を決める所なら、scripts/test-lesson-rules.mjs の SECONDARY_MARK_WRITE_FILES に理由つきで足す（B1520）',
+    ).toEqual([]);
+    expect(
+      listed.filter((f) => !writing.includes(f)),
+      'もう二次錨の印を書いていないファイルが一覧に残っている。scripts/test-lesson-rules.mjs の SECONDARY_MARK_WRITE_FILES から外す',
+    ).toEqual([]);
   });
 });
 

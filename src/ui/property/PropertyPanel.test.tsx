@@ -1789,6 +1789,7 @@ describe('存在しない年の言い方は、月の付いた時点を月まで�
         anchor: anchorOf('a-1000', [tile.feature], tile.vertices),
         start: timePointYear(1000),
         end: timePointYearMonth(1500, 5),
+        secondary: false,
       },
     ],
   };

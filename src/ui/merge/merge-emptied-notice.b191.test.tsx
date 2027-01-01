@@ -96,7 +96,7 @@ describe('B191 — merging children while their recorded parent is absent', () =
       if (h.featureId === B191_PARENT) {
         const [first, second] = [h.series.entries[0]!, h.series.entries[1]!];
         return { ...h, series: { entries: [first, { ...second, end: timePointYear(1700) },
-          { anchor: { ...second.anchor, id: asAnchorId('b191-parent-back') }, start: timePointYear(1750), end: null }] } };
+          { anchor: { ...second.anchor, id: asAnchorId('b191-parent-back') }, start: timePointYear(1750), end: null, secondary: false }] } };
       }
       if (h.featureId !== B191_CHILD) return h;
       const original = h.series.entries[0]!.anchor.snapshot;

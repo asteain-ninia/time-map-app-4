@@ -22,7 +22,7 @@ const id = fid('F');
 const name = (f: Feature, n: string) => ({ ...f, attributes: { ...f.attributes, name: n } });
 function own(idText: string, cases: ReadonlyArray<readonly [TimePoint, Feature, readonly Vertex[]]>): FeatureHistory {
   return { featureId: fid(idText), series: { entries: cases.map(([start, feature, verts], n) => ({
-    anchor: anchorOf(`a-${idText}-${String(n)}`, [feature], verts), start, end: null,
+    anchor: anchorOf(`a-${idText}-${String(n)}`, [feature], verts), start, end: null, secondary: false,
   })) } };
 }
 const text = (p: DomainProject) => JSON.stringify(serialize(p));
@@ -164,7 +164,7 @@ it.each((['last-as-aggregate', 'last-as-direct-domain', 'empty-record-in-gap'] a
         ...(returns ? [[y(5000), fTop.feature, fTop.vertices] as const] : []),
       ]),
       ...(withState ? [{ featureId: fid('S'), series: { entries: [{
-        anchor: anchorOf('a-S', [state.feature], state.vertices), start: y(3000), end: y(4000),
+        anchor: anchorOf('a-S', [state.feature], state.vertices), start: y(3000), end: y(4000), secondary: false,
       }] } }] : []),
       { ...dSeries, series: { entries: dSeries.series.entries.map((entry, i) => i === 0 ? { ...entry, end: y(2000) } : entry) } },
       ...(returns ? [own('G', [[y(5000), aggregate('G'), []]]), own('H', [[y(5000), h.feature, h.vertices]])] : []),

@@ -20,7 +20,7 @@ it('B58: 欠けた子を除外し、空の集約を明示的にそのまま残�
   ) => ({
     featureId: fid(id),
     series: {
-      entries: [{ anchor: anchorOf(id + '-1000', [feature], vertices), start: timePointYear(1000), end: null }],
+      entries: [{ anchor: anchorOf(id + '-1000', [feature], vertices), start: timePointYear(1000), end: null, secondary: false }],
     },
   });
   const broken = projectOf([

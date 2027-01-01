@@ -21,7 +21,7 @@ function entry(
   vertices: Parameters<typeof anchorOf>[2],
   end: number | null = null,
 ) {
-  return { anchor: anchorOf(`anchor-${id}-${year}`, features, vertices), start: y(year), end: end === null ? null : y(end) };
+  return { anchor: anchorOf(`anchor-${id}-${year}`, features, vertices), start: y(year), end: end === null ? null : y(end), secondary: false };
 }
 
 function hist(id: string, entries: ReturnType<typeof entry>[]): FeatureHistory {

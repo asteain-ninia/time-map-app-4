@@ -93,7 +93,7 @@ describe('右の欄の保存の結果の文（B172）', () => {
     const b = leafTile('b', 10, 0, 10, 10, 'agg');
     const own = (id: string, features: Parameters<typeof anchorOf>[1], vertices: Parameters<typeof anchorOf>[2]) => ({
       featureId: fid(id),
-      series: { entries: [{ anchor: anchorOf(`anchor-${id}`, features, vertices), start: timePointYear(0), end: null }] },
+      series: { entries: [{ anchor: anchorOf(`anchor-${id}`, features, vertices), start: timePointYear(0), end: null, secondary: false }] },
     });
     const before: DomainRoot = project([
       own('agg', [aggregate('agg')], []),

@@ -14,6 +14,7 @@ import {
   effectiveEnd,
   normalizeSeries,
   withUniqueAnchorId,
+  withEntrySnapshot,
   type AnchorEntry,
 } from '../anchor-series';
 import { timePointKey } from '../anchor-id';
@@ -660,14 +661,7 @@ export function tryMaterializeDirectDomainOverTime<P extends HistoriesHolder>(
       if (promoted === undefined) return entry;
       const snap = entry.anchor.snapshot;
       const features = snap.features.map((f) => (f.id === targetId ? promoted : f));
-      return {
-        anchor: {
-          id: entry.anchor.id,
-          snapshot: createAnchorSnapshot(features, pruneVertexStore(snap.vertices, features)),
-        },
-        start: entry.start,
-        end: entry.end,
-      };
+      return withEntrySnapshot(entry, createAnchorSnapshot(features, pruneVertexStore(snap.vertices, features)));
     });
     return { featureId: history.featureId, series: { entries } };
   });

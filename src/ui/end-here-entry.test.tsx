@@ -43,6 +43,7 @@ function lodgedFile(): DomainProject {
     anchor: anchorOf(`anchor-a-${String(start)}`, [withName(top.feature, '州A')], top.vertices),
     start: timePointYear(start),
     end: end === null ? null : timePointYear(end),
+    secondary: false,
   });
   return projectOf([
     { featureId: fid('a'), series: { entries: [own(100, 150), own(200, null)] } },
@@ -58,6 +59,7 @@ function lodgedFile(): DomainProject {
             ),
             start: timePointYear(150),
             end: timePointYear(200),
+            secondary: false,
           },
         ],
       },
@@ -170,6 +172,7 @@ function laterChildFile(extra: boolean): DomainProject {
     anchor: anchorOf(`anchor-${id}-${String(start)}`, [withName(feature, name)], vertices),
     start: timePointYear(start),
     end: null,
+    secondary: false,
   });
   return projectOf([
     { featureId: fid('a'), series: { entries: [rec('a', 1000, aTop.feature, '国 A', aTop.vertices), rec('a', 1500, aIn.feature, '後の A', aIn.vertices)] } },
@@ -222,6 +225,7 @@ function futureRecordsFile(kind: LeafKind, scenario: 'later' | 'none' | 'gap' | 
     anchor: anchorOf(`anchor-a-${String(year)}`, [withName(source.feature, name)], vertices),
     start: timePointYear(year),
     end: end === null ? null : timePointYear(end),
+    secondary: false,
   });
   const later = scenario === 'later' || scenario === 'later-gap';
   const gap = scenario === 'gap' || scenario === 'later-gap';
@@ -279,12 +283,12 @@ describe('国の存続期間を延ばした期間の歴史の錨を、終了・�
     const face = leafTile('P', 0, 0, width, 10);
     const app = await mountApp(latestStore, projectOf([
       ...(other === 'past-child' ? [{ featureId: fid('a'), series: { entries: [
-        { anchor: anchorOf('anchor-a-1000', [withName(a.feature, '州A')], a.vertices), start: timePointYear(1000), end: timePointYear(1500) },
+        { anchor: anchorOf('anchor-a-1000', [withName(a.feature, '州A')], a.vertices), start: timePointYear(1000), end: timePointYear(1500), secondary: false },
       ] } }] : []),
       { featureId: fid('P'), series: { entries: [
-        { anchor: anchorOf('anchor-P-1000', [withName(aggregate('P'), '国P')], []), start: timePointYear(1000), end: timePointYear(1500) },
-        { anchor: anchorOf('anchor-P-1500', [withName(face.feature, '国P')], face.vertices), start: timePointYear(1500), end: timePointYear(1800) },
-        ...(other === 'future-face' ? [{ anchor: anchorOf('anchor-P-1900', [withName(face.feature, '再建した国P')], face.vertices), start: timePointYear(1900), end: null }] : []),
+        { anchor: anchorOf('anchor-P-1000', [withName(aggregate('P'), '国P')], []), start: timePointYear(1000), end: timePointYear(1500), secondary: false },
+        { anchor: anchorOf('anchor-P-1500', [withName(face.feature, '国P')], face.vertices), start: timePointYear(1500), end: timePointYear(1800), secondary: false },
+        ...(other === 'future-face' ? [{ anchor: anchorOf('anchor-P-1900', [withName(face.feature, '再建した国P')], face.vertices), start: timePointYear(1900), end: null, secondary: false }] : []),
       ] } },
     ]));
     expect(app.has('repair-dialog')).toBe(false);
@@ -425,7 +429,7 @@ describe('B672・B675: より新しい年の歴史の錨が残ることを、終
     const tile = leafTile('a', 0, 0, 10, 10);
     const other = leafTile('b', 20, 0, 10, 10, 'P');
     const rec = (id: string, year: number, feature: Parameters<typeof withName>[0], name: string, vertices: typeof tile.vertices) => ({
-      anchor: anchorOf(`anchor-${id}-${String(year)}`, [withName(feature, name)], vertices), start: timePointYear(year), end: null,
+      anchor: anchorOf(`anchor-${id}-${String(year)}`, [withName(feature, name)], vertices), start: timePointYear(year), end: null, secondary: false,
     });
     const app = await mountApp(latestStore, projectOf([
       { featureId: fid('a'), series: { entries: [
@@ -451,7 +455,7 @@ describe('B672・B675: より新しい年の歴史の錨が残ることを、終
     const tile = leafTile('a', 0, 0, 10, 10);
     const rec = (year: number, name: string | null) => ({
       anchor: anchorOf(`anchor-a-${String(year)}`, name === null ? [] : [withName(tile.feature, name)], name === null ? [] : tile.vertices),
-      start: timePointYear(year), end: null,
+      start: timePointYear(year), end: null, secondary: false,
     });
     const app = await mountApp(latestStore, projectOf([{ featureId: fid('a'), series: { entries: [rec(1000, '王国'), rec(1100, null), rec(1200, '新王国')] } }]));
     expect(app.has('repair-dialog')).toBe(false);

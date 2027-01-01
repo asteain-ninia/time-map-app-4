@@ -347,6 +347,8 @@ export const anchorEntrySchema = z
     end: timePointSchema.nullable(),
     // この終わりで下位領域も一緒に終わる印。印が無ければ欄ごと書かない。
     endsWithChildren: z.literal(true).optional(),
+    // 二次錨の印。歴史の錨には欄ごと書かない（欄の無い記録は歴史の錨として読む）。
+    secondary: z.literal(true).optional(),
   })
   .strict()
   .refine((entry) => entry.endsWithChildren === undefined || entry.end !== null, {

@@ -26,6 +26,7 @@ const entry = (year: number, end: number | null = null) => ({
   anchor: anchorOf(`a-${String(year)}`, [a.feature], a.vertices),
   start: timePointYear(year),
   end: end === null ? null : timePointYear(end),
+  secondary: false,
 });
 
 const worldOf = (series: AnchorSeries): readonly FeatureHistory[] => [{ featureId: fid('a'), series }];
@@ -79,7 +80,7 @@ describe('existenceStatusAt', () => {
 describe('歴史の錨はあるのに存在しない年は、理由を付けて答える（問 2 の段 Q2-2）', () => {
   const a = leafTile('A', 0, 0, 10, 10, 'N');
   const chain = (nEnd: number | null): readonly FeatureHistory[] => [
-    { featureId: fid('U'), series: { entries: [{ anchor: anchorOf('u-1000', [aggregate('U')], []), start: timePointYear(1000), end: null }] } },
+    { featureId: fid('U'), series: { entries: [{ anchor: anchorOf('u-1000', [aggregate('U')], []), start: timePointYear(1000), end: null, secondary: false }] } },
     {
       featureId: fid('N'),
       series: {
@@ -88,11 +89,12 @@ describe('歴史の錨はあるのに存在しない年は、理由を付けて�
             anchor: anchorOf('n-1000', [aggregate('N', 'U')], []),
             start: timePointYear(1000),
             end: nEnd === null ? null : timePointYear(nEnd),
+            secondary: false,
           },
         ],
       },
     },
-    { featureId: fid('A'), series: { entries: [{ anchor: anchorOf('a-1000', [a.feature], a.vertices), start: timePointYear(1000), end: null }] } },
+    { featureId: fid('A'), series: { entries: [{ anchor: anchorOf('a-1000', [a.feature], a.vertices), start: timePointYear(1000), end: null, secondary: false }] } },
   ];
   const uncut = indexOf(chain(1500));
   const whole = indexOf(chain(null));
@@ -134,17 +136,17 @@ describe('歴史の錨はあるのに存在しない年は、理由を付けて�
   it('下位領域がまだ無い年・後で戻る年も、理由と年を言う', () => {
     // U の歴史の錨は 800 年から。N は 1000〜1500 年と 1800 年〜。
     const histories: readonly FeatureHistory[] = [
-      { featureId: fid('U'), series: { entries: [{ anchor: anchorOf('u-800', [aggregate('U')], []), start: timePointYear(800), end: null }] } },
+      { featureId: fid('U'), series: { entries: [{ anchor: anchorOf('u-800', [aggregate('U')], []), start: timePointYear(800), end: null, secondary: false }] } },
       {
         featureId: fid('N'),
         series: {
           entries: [
-            { anchor: anchorOf('n-1000', [aggregate('N', 'U')], []), start: timePointYear(1000), end: timePointYear(1500) },
-            { anchor: anchorOf('n-1800', [aggregate('N', 'U')], []), start: timePointYear(1800), end: null },
+            { anchor: anchorOf('n-1000', [aggregate('N', 'U')], []), start: timePointYear(1000), end: timePointYear(1500), secondary: false },
+            { anchor: anchorOf('n-1800', [aggregate('N', 'U')], []), start: timePointYear(1800), end: null, secondary: false },
           ],
         },
       },
-      { featureId: fid('A'), series: { entries: [{ anchor: anchorOf('a-1000', [a.feature], a.vertices), start: timePointYear(1000), end: null }] } },
+      { featureId: fid('A'), series: { entries: [{ anchor: anchorOf('a-1000', [a.feature], a.vertices), start: timePointYear(1000), end: null, secondary: false }] } },
     ];
     const index = indexOf(histories);
     const noChildren = PROPERTY_STRINGS.derivedAbsenceCause('no-children', false);
@@ -161,7 +163,7 @@ describe('歴史の錨はあるのに存在しない年は、理由を付けて�
 
   it('どの年にも下位領域の無い集約地物は、どの年にも存在しないと言う', () => {
     const index = indexOf([
-      { featureId: fid('E'), series: { entries: [{ anchor: anchorOf('e-1000', [aggregate('E')], []), start: timePointYear(1000), end: null }] } },
+      { featureId: fid('E'), series: { entries: [{ anchor: anchorOf('e-1000', [aggregate('E')], []), start: timePointYear(1000), end: null, secondary: false }] } },
     ]);
     const inside = existenceStatusAt(index, fid('E'), timePointYear(1200));
     expect(inside).toEqual({ kind: 'never', cause: 'no-children' });
@@ -176,13 +178,13 @@ describe('歴史の錨はあるのに存在しない年は、理由を付けて�
     const tile = leafTile('D', 0, 0, 10, 10, 'B');
     const state = leafTile('A', 20, 0, 10, 10, 'B');
     const index = indexOf([
-      { featureId: fid('B'), series: { entries: [{ anchor: anchorOf('b', [aggregate('B')], []), start: timePointYear(1000), end: null }] } },
+      { featureId: fid('B'), series: { entries: [{ anchor: anchorOf('b', [aggregate('B')], []), start: timePointYear(1000), end: null, secondary: false }] } },
       { featureId: fid('A'), series: { entries: [
-        { anchor: anchorOf('a', [state.feature], state.vertices), start: timePointYear(1000), end: timePointYear(1200) },
-        { anchor: anchorOf('a2', [state.feature], state.vertices), start: timePointYear(1500), end: null },
+        { anchor: anchorOf('a', [state.feature], state.vertices), start: timePointYear(1000), end: timePointYear(1200), secondary: false },
+        { anchor: anchorOf('a2', [state.feature], state.vertices), start: timePointYear(1500), end: null, secondary: false },
       ] } },
       { featureId: fid('D'), series: { entries: [{
-        anchor: anchorOf('d', [{ ...tile.feature, directDomain: true }], tile.vertices), start: timePointYear(1000), end: null,
+        anchor: anchorOf('d', [{ ...tile.feature, directDomain: true }], tile.vertices), start: timePointYear(1000), end: null, secondary: false,
       }] } },
     ]);
     expect(existenceStatusAt(index, fid('D'), timePointYear(1100))).toMatchObject({ endsAt: timePointYear(1200), endCause: 'parent-not-aggregate' });
@@ -209,13 +211,13 @@ describe('歴史の錨はあるのに存在しない年は、理由を付けて�
         featureId: fid('B'),
         series: {
           entries: [
-            { anchor: anchorOf('b-1500', [aggregate('B')], []), start: timePointYear(1500), end: timePointYear(2000) },
-            ...(leafAgain ? [{ anchor: anchorOf('b-2000', [again.feature], again.vertices), start: timePointYear(2000), end: null }] : []),
+            { anchor: anchorOf('b-1500', [aggregate('B')], []), start: timePointYear(1500), end: timePointYear(2000), secondary: false },
+            ...(leafAgain ? [{ anchor: anchorOf('b-2000', [again.feature], again.vertices), start: timePointYear(2000), end: null, secondary: false }] : []),
           ],
         },
       },
-      { featureId: fid('A'), series: { entries: [{ anchor: anchorOf('a-1500', [other.feature], other.vertices), start: timePointYear(1500), end: null }] } },
-      { featureId: fid('D'), series: { entries: [{ anchor: anchorOf('d-1500', [d], tile.vertices), start: timePointYear(1500), end: null }] } },
+      { featureId: fid('A'), series: { entries: [{ anchor: anchorOf('a-1500', [other.feature], other.vertices), start: timePointYear(1500), end: null, secondary: false }] } },
+      { featureId: fid('D'), series: { entries: [{ anchor: anchorOf('d-1500', [d], tile.vertices), start: timePointYear(1500), end: null, secondary: false }] } },
     ]);
     const status = existenceStatusAt(index, fid('D'), timePointYear(2200));
     if (!leafAgain) {
@@ -238,6 +240,7 @@ describe('「続く」の行 — 穴のある存在期間（B3）', () => {
     anchor: anchorOf(`b-${String(year)}`, [b.feature], b.vertices),
     start: timePointYear(year),
     end: null,
+    secondary: false,
   });
   const labelOf = (series: AnchorSeries): string | undefined =>
     existenceLabelOf(existenceIntervals(indexOf(worldOf(series)), fid('a')));
@@ -312,6 +315,7 @@ describe('anchorDeleteOutcomeAcross（錨を消した後、消した錨の年に
       anchor: anchorOf(`e-${String(year)}`, [], []),
       start: timePointYear(year),
       end: null,
+      secondary: false,
     });
     expect(outcome([empty(0), entry(2000), empty(3000)], 1)).toEqual({ kind: 'gone' });
     const view = anchorDeleteImpactView(timePointYear(2000), [], { kind: 'gone' });
@@ -344,6 +348,7 @@ describe('anchorDeleteOutcomeAcross は、削除の前後の存在する年を�
     anchor: anchorOf(`${id}-${String(start)}`, features, vertices),
     start: year(start),
     end: end === null ? null : year(end),
+    secondary: false,
   });
   /** `histories` の地物 `id` の `index` 番目の歴史の錨を、系列から抜いた記録との間で比べる。 */
   const outcomeIn = (histories: readonly FeatureHistory[], id: string, index: number) => {
@@ -406,7 +411,7 @@ describe('anchorDeleteOutcomeAcross は、削除の前後の存在する年を�
 
   it('前から存在しない年の、形を無くした記録（地物の載っていない歴史の錨）を消しても、存在する年は変わらないと言う', () => {
     // 0〜100 年に存在し、200 年と 300 年は形を無くした記録。300 年の錨を消しても、どの年も変わらない。
-    const empty = (start: number) => ({ anchor: anchorOf(`e-${String(start)}`, [], []), start: year(start), end: null });
+    const empty = (start: number) => ({ anchor: anchorOf(`e-${String(start)}`, [], []), start: year(start), end: null, secondary: false });
     const { result, lines } = outcomeIn(worldOf({ entries: [entry(0, 100), empty(200), empty(300)] }), 'a', 2);
     expect(result).toEqual({ kind: 'unchanged', cause: null });
     expect(lines).toEqual([PROPERTY_STRINGS.anchorDeleteLineUnchanged('300年', null)]);

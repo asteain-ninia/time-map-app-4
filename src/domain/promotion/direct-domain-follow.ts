@@ -17,6 +17,8 @@ import {
   normalizeSeries,
   withEntrySnapshot,
   withUniqueAnchorId,
+  copyAnchorEntry,
+  withEntryEnd,
   type AnchorEntry,
   type AnchorSeries,
 } from '../anchor-series';
@@ -210,12 +212,12 @@ function syncSeries(
         entry.anchor.snapshot.vertices,
       );
       if (k === 0) {
-        out.push({ anchor: createAnchor(entry.anchor.id, snapshot), start: entry.start, end: pieceEnd });
+        out.push(withEntryEnd(withEntrySnapshot(entry, snapshot), pieceEnd));
         return;
       }
       split = true;
       const anchor = withUniqueAnchorId([...entries, ...out], createAnchor(deriveAnchorId(ddId, piece.start), snapshot));
-      out.push({ anchor, start: piece.start, end: pieceEnd });
+      out.push(copyAnchorEntry(entry, anchor, piece.start, pieceEnd));
     });
   });
   if (!changed) return series;

@@ -116,6 +116,7 @@ function own(id: string, specs: readonly EntrySpec[]): FeatureHistory {
         anchor: createAnchor(asAnchorId(`a-${id}-${String(start)}`), createAnchorSnapshot(features, createVertexStore(vertices))),
         start: Y(start),
         end: end === undefined ? null : Y(end),
+        secondary: false,
       })),
     },
   };

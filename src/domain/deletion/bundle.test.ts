@@ -48,6 +48,7 @@ function nestedRoot(): DomainProject {
       ),
       start: timePointYear(year),
       end: null,
+      secondary: false,
     };
   });
   const q = leafTile('Q', 100, 0, 10, 10);
@@ -58,7 +59,7 @@ function nestedRoot(): DomainProject {
       featureId: fid('Q'),
       series: {
         entries: [
-          { anchor: anchorOf('anchor-Q', [q.feature], q.vertices), start: timePointYear(1000), end: null },
+          { anchor: anchorOf('anchor-Q', [q.feature], q.vertices), start: timePointYear(1000), end: null, secondary: false },
         ],
       },
     },
@@ -66,7 +67,7 @@ function nestedRoot(): DomainProject {
       featureId: fid('Z'),
       series: {
         entries: [
-          { anchor: anchorOf('anchor-Z', [z.feature], z.vertices), start: timePointYear(1000), end: null },
+          { anchor: anchorOf('anchor-Z', [z.feature], z.vertices), start: timePointYear(1000), end: null, secondary: false },
         ],
       },
     },
@@ -309,11 +310,12 @@ describe('集約地物の記録を落とすのは、どの年にも子が居な�
       featureId: fid(id),
       series: {
         entries: [
-          { anchor: anchorOf(`anchor-${id}-1000`, [feature], vertices), start: timePointYear(1000), end: null },
+          { anchor: anchorOf(`anchor-${id}-1000`, [feature], vertices), start: timePointYear(1000), end: null, secondary: false },
           {
             anchor: anchorOf(`anchor-${id}-1200`, [{ ...feature, parentId: fid('F') } as Feature], vertices),
             start: timePointYear(1200),
             end: null,
+            secondary: false,
           },
         ],
       },
@@ -323,7 +325,7 @@ describe('集約地物の記録を落とすのは、どの年にも子が居な�
         featureId: fid('F'),
         series: {
           entries: [
-            { anchor: anchorOf('anchor-F-1100', [aggregate('F')], []), start: timePointYear(1100), end: null },
+            { anchor: anchorOf('anchor-F-1100', [aggregate('F')], []), start: timePointYear(1100), end: null, secondary: false },
           ],
         },
       },
@@ -333,7 +335,7 @@ describe('集約地物の記録を落とすのは、どの年にも子が居な�
         featureId: fid('Z'),
         series: {
           entries: [
-            { anchor: anchorOf('anchor-Z', [z.feature], z.vertices), start: timePointYear(1000), end: null },
+            { anchor: anchorOf('anchor-Z', [z.feature], z.vertices), start: timePointYear(1000), end: null, secondary: false },
           ],
         },
       },
@@ -371,13 +373,13 @@ describe('削除の影響: 一部の年からだけ消える集約地物を「�
         featureId: fid('F'),
         series: {
           entries: [
-            { anchor: anchorOf('anchor-F-1200', [aggregate('F')], []), start: timePointYear(1200), end: null },
-            { anchor: anchorOf('anchor-F-1400', [aggregate('F')], []), start: timePointYear(1400), end: null },
+            { anchor: anchorOf('anchor-F-1200', [aggregate('F')], []), start: timePointYear(1200), end: null, secondary: false },
+            { anchor: anchorOf('anchor-F-1400', [aggregate('F')], []), start: timePointYear(1400), end: null, secondary: false },
           ],
         },
       },
-      { featureId: fid('a'), series: { entries: [{ anchor: anchorOf('anchor-a', [a.feature], a.vertices), start: timePointYear(1200), end: timePointYear(1400) }] } },
-      { featureId: fid('b'), series: { entries: [{ anchor: anchorOf('anchor-b', [b.feature], b.vertices), start: timePointYear(1200), end: null }] } },
+      { featureId: fid('a'), series: { entries: [{ anchor: anchorOf('anchor-a', [a.feature], a.vertices), start: timePointYear(1200), end: timePointYear(1400), secondary: false }] } },
+      { featureId: fid('b'), series: { entries: [{ anchor: anchorOf('anchor-b', [b.feature], b.vertices), start: timePointYear(1200), end: null, secondary: false }] } },
     ];
     const cascade = cascadeOfDeleting(histories, fid('b'));
     expect(cascade.autoRemovedIds).not.toContain(fid('F'));
@@ -430,6 +432,7 @@ describe('B308: 持ち主と錨の id に区切りの文字が入っても別の
       anchor: anchorOf(anchorId, features, vertices),
       start: timePointYear(1000),
       end: null,
+      secondary: false,
     });
     const histories: FeatureHistory[] = [
       { featureId: fid('U'), series: { entries: [entry('anchor-U', [aggregate('U')], [])] } },

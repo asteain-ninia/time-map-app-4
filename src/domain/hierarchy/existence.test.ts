@@ -60,7 +60,7 @@ const NOT_DISSOLVED = (): boolean => false;
 const COLOR = createColorInfo(true, '#102030', '#405060', '#708090');
 
 function entryOf(id: string, year: number, features: readonly Feature[], vertices: readonly Vertex[], end: number | null = null) {
-  return { anchor: anchorOf(`anchor-${id}-${String(year)}`, features, vertices), start: y(year), end: end === null ? null : y(end) };
+  return { anchor: anchorOf(`anchor-${id}-${String(year)}`, features, vertices), start: y(year), end: end === null ? null : y(end), secondary: false };
 }
 
 function directDomain(id: string, parentId: string, x: number): { feature: LeafFeature; vertices: Vertex[] } {

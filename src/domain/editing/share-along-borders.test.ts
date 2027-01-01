@@ -38,6 +38,7 @@ describe('割った点を、同じ境を持つほかの面の辺に入れる', (
         anchor: anchorOf('b-1', [neighbour], [at('w', -5, 5), at('sw', -5, -5), at('se', 5, -5), at('e', 5, 5)]),
         start: AT,
         end: null,
+        secondary: false,
       }] },
     }];
     const store = createVertexStore(PIECE_VERTICES);

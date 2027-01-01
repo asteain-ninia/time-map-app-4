@@ -195,6 +195,7 @@ describe('consistency detects + repair reconciles same-id coordinate divergence 
                     anchor: { id: e.anchor.id, snapshot: { features: e.anchor.snapshot.features, vertices: { byId } } },
                     start: e.start,
                     end: e.end,
+                    secondary: false,
                   };
                 }),
               },
@@ -256,6 +257,7 @@ describe('ReconcileVertexCoordinate preserves legitimate moves over time (bughun
                     anchor: { id: e.anchor.id, snapshot: { features: e.anchor.snapshot.features, vertices: { byId } } },
                     start: e.start,
                     end: e.end,
+                    secondary: false,
                   };
                 }),
               },

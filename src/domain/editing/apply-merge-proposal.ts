@@ -8,6 +8,7 @@ import {
   effectiveEnd,
   normalizeSeries,
   withUniqueAnchorId,
+  withEntryEnd,
   type AnchorEntry,
   type AnchorSeries,
 } from '../anchor-series';
@@ -254,7 +255,7 @@ function joinRepeatedResultEntries(
         previousEnd !== null &&
         compareTime(previousEnd, entry.start, calendar) === 0 &&
         contentOf(last) === contentOf(entry);
-      if (joined) entries[entries.length - 1] = createAnchorEntry(last.anchor, last.start, entry.end);
+      if (joined) entries[entries.length - 1] = withEntryEnd(last, entry.end);
       else entries.push(entry);
     });
     return entries.length === series.entries.length ? history : { featureId, series: { entries } };

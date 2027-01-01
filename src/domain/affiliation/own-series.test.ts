@@ -15,7 +15,7 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { resolveAt } from '../anchor-series';
+import { resolveAt, withEntrySecondary } from '../anchor-series';
 import { createBasicAttributes } from '../attributes';
 import { aggregate, anchorOf, fid, leafTile } from '../deletion/fixtures';
 import { createCoordinate } from '../coordinate';
@@ -44,6 +44,7 @@ function entry(
     anchor: anchorOf(id, features, vertices),
     start: timePointYear(year),
     end: end === null ? null : timePointYear(end),
+    secondary: false,
   };
 }
 
@@ -191,6 +192,58 @@ function b238Shape(atOverlap?: string): readonly FeatureHistory[] {
     },
   ];
 }
+
+describe('liftRecordsToOwnSeries — 二次錨の印は、移した記録にも元の記録にも残る（B1520）', () => {
+  const marksOf = (history: FeatureHistory): string =>
+    history.series.entries.map((e) => `${String(e.start.year)}${e.secondary ? '二' : '歴'}`).join(' ');
+
+  it('上位領域の 1200 年の二次錨に書かれていた記録は、下位領域の系列でも 1200 年の二次錨になる', () => {
+    // 集約地物 agg の錨に下位領域 a・b が書かれている。1200 年の錨で、agg と a の名前が変わる。
+    const a = leafTile('a', 0, 0, 10, 10, 'agg');
+    const b = leafTile('b', 10, 0, 10, 10, 'agg');
+    const agg = aggregate('agg');
+    const vertices = [...a.vertices, ...b.vertices];
+    const before: readonly FeatureHistory[] = [{
+      featureId: fid('agg'),
+      series: {
+        entries: [
+          entry('agg-1000', 1000, [a.feature, b.feature, agg], vertices),
+          withEntrySecondary(entry('agg-1200', 1200, [renamed(a.feature, 'a-1200'), b.feature, renamed(agg, 'agg-1200')], vertices), true),
+        ],
+      },
+    }];
+    const { histories } = liftRecordsToOwnSeries(before, CAL);
+    // 下位領域を外した上位領域の記録も、印を保つ。
+    expect(marksOf(historyOf(histories, 'agg'))).toBe('1000歴 1200二');
+    // a は 1200 年に名前が変わるので、記録が 2 本になる。
+    expect(marksOf(historyOf(histories, 'a'))).toBe('1000歴 1200二');
+    // b は 1200 年に何も変わらないので、1000 年の歴史の錨 1 本につながる。
+    expect(marksOf(historyOf(histories, 'b'))).toBe('1000歴');
+  });
+
+  it('自分の系列を持つ地物へ足す記録も、書かれていた錨の印を運ぶ', () => {
+    // c は 100〜150 年と 200 年からの自分の系列を持ち、間の 150 年の記録だけが P の二次錨に書かれている。
+    const p = leafTile('P', 100, 0, 10, 10);
+    const c = leafTile('c', 0, 0, 10, 10);
+    const before: readonly FeatureHistory[] = [
+      {
+        featureId: fid('P'),
+        series: {
+          entries: [
+            entry('P-100', 100, [p.feature], p.vertices),
+            withEntrySecondary(entry('P-150', 150, [renamed(p.feature, 'P-150'), renamed(c.feature, 'c-150')], [...p.vertices, ...c.vertices]), true),
+            entry('P-200', 200, [p.feature], p.vertices),
+          ],
+        },
+      },
+      { featureId: fid('c'), series: { entries: [entry('c-100', 100, [c.feature], c.vertices, 150), entry('c-200', 200, [c.feature], c.vertices)] } },
+    ];
+    const { histories, mergedIds } = liftRecordsToOwnSeries(before, CAL);
+    expect(mergedIds).toEqual([fid('c')]);
+    expect(marksOf(historyOf(histories, 'c'))).toBe('100歴 150二 200歴');
+    expect(marksOf(historyOf(histories, 'P'))).toBe('100歴 150二 200歴');
+  });
+});
 
 describe('liftRecordsToOwnSeries — 自分の系列とほかの錨に分かれた記録（B238）', () => {
   it('1 本にまとまり、上位領域の錨から外れる', () => {

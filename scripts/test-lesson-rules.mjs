@@ -364,6 +364,67 @@ export const PAST_EDIT_WRITE_FILES = {
 };
 
 /**
+ * 新しい歴史の錨を作る `createAnchorEntry` を呼んでよいファイルと、その回数。
+ *
+ * 元の記録がある所（分ける・切る・つなぐ・戻す・移す）で呼ぶと、二次錨の印が黙って落ちる。そこでは
+ * `src/domain/anchor-series.ts` の `copyAnchorEntry` か `withEntry…` で、元の記録から作る。
+ * 回数が増えても減っても検査は落ちるので、数と理由を実際に合わせること。
+ */
+export const NEW_HISTORY_ANCHOR = 'createAnchorEntry';
+export const NEW_HISTORY_ANCHOR_FILES = {
+  'src/domain/anchor-series.ts': {
+    calls: 2,
+    why: '見ている年への書き込み（applyPastEdit）が、その年に記録が無いときに足す錨',
+  },
+  'src/domain/editing/anchor-write.ts': {
+    calls: 1,
+    why: '追加・分割・穴あけ・合体（結合）で新しくできる地物の最初の記録',
+  },
+  'src/domain/editing/apply-affiliation-proposal.ts': {
+    calls: 1,
+    why: '所属変更で新しく作る上位領域の最初の記録',
+  },
+  'src/domain/editing/apply-merge-proposal.ts': {
+    calls: 2,
+    why: '合体（結合）の結果地物と、その直轄領の記録。中身は合体の計画から組み立て、元の記録を写さない',
+  },
+  'src/domain/merge/moved-records.ts': {
+    calls: 1,
+    why: '合体（結合）の予告で存在する期間を求めるための、仮の結果地物（保存しない）',
+  },
+  'src/domain/perf/synthetic.ts': { calls: 1, why: '計測用の合成データ' },
+  'src/domain/persistence/serialize.ts': {
+    calls: 1,
+    why: '読み込み。保存された印は、作った後に withEntrySecondary で付ける',
+  },
+  'src/domain/promotion/materialize-over-time.ts': {
+    calls: 1,
+    why: '国の記録から作り直す直轄領の記録。中身は国の形から組み立て、元の記録を写さない',
+  },
+  'src/domain/promotion/return-land.ts': {
+    calls: 1,
+    why: '直轄領の記録が無い期間に、返す土地から新しく作る直轄領の記録',
+  },
+  'src/ui/e2e/synthetic-project.ts': { calls: 8, why: 'E2E 用の合成データ' },
+};
+
+/**
+ * 二次錨の印を書いてよいファイルと、その理由。印を替える `withEntrySecondary` の呼び出しと、
+ * オブジェクトの直書きの `secondary` の欄を数える。
+ *
+ * 記録を欄ごとに組み直して `secondary: false` と書くと、型検査は通るが印が落ちる。元の記録から
+ * `copyAnchorEntry` か `withEntry…` で作る。一覧に無いファイルで書いても、一覧にあるファイルで
+ * 書かなくなっても、検査は落ちる。
+ */
+export const SECONDARY_MARK_SETTER = 'withEntrySecondary';
+export const SECONDARY_MARK_FIELD = 'secondary';
+export const SECONDARY_MARK_WRITE_FILES = {
+  'src/domain/anchor-series.ts': '印の置き場。新しい歴史の錨を作る所と、同じ id・同じ開始でぶつかった記録の印を歴史の錨に倒す所',
+  'src/domain/persistence/schema.ts': '保存形式の欄の定義',
+  'src/domain/persistence/serialize.ts': '保存（二次錨のときだけ欄を書く）と読み込み（保存された印を付ける）',
+};
+
+/**
  * 記録がある期間を返す関数を、呼んでよいファイルと、その理由。
  *
  * 下位領域が 1 つも存在しない集約地物と、上位領域がその年に集約地物として無い直轄領は、

@@ -51,7 +51,7 @@ function aligned(histories: readonly FeatureHistory[]): readonly FeatureHistory[
 }
 
 function entryOf(id: string, year: number, features: readonly Feature[], vertices: Parameters<typeof anchorOf>[2], end: number | null = null) {
-  return { anchor: anchorOf(`anchor-${id}-${year}`, features, vertices), start: y(year), end: end === null ? null : y(end) };
+  return { anchor: anchorOf(`anchor-${id}-${year}`, features, vertices), start: y(year), end: end === null ? null : y(end), secondary: false };
 }
 
 /** その年に `id` が存在するか（下位領域の居ない集約地物などは、記録があっても存在しない）。 */

@@ -136,6 +136,7 @@ export function buildGuestShapeHistories(plan: GuestShapePlan): FeatureHistory[]
         anchor: anchorOf(`${String(root)}@${String(year)}`, here, storeFor(here, vertices)),
         start: timePointYear(year),
         end: last && plan.endLast ? timePointYear(year + 5) : null,
+        secondary: false,
       });
       if (inSplit) {
         const mine = cur.find((f) => f.id === splitLeaf.id);
@@ -145,6 +146,7 @@ export function buildGuestShapeHistories(plan: GuestShapePlan): FeatureHistory[]
             anchor: anchorOf(`own-${String(splitLeaf.id)}@${String(year)}`, [mine], storeFor([mine], vertices)),
             start: timePointYear(year),
             end: closes ? timePointYear(years[j + 1]!) : last && plan.endLast ? timePointYear(year + 5) : null,
+            secondary: false,
           });
         } else if (ownEntries.length > 0) {
           // 外していた年に、自分の系列を途切れさせる。

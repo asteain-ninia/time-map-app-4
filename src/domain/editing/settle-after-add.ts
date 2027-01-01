@@ -16,8 +16,8 @@
 // 上位領域が存在しない年も、所属は上位領域のまま書く。その年は最上位と読む
 // （`hierarchy/effective-parent.ts`）。
 
-import { createAnchor, createAnchorSnapshot } from '../anchor';
-import { effectiveEnd, type AnchorEntry } from '../anchor-series';
+import { createAnchorSnapshot } from '../anchor';
+import { effectiveEnd, withEntrySnapshot, type AnchorEntry } from '../anchor-series';
 import { AffiliationDirectDomainError } from '../affiliation/direct-domain-refusal';
 import { cutOwnedSeries } from '../affiliation/direct-domain-records';
 import { repointParentWithin } from '../affiliation/interval-edit';
@@ -93,11 +93,7 @@ function reparentOwnRecords(
           const features = e.anchor.snapshot.features.map((f) =>
             f.id === childId && f.parentId === from ? withParentId(f, to) : f,
           );
-          return {
-            anchor: createAnchor(e.anchor.id, createAnchorSnapshot(features, e.anchor.snapshot.vertices)),
-            start: e.start,
-            end: e.end,
-          };
+          return withEntrySnapshot(e, createAnchorSnapshot(features, e.anchor.snapshot.vertices));
         }),
       },
     };
@@ -380,11 +376,7 @@ function carveDirectDomains(
         createVertexStore([...snapshot.vertices.byId.values(), ...outcome.vertices]),
         features,
       );
-      entries[i] = {
-        anchor: createAnchor(entry.anchor.id, createAnchorSnapshot(features, vertices)),
-        start: entry.start,
-        end: entry.end,
-      };
+      entries[i] = withEntrySnapshot(entry, createAnchorSnapshot(features, vertices));
     });
     if (!touched) {
       histories.push(original);

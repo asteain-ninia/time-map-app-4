@@ -748,6 +748,7 @@ function nestedLoadProject(): DomainProject {
               anchor: anchorOf('P-0', [a.feature, b.feature, aggregate('P')], [...a.vertices, ...b.vertices]),
               start: timePointYear(0),
               end: null,
+              secondary: false,
             },
           ],
         },
@@ -860,18 +861,19 @@ describe('開くときに、上位領域の歴史の錨の中の下位領域の�
           featureId: fid('P'),
           series: {
             entries: [
-              { anchor: anchorOf('P-100', [p.feature], p.vertices), start: timePointYear(100), end: null },
+              { anchor: anchorOf('P-100', [p.feature], p.vertices), start: timePointYear(100), end: null, secondary: false },
               {
                 anchor: anchorOf('P-150', [p.feature, other], [...p.vertices, ...c.vertices]),
                 start: timePointYear(150),
                 end: null,
+                secondary: false,
               },
             ],
           },
         },
         {
           featureId: fid('c'),
-          series: { entries: [{ anchor: anchorOf('c-100', [c.feature], c.vertices), start: timePointYear(100), end: null }] },
+          series: { entries: [{ anchor: anchorOf('c-100', [c.feature], c.vertices), start: timePointYear(100), end: null, secondary: false }] },
         },
       ],
     };
@@ -892,12 +894,13 @@ describe('開くときに、上位領域の歴史の錨の中の下位領域の�
                 anchor: anchorOf('P-100', [a.feature, b.feature, aggregate('P')], [...a.vertices, ...b.vertices]),
                 start: timePointYear(100),
                 end: null,
+                secondary: false,
               },
             ],
           },
         },
         // 持ち主 O の居ない歴史に、自分の系列を持たない a も載っている。
-        { featureId: fid('O'), series: { entries: [{ anchor: anchorOf('O-200', [a.feature], a.vertices), start: timePointYear(200), end: null }] } },
+        { featureId: fid('O'), series: { entries: [{ anchor: anchorOf('O-200', [a.feature], a.vertices), start: timePointYear(200), end: null, secondary: false }] } },
       ],
     };
     await expectAskedAsIs(project);

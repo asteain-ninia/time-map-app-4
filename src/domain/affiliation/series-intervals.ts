@@ -4,11 +4,11 @@
 
 import { createAnchor } from '../anchor';
 import {
-  createAnchorEntry,
   effectiveEnd,
   normalizeSeries,
   resolveAt,
   withUniqueAnchorId,
+  copyAnchorEntry,
   type AnchorEntry,
   type AnchorSeries,
 } from '../anchor-series';
@@ -110,7 +110,8 @@ export function splitSeriesAt(
     series.entries,
     createAnchor(deriveAnchorId(ownerId, t), r.entry.anchor.snapshot),
   );
-  const tail = createAnchorEntry(copy, t, r.entry.end);
+  // 分けてできた新しい側の二次錨の印は、ここで決める。元の記録の印を引き継ぐ。
+  const tail = copyAnchorEntry(r.entry, copy, t, r.entry.end);
   return normalizeSeries([...series.entries, tail], calendar);
 }
 
@@ -162,7 +163,7 @@ export function cutSeries(
               [...series.entries, ...out],
               createAnchor(deriveAnchorId(ownerId, piece.start), entry.anchor.snapshot),
             );
-      out.push(createAnchorEntry(anchor, piece.start, pieceEnd));
+      out.push(copyAnchorEntry(entry, anchor, piece.start, pieceEnd));
     });
   });
   return normalizeSeries(out, calendar);
