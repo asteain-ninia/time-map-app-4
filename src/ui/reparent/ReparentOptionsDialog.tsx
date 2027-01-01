@@ -1,3 +1,6 @@
+import { useHistoryToolInput } from '../shell/history-tool-draft';
+import { DRAFT_DISCARD_STRINGS } from '../shell/strings';
+import { TOOL_ID } from '../shell/tools';
 // 所属変更のダイアログ。既存の上位領域に移す・新しい上位領域を作る・最上位にする、の 3 つから選ぶ。
 // 割譲や独立などの操作名は、説明文に添える。
 
@@ -69,6 +72,8 @@ export const REPARENT_CHOICE = {
 export type ReparentChoice = (typeof REPARENT_CHOICE)[keyof typeof REPARENT_CHOICE];
 
 export interface ReparentOptionsDialogProps {
+  readonly historyStore?: object;
+  readonly historyTargets?: readonly FeatureId[];
   /** 確定の時点（予告の文が指す）。 */
   readonly at: TimePoint;
   /** その年に存在する地物の全件（対象と予告を数える元。名前の解決にも使う）。 */
@@ -196,6 +201,7 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
   const placedUnder = created === null ? undefined : gainingParentId(created);
   const [newName, setNewName] = useState(created?.spec.name ?? '');
   const [newKindLabel, setNewKindLabel] = useState(created?.spec.kindLabel ?? '');
+  const initialText = useRef({ name: newName, kind: newKindLabel }).current;
   const [terminalTop, setTerminalTop] = useState(placedUnder === undefined);
   // 形だけ無い期間を越える引き継ぎの選択。既定は止める側。
   const [carryAcrossAbsence, setCarryAcrossAbsence] = useState<CarryAcrossAbsence>(
@@ -332,12 +338,23 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
     [decisionFeatures, decisionShape, reusedNameOf, movedIds],
   );
   /** 直轄領の名前。空なら既定の名前を使う。上位領域を選び直すと空に戻る。 */
-  const [directDomainName, setDirectDomainName] = useDirectDomainName(
+  const [directDomainName, setDirectDomainName, directDomainInput] = useDirectDomainName(
     directDomain,
     carried === null
       ? undefined
       : { ownerId: gainingParentId(carried.decision), value: carried.directDomainNameOverride },
   );
+
+  useHistoryToolInput(props.historyStore, () => {
+    const changed = newName !== initialText.name || newKindLabel !== initialText.kind ||
+      directDomainInput.modified;
+    if (!changed || props.historyTargets === undefined) return null;
+    return {
+      tool: TOOL_ID.EditReparent, targets: props.historyTargets,
+      revision: JSON.stringify([newName, newKindLabel, directDomainInput.revision, choice, gainingId, terminalTop, terminalParentId, carryAcrossAbsence]),
+      held: DRAFT_DISCARD_STRINGS.held(DRAFT_DISCARD_STRINGS.historyReparent, true, newName || directDomainName),
+    };
+  });
 
   /** 選んでいる移動先を使えない理由。ダイアログの本文に出す。 */
   const ineligibleLine = useMemo<string | null>(() => {

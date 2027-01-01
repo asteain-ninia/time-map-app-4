@@ -23,6 +23,7 @@ import type { NextTargetPreference } from '../../domain/selection';
 import type { TimePoint } from '../../domain/time/time-point';
 import { getCalendar } from '../../domain/time/calendar';
 import { deferredIntentStillCurrent } from '../shell/deferred-intent';
+import type { AskBeforeHistoryToolInputVanishes } from '../shell/history-tool-draft';
 import type { PropertyDraftStatusStore } from '../property/draft-status';
 import { settingsDraftWouldLose, type AskBeforeDraftOwnerVanishes } from '../property/draft-vanish-guard';
 import { maybeComposeAutoRecolor } from '../coloring/recolor-binding';
@@ -228,6 +229,7 @@ export interface UndoRedoCommandsDeps
   readonly surveyRestoreActionRef: MutableRefObject<StatusAction | null>;
   readonly registry: CommandRegistry;
   readonly askBeforeDraftOwnerVanishes: AskBeforeDraftOwnerVanishes;
+  readonly askBeforeHistoryToolInputVanishes?: AskBeforeHistoryToolInputVanishes;
 }
 
 /** 取り消し・やり直しの命令の登録と、消した測量の線の覚えの見張り。 */
@@ -246,6 +248,7 @@ export function useUndoRedoCommands({
   surveyRestoreActionRef,
   registry,
   askBeforeDraftOwnerVanishes,
+  askBeforeHistoryToolInputVanishes,
 }: UndoRedoCommandsDeps): void {
   // メニューとショートカットは同じコマンドを通る。戻せるものが無ければ両方とも無効にする。
   useEffect(() => {
@@ -263,8 +266,11 @@ export function useUndoRedoCommands({
     };
     // 1 手で入力中の地物が消える、または年の補正で入力先が変わるときは、適用の前に確認する。
     const stepAfterAsking = (step: HistoryStep<DomainRoot>, apply: () => void): void => {
-      const commit = (): boolean => { apply(); return true; };
-      if (!askBeforeDraftOwnerVanishes(step.history.state, commit)) commit();
+      const askRight = (): void => {
+        const commit = (): boolean => { apply(); return true; };
+        if (!askBeforeDraftOwnerVanishes(step.history.state, commit)) commit();
+      };
+      if (!askBeforeHistoryToolInputVanishes?.(step.history.state, askRight)) askRight();
     };
     const runUndo = (): void => {
       // ツールに戻せる点がある間は、メニューの「元に戻す」も Ctrl+Z と同じくその点を戻す。
@@ -349,6 +355,7 @@ export function useUndoRedoCommands({
     hasToolPointUndo,
     keepRangeClampNotice,
     askBeforeDraftOwnerVanishes,
+    askBeforeHistoryToolInputVanishes,
   ]);
 
   // 消した測量の線の記録が変わったら、元に戻すの可否を再描画する。記録が破棄されたら、状態行の
