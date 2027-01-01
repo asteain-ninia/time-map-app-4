@@ -9,7 +9,7 @@ import type { DomainRoot } from './consistency-context';
 import type { DeleteFeatureCommand } from './delete-feature-command';
 import { editTimeOf } from './property/edit-plan';
 import { featureByIdAt } from './live-lookup';
-import { PROPERTY_STRINGS } from './property/index';
+import { PROPERTY_STRINGS, PROPERTY_TEXT } from './property/messages';
 import type { StatusMessageStore } from './shell/status-message';
 import type { SessionStore } from './state/store';
 
@@ -56,6 +56,11 @@ export function useBulkKindLabelCommands(
       const at = editTimeOf(s.currentTime);
       const built = createBulkKindLabelCommandForRoot(s.domain, targets, kindLabel, at);
       if (built === null) {
+        // すべての対象が表示年から消えたら、やり直しで戻ることもある。入力と元の対象を残す。
+        if (!targets.some((id) => featureByIdAt(s.domain, at, id) !== undefined)) {
+          if (!s.refuseEditDuringLoad()) statusMessageStore.failure(PROPERTY_TEXT.editTargetMissingAtTime);
+          return;
+        }
         setHeld((current) => current === bulkKindDialog ? null : current);
         statusMessageStore.failure(PROPERTY_STRINGS.bulkKindNoChange);
         return;
