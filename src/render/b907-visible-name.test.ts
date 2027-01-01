@@ -81,6 +81,28 @@ describe('B907: 画面内の土地に面情報の名前を残す', () => {
 });
 
 describe('B907: 探索の裏取り', () => {
+  it.each([[0, 10], [-90, 90]])('B1063: 緯線の間だけ広がる土地に名前を置く（%i〜%i 度）', (minLat, maxLat) => {
+    const outer = ring([[0,minLat],[1,minLat],[1,3.23],[6,3.23],[6,4.24],[1,4.24],[1,maxLat],[0,maxLat]]);
+    const view = { minLon: 0, maxLon: 10, minLat, maxLat };
+    const extent = { left: -40, right: 40, top: -10, bottom: 10 };
+    const at = visibleNameSeat({ lon: -30, lat: 8 }, extent, view, 20, [[outer]]);
+    expect(at?.lat).toBeGreaterThan(3.73);
+    expect(at?.lat).toBeLessThan(3.74);
+    expect(at?.lon).toBeGreaterThanOrEqual(2);
+    expect(at?.lon).toBeLessThanOrEqual(4);
+  });
+
+  it('B1063: 斜めの辺の間でだけ名前が入る場所を、隣の周で見つける', () => {
+    const outer = ring([[0,0],[5.68,3.73],[0,10]]);
+    const view = { minLon: 360, maxLon: 370, minLat: 0, maxLat: 10 };
+    const extent = { left: -25, right: 25, top: -5, bottom: 5 };
+    const at = visibleNameSeat({ lon: -30, lat: 8 }, extent, view, 10, [[outer]]);
+    expect(at).toBeDefined();
+    expect(at!.lon).toBeGreaterThanOrEqual(362.5);
+    expect(at!.lon + 2.5 - 360).toBeLessThanOrEqual(5.68 * (at!.lat - 0.5) / 3.73 + 1e-10);
+    expect(at!.lon + 2.5 - 360).toBeLessThanOrEqual(5.68 * (9.5 - at!.lat) / 6.27 + 1e-10);
+  });
+
   it('矩形の穴・凹みと不規則な画面を360通り計り、移した文字が海や穴に出ない', () => {
     let seed = 290;
     const rnd = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 2 ** 32;
