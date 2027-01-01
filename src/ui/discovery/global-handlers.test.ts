@@ -60,7 +60,7 @@ describe('installGlobalErrorHandlers (全経路網羅, 教訓 5.6)', () => {
     const logs = opts.logger.snapshot();
     const eventLog = logs.find((entry) => entry.context.cause?.includes('sync boom') && !entry.context.cause.includes('async boom'));
     const asyncLog = logs.find((entry) => entry.context.cause?.includes('async boom'));
-    expect(eventLog?.context.summary).toBe('画面のエラー');
+    expect(eventLog?.context.summary).toBe('画面の未処理エラー');
     expect(asyncLog?.context.summary).toBe('非同期処理の未処理エラー');
     expect(eventLog?.context.cause).toContain('Error: sync boom');
     expect(asyncLog?.context.cause).toContain('Error: async boom');

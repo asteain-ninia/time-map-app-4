@@ -40,7 +40,7 @@ export const SHELL_MAIN_STRINGS = {
 
   // 起動の準備に失敗したときの知らせと記録（index.ts）。
   startupFailureTitle: 'アプリを起動できませんでした',
-  startupFailureMessage: 'アプリの起動準備で問題が発生したため終了します。再起動しても起動できない場合は、開発者へ報告してください。',
+  startupFailureMessage: '起動準備で問題が起きたため、終了します。もう一度起動しても開けない場合は、開発者へ報告してください。',
   logStartupFailure: 'アプリの起動準備で想定外のエラーが発生しました。',
 
   // 受け止められなかったエラー（process-error-log.ts）。診断ログにだけ書く。
