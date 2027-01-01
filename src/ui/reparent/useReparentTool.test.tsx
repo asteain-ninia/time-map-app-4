@@ -153,6 +153,7 @@ describe('useReparentTool — 最上位化・形の検査・拒否後の選択',
       expect(proposal).not.toBeNull();
       // The committed snapshot's next features place `child` at top level (parentId gone).
       const moved = proposal!.snapshot.nextFeatures.find((f) => f.id === fid('child'));
+      expect(moved).toBeDefined();
       expect(moved?.parentId).toBeUndefined();
     });
 

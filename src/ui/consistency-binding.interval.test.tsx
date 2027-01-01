@@ -1358,6 +1358,7 @@ describe('B517・B518 — 開始年を動かしても、国は途切れず、終
     if (result.status !== PROCESS_STATUS.Committed) throw new Error(`確定しない: ${result.status}`);
     const after = result.command.execute(root).state;
     const at = (year: number) => existingSliceAt(after.histories, timePointYear(year), calendar).features;
+    expect(at(1550).find((f) => f.id === asFeatureId('P'))).toBeDefined();
     expect(at(1550).find((f) => f.id === asFeatureId('P'))?.attributes.name).not.toBe('後の国');
     expect(at(1550).map((f) => [String(f.id), f.parentId])).toEqual([['P', undefined], ['a', 'P'], ['b', 'P']]);
     expect(at(1600).find((f) => f.id === asFeatureId('P'))?.attributes.name).toBe('後の国');

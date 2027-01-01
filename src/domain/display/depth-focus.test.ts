@@ -315,6 +315,7 @@ describe('aggregate roll-up target (教訓 5.29)', () => {
   it('non-Aggregate verdicts carry no roll-up target', () => {
     const forest = sampleForest();
     const d = buildDisplayDecisions({ forest, globalThreshold: 2 });
+    expect(d.get(fid('leafA'))).toBeDefined();
     expect(d.get(fid('leafA'))?.rollUpTargetId).toBeUndefined();
   });
 });

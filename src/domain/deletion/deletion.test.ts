@@ -78,7 +78,9 @@ describe('全部の年からの削除: 対象の記録を落とし、対象へ�
     const histories = ownSeriesOfSlices(calendar, aggregateOfTwoLeaves());
     const after = recorded(deleted(histories, 'agg').histories);
     expect(after.has(fid('agg'))).toBe(false);
+    expect(after.get(fid('a'))?.[0]).toBeDefined();
     expect(after.get(fid('a'))?.[0]?.parentId).toBeUndefined();
+    expect(after.get(fid('b'))?.[0]).toBeDefined();
     expect(after.get(fid('b'))?.[0]?.parentId).toBeUndefined();
   });
 

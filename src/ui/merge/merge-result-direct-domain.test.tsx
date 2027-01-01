@@ -410,6 +410,7 @@ describe('結合のダイアログの予告（確定と同じ計画から言う�
     const after = commitMerge(root, 100, ['A', 'B']).state;
     expect(childIdsAt(after, 'RES1', 299)).toContain('AS');
     expect(childIdsAt(after, 'RES1', 300)).not.toContain('AS');
+    expect(recordAt(after, 'AS', 300)?.feature).toBeDefined();
     expect(recordAt(after, 'AS', 300)?.feature.parentId).toBeUndefined();
     expect(linesOf(root).inheritedLines).toEqual([
       '300年: 結合後の地物の直轄領が「A」の形を引き継ぎます。「AS」が最上位の地物になり、結合後の地物の下位領域から外れます。',
@@ -463,6 +464,7 @@ describe('結合のダイアログの予告（確定と同じ計画から言う�
     ]);
     expect(problems(root)).toEqual([]);
     const next = merge(root, 100, ['A', 'N']);
+    expect(recordAt(next, 'N', 500)?.feature).toBeDefined();
     expect(recordAt(next, 'N', 500)?.feature.parentId).toBeUndefined();
     expect(recordAt(next, 'N', 1000)?.feature.parentId).toBe(fid('RES1'));
     expect(linesOf(root, ['A', 'N']).inheritedLines).toEqual([

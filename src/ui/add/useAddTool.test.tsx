@@ -340,6 +340,7 @@ describe('grid snap + parent selection (FR-77 / FR-78)', () => {
     act(() => result.current.chooseParent(PARENT_TOP_LEVEL));
     act(() => result.current.completeShape());
     act(() => result.current.save(props));
+    expect(rec.last).not.toBeNull();
     expect(rec.last?.snapshot.feature.parentId).toBeUndefined();
   });
 });

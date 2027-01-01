@@ -111,6 +111,7 @@ describe('StatusMessageStore — 遅れて届く知らせを後ろへ続ける�
     // 同じ出来事の結果を続ける口（noticeAfter）は、ボタンを外す。
     store.set('測量の線を削除しました', STATUS_TONE.Success, action);
     store.noticeAfter('打ちかけを捨てました。');
+    expect(store.get()?.text).toBe('測量の線を削除しました。打ちかけを捨てました。');
     expect(store.get()?.action).toBeUndefined();
   });
 
@@ -163,6 +164,7 @@ describe('StatusMessageStore — 結果に添えるボタン（増分 8C の手�
     const store = new StatusMessageStore();
     store.set('測量の線を削除しました', STATUS_TONE.Success, action);
     store.success('測量の線を削除しました');
+    expect(store.get()?.text).toBe('測量の線を削除しました');
     expect(store.get()?.action).toBeUndefined();
   });
 

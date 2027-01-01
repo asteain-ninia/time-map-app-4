@@ -192,6 +192,7 @@ describe('触らない錨（B177）', () => {
     const parent = historyOf('P', [createAggregateFeature(fid('P'), ATTRS, COLOR)], []);
     const after = deleteFeatureFromHistories([parent, child], fid('P'), calendar)?.histories[0];
     const snapshot = after?.series.entries[0]?.anchor.snapshot;
+    expect(snapshot?.features[0]).toBeDefined();
     expect(snapshot?.features[0]?.parentId).toBeUndefined();
     expect(snapshot?.vertices).toBe(child.series.entries[0]!.anchor.snapshot.vertices);
   });

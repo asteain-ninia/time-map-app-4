@@ -199,6 +199,7 @@ describe('受け入れ基準 2: 上位領域・プロパティ決定 (FR-52)', (
     const none = proposalOf(
       buildMergeProposal({ ...base, parentDecision: parentNone, ids: makeIdPorts('n') }),
     );
+    expect(none.nextFeatures.find((f) => f.id === none.resultFeatureId)).toBeDefined();
     expect(none.nextFeatures.find((f) => f.id === none.resultFeatureId)?.parentId).toBeUndefined();
 
     const created = proposalOf(

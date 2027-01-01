@@ -370,6 +370,7 @@ describe('島と引き継ぎ先', () => {
   it('閉じた線が極の点を含むときは、触れていない島の行き先を付けない', () => {
     const { feature, vertices } = face([box(0, 10, 0, 10), box(20, 24, 2, 6)]);
     const { result } = prepareSplit(feature, vertices, createClosedKnifeLine(drawn([[2, 2], [8, 2], [5, 90]])));
+    expect(result).toBeDefined();
     expect(result?.outlines).toBeUndefined();
   });
 

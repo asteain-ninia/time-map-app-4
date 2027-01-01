@@ -592,6 +592,7 @@ describe('確定した時点を指す文は、年の途中なら月日まで言�
     await app.click('anchor-delete-impact-confirm');
     const after = app.store.getState().domain;
     expect(existingFeatureByIdAt(after, at, fid('a'))?.attributes.name).toBe('エー');
+    expect(existingFeatureByIdAt(after, at, fid('p'))).toBeDefined();
     expect(existingFeatureByIdAt(after, at, fid('a'))?.color.fillColor)
       .not.toBe(existingFeatureByIdAt(after, at, fid('p'))?.color.fillColor);
     expectSound(after);

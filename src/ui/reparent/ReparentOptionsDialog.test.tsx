@@ -873,6 +873,7 @@ describe('B466: 試しの確定が新しい決定に追い付くまで', () => {
     const confirm=screen.getByTestId('reparent-options-confirm');
     await waitFor(()=>expect(confirm).not.toBeDisabled());
     const field=screen.getByTestId('reparent-direct-domain-name');
+    expect(preview).toHaveBeenCalled();
     expect(preview.mock.calls[0]?.[1].directDomainNameOverride).toBeUndefined();
     for(const [value,count,override] of [
       ['領',2,PREVIEW_DIRECT_DOMAIN_NAME],

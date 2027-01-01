@@ -191,6 +191,7 @@ describe('結ぶ: 下位領域を全て失った上位領域は、下位領域�
     expect(childIdsAt(next, 'X', 3400)).toEqual(['D']);
     expect(presentAt(next, 3399, ['X', 'A', 'F'])).toEqual([]);
     const at3400 = byIdAt(next, 3400);
+    expect(at3400.get('F')).toBeDefined();
     expect(at3400.get('F')?.parentId).toBeUndefined();
     expect(at3400.get('A')?.parentId).toBe(fid('F'));
     expect(at3400.get('X')?.parentId).toBe(fid('A'));

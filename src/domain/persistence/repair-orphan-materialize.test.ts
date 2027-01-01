@@ -99,6 +99,7 @@ describe('孤立した歴史の修復 — 既定は「起こして残す」', ()
         timePointYear(1200),
       ]);
       for (const e of h.series.entries) {
+        expect(e.anchor.snapshot.features.find((f) => f.id === id)).toBeDefined();
         expect(e.anchor.snapshot.features.find((f) => f.id === id)?.parentId).toBeUndefined();
       }
     }

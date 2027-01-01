@@ -138,6 +138,7 @@ describe('addRing: 飛び地 (FR-22 飛び地作成 — 穴の対)', () => {
     const added = res.feature.shape.rings
       .filter((r) => r.kind === RING_KIND.Territory)
       .find((t) => t.id !== rid('T0'));
+    expect(added).toBeDefined();
     expect(added?.parentRingId).toBeUndefined();
   });
 });

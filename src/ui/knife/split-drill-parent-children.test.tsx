@@ -267,6 +267,7 @@ describe('分割で生まれた地物は、上位領域の下位領域になる�
   it('対照: 上位領域の無い面を分割しても、データ整合性チェックは何も言わない', () => {
     const done = split(flat(), 'A', 2000, 5);
     expectSettled(done, [0, 2000]);
+    expect(featureAt(done.state, String(done.createdIds[0]), 2000)).toBeDefined();
     expect(featureAt(done.state, String(done.createdIds[0]), 2000)?.parentId).toBeUndefined();
   });
 

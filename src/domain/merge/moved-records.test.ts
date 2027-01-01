@@ -99,6 +99,7 @@ describe('moveMergeRecords: 解散の年の直轄領', () => {
     const g = moved.before.find((h) => h.featureId === fid('G'));
     const at50 = g?.series.entries.find((e) => e.start.year === 50);
     expect(at50).toBeDefined();
+    expect(at50?.anchor.snapshot.features[0]).toBeDefined();
     expect(at50?.anchor.snapshot.features[0]?.parentId).toBeUndefined();
     expect(at50?.anchor.snapshot.features[0]?.directDomain).toBeUndefined();
     // 戻る年の記録は直轄領のまま。
@@ -131,6 +132,7 @@ describe('moveMergeRecords: 解散の年の直轄領', () => {
     const b = moved.before.find((h) => h.featureId === fid('B'));
     const at50 = b?.series.entries.find((e) => e.start.year === 50);
     expect(at50).toBeDefined();
+    expect(at50?.anchor.snapshot.features[0]).toBeDefined();
     expect(at50?.anchor.snapshot.features[0]?.parentId).toBeUndefined();
     expect(at50?.anchor.snapshot.features[0]?.directDomain).toBeUndefined();
   });

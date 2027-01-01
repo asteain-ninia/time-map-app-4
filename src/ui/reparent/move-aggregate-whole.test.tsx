@@ -563,6 +563,7 @@ describe('国が後の年に別の地物の下へ入る記録があり、その�
     expect(loadIssues(after)).toEqual([]);
     for (const year of [1000, 1300, 1600, 2000]) expect(featuresAt(after, Y(year)).some((f) => f.id === fid(r))).toBe(false);
     expect(featuresAt(after, Y(1600)).find((f) => f.id === fid('E'))?.parentId).toBe(fid(resultId));
+    expect(featuresAt(after, Y(1500)).find((f) => f.id === fid('E'))).toBeDefined();
     expect(featuresAt(after, Y(1500)).find((f) => f.id === fid('E'))?.parentId).toBeUndefined();
   });
 

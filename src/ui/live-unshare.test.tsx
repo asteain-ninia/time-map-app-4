@@ -130,6 +130,7 @@ describe('buildUnsharePlan — owner-qualified: detach the OWNER reference', () 
       vertexIds: new Set([VS]),
       ownerFeatureId: A,
     });
+    expect(plan?.createdVertexIds[0]).toBeDefined();
     expect(plan?.createdVertexIds[0]).not.toBe('v-0-0');
   });
 });

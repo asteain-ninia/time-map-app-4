@@ -71,7 +71,9 @@ describe('OS のダイアログの束ね', () => {
     const mac = setup({ platform: 'darwin' });
     await mac.dialogs.showOpenDialog();
     await mac.dialogs.showSaveDialog();
+    expect(mac.showOpenDialog).toHaveBeenCalledTimes(1);
     expect(mac.showOpenDialog.mock.calls[0]?.[1]).not.toHaveProperty('defaultPath');
+    expect(mac.showSaveDialog).toHaveBeenCalledTimes(1);
     expect(mac.showSaveDialog.mock.calls[0]?.[1]).not.toHaveProperty('defaultPath');
   });
 

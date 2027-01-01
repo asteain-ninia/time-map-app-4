@@ -773,8 +773,12 @@ describe('頂点の削除の確認', () => {
     for (const id of ['a', 'b']) {
       const { domain, currentTime } = app.store.getState();
       const feature = featureByIdAt(domain, currentTime, fid(id));
+      expect(feature).toBeDefined();
       expect(feature?.kind).toBe('leaf');
-      if (feature?.kind === 'leaf') expect(feature.shape.rings[0]?.vertexIds).not.toContain(asVertexId('m'));
+      if (feature?.kind === 'leaf') {
+        expect(feature.shape.rings[0]).toBeDefined();
+        expect(feature.shape.rings[0]?.vertexIds).not.toContain(asVertexId('m'));
+      }
     }
   });
 });

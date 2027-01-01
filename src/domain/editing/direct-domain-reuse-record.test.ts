@@ -556,6 +556,7 @@ describe('使い回す直轄領の選び方と、付けた名前の届け先', (
       const after = reparentXAt3000(histories());
       expect(recordsAt(after, D, 3600)).toBe(1);
       expect(featureAtYear(after, D, 3600)?.parentId).toBe(Q);
+      expect(directDomainOfPAt(after, 3000)).toBeDefined();
       expect(directDomainOfPAt(after, 3000)?.id).not.toBe(D);
       expect(checkConsistency(after, calendar).inconsistencies).toEqual([]);
     });
@@ -564,6 +565,7 @@ describe('使い回す直轄領の選び方と、付けた名前の届け先', (
       const after = settleXAt3000(histories(P));
       expect(recordsAt(after, D, 3600)).toBe(1);
       expect(featureAtYear(after, D, 3600)?.parentId).toBe(Q);
+      expect(directDomainOfPAt(after, 3000)).toBeDefined();
       expect(directDomainOfPAt(after, 3000)?.id).not.toBe(D);
       expect(checkConsistency(after, calendar).inconsistencies).toEqual([]);
     });
@@ -579,6 +581,7 @@ describe('使い回す直轄領の選び方と、付けた名前の届け先', (
       expect(featureAtYear(after, P, 2600)?.kind).toBe('aggregate');
       expect(recordsAt(after, D, 3600)).toBe(1);
       expect(featureAtYear(after, D, 3600)?.parentId).toBe(Q);
+      expect(directDomainOfPAt(after, 2600)).toBeDefined();
       expect(directDomainOfPAt(after, 2600)?.id).not.toBe(D);
       expect(checkConsistency(after, calendar).inconsistencies).toEqual([]);
     });

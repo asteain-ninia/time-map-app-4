@@ -172,8 +172,13 @@ describe('残す側の地物が、同じ回の先の削りで、より新しい�
   it('覆われなくなる年が検出の切れ目に無くても、その年をまたいで存在を切らず、1 組ずつ削るのと同じ結果になる', () => {
     const { conflicts, applyInOrder } = edit();
     // 1800 年は、X を削るどの組の切れ目にも無い。
-    for (const { a, b, slices } of conflicts) {
-      if (a.featureId === asFeatureId('X') || b.featureId === asFeatureId('X')) expect(slices?.map((t) => t.year)).not.toContain(1800);
+    const withX = conflicts.filter(
+      ({ a, b }) => a.featureId === asFeatureId('X') || b.featureId === asFeatureId('X'),
+    );
+    expect(withX.length).toBeGreaterThan(0);
+    for (const { slices } of withX) {
+      expect(slices).toBeDefined();
+      expect(slices?.map((t) => t.year)).not.toContain(1800);
     }
     const together = applyInOrder(ORDER);
     expect(startsOf(together, 'K1')).toEqual([1000, 1500, 1800]);
