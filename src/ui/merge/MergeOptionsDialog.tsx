@@ -1,6 +1,3 @@
-import { useHistoryToolInput } from '../shell/history-tool-draft';
-import { DRAFT_DISCARD_STRINGS } from '../shell/strings';
-import { TOOL_ID } from '../shell/tools';
 // 合体（結合）の確認のダイアログ。結果地物の上位領域（最上位・既存から選ぶ・新しく作る）と、
 // プロパティ（引き継ぐ・新しく入力）を選ぶ。初めの値は、最上位と、最初の地物からの引き継ぎ。
 //
@@ -45,6 +42,9 @@ import { PROPERTY_STRINGS } from '../property/messages';
 import { END_CHILDREN_CHOICE, type EndChildrenChoice } from '../property/promoted-children-impact';
 import { REPARENT_STRINGS } from '../reparent/strings';
 import { ChoiceFieldset, type ChoiceFieldsetProps } from '../shell/ChoiceFieldset';
+import { useHistoryToolInput } from '../shell/history-tool-draft';
+import { DRAFT_DISCARD_STRINGS } from '../shell/strings';
+import { TOOL_ID } from '../shell/tools';
 import { formatThisTime, monthDayLabel } from '../timeline/time-display';
 
 import { MERGE_OPTIONS_STRINGS } from './strings';

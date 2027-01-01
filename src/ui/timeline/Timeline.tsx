@@ -6,6 +6,7 @@
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -127,6 +128,7 @@ export function Timeline<S>(props: TimelineProps<S>): JSX.Element {
   const mode = useStore(store, (s) => s.mode);
   // プロジェクトを開き直した回数。開き直したら、ポップオーバーを閉じ、表示範囲を戻す。
   const projectLoadNonce = useStore(store, (s) => s.projectLoadNonce);
+  const undoRedoNonce = useStore(store, (s) => s.undoRedoNonce);
 
   // 板が開いたら再生を止める（閉じても自動では再開しない）。
   const pausePlayback = playback.pause;
@@ -599,9 +601,9 @@ export function Timeline<S>(props: TimelineProps<S>): JSX.Element {
   const closeRailMenu = useCallback(() => {
     setRailMenu(null);
   }, []);
-  // 選択・ツール・プロジェクトが変わったときも閉じる。
-  const railMenuKey = `${mode}|${String(activeTool)}|${String(projectLoadNonce)}|${String(lane.featureId)}`;
-  useEffect(() => {
+  // 選択・ツール・プロジェクトが変わったときと、元に戻す・やり直すで記録が変わったときも閉じる。
+  const railMenuKey = `${mode}|${String(activeTool)}|${String(projectLoadNonce)}|${String(lane.featureId)}|${String(undoRedoNonce)}`;
+  useLayoutEffect(() => {
     setRailMenu(null);
   }, [railMenuKey]);
   const openRailMenu = useCallback(

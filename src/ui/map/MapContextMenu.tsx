@@ -147,9 +147,11 @@ export function MapContextMenu<S>(props: MapContextMenuProps<S>): JSX.Element | 
   // 外されたリスナーが動かず、メニューが閉じない。
   const onClose = useCallback((): void => setEntry(null), []);
 
-  // 別のファイルを開いたら閉じる。残すと、新しいファイルの同じ id の地物に操作が効く。
+  // ファイルを開き直したときと、実際に元に戻す・やり直すで記録が変わったときは閉じる。
+  // 開いた瞬間に凍結した項目を、変わった記録に対して使わせない。
   const loadNonce = useStore(store, (s) => s.projectLoadNonce);
-  useEffect(() => setEntry(null), [loadNonce]);
+  const historyNonce = useStore(store, (s) => s.undoRedoNonce);
+  useLayoutEffect(() => setEntry(null), [loadNonce, historyNonce]);
 
   if (entry === null) return null;
 
