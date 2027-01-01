@@ -392,6 +392,35 @@ describe('錨編集: 写した形の角と隣の角（B841）', () => {
     }
   });
 
+  it.each(['older', 'newer'] as const)('B1338: %s の写し元が隣と同じ番号でも、今だけ解除した角は今の自分の番号を残す', (shape) => {
+    const common: readonly Corner[] = [['a', 0, 0], ['u', 10, 0], ['v', 10, 10], ['d', 0, 10]];
+    // 左上も変えて形の写しを可能にする。右の下角だけ解除（new-u）、上角は共有（v）を保つ。
+    const separate: readonly Corner[] = [['a', 0, 0], ['new-u', 10, 0], ['v', 10, 10], ['d', -2, 10]];
+    const x = history('x', [
+      { year: 1000, corners: shape === 'older' ? common : separate },
+      { year: 1300, corners: separate },
+      { year: 1500, corners: shape === 'newer' ? common : separate },
+    ]);
+    const { places } = copyShape(rootOf(x, history('n', [{ year: 1000, corners: neighbour }])), shape);
+    expect(places).toEqual(['a@0,0', 'new-u@10,0', 'v@10,10', 'd@0,10']);
+  });
+
+  it('B1338: 写し元も別番号の角なら、選んだ錨の自分の別番号を優先する', () => {
+    const source: readonly Corner[] = [['a', 0, 0], ['source-u', 10, 0], ['v', 10, 10], ['d', 0, 10]];
+    const target: readonly Corner[] = [['a', 0, 0], ['new-u', 10, 0], ['v', 10, 10], ['d', -2, 10]];
+    const x = history('x', [{ year: 1000, corners: source }, { year: 1300, corners: target }, { year: 1500, corners: source }]);
+    const { places } = copyShape(rootOf(x, history('n', [{ year: 1000, corners: neighbour }])));
+    expect(places).toEqual(['a@0,0', 'new-u@10,0', 'v@10,10', 'd@0,10']);
+  });
+
+  it('B1338: 隣が選んだ錨の期間には存在しなければ、写し元の番号を使う従来の動きのまま', () => {
+    const source: readonly Corner[] = [['a', 0, 0], ['u', 10, 0], ['v', 10, 10], ['d', 0, 10]];
+    const target: readonly Corner[] = [['a', 0, 0], ['new-u', 10, 0], ['v', 10, 10], ['d', -2, 10]];
+    const x = history('x', [{ year: 1000, corners: source }, { year: 1300, corners: target }, { year: 1500, corners: source }]);
+    const n = history('n', [{ year: 1000, end: 1300, corners: neighbour }, { year: 1500, corners: neighbour }]);
+    expect(copyShape(rootOf(x, n)).places).toEqual(SHARED);
+  });
+
   it('隣と共有した角が 3 枚目の面の境の途中に来たら、その面にも写した年から入る。写した形が接しない境は変えない', () => {
     // m の北の辺は (10,0) を、k の西の辺は隣の角 (20,0)・(20,10) を、頂点を持たずに通る。
     const m = history('m', [{ year: 1000, corners: [['m0', 0, -10], ['m1', 20, -10], ['e', 20, 0], ['a', 0, 0]] }]);
