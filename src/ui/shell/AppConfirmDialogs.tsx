@@ -15,7 +15,6 @@ import {
 import { formatThisTime, formatTimePoint } from '../timeline/time-display';
 import type { BulkKindLabelDraft } from '../useBulkKindLabelCommands';
 import type { PendingFeatureDelete, PendingVertexDelete } from '../useDeleteFlow';
-import type { EditDeleteSelection } from '../vertex-delete';
 import type { StatusMessageStore } from './status-message';
 import type { KeyboardHolders } from './useKeyboardOwnership';
 import { AnchorEditDialog } from '../property/AnchorEditDialog';
@@ -29,7 +28,6 @@ export interface AppConfirmDialogsProps {
   readonly toolModalChange: KeyboardHolders['toolModalChange'];
   readonly pendingVertexDelete: PendingVertexDelete | null;
   readonly setPendingVertexDelete: Dispatch<SetStateAction<PendingVertexDelete | null>>;
-  readonly runDeleteFunnel: (selection: EditDeleteSelection) => void;
   readonly pendingRailAnchorDelete: EndHereHost['pendingRailAnchorDelete'];
   readonly setPendingRailAnchorDelete: EndHereHost['setPendingRailAnchorDelete'];
   readonly anchorIntervalDispatchRef: MutableRefObject<HostAnchorIntervalDispatch | null>;
@@ -49,7 +47,6 @@ export function AppConfirmDialogs({
   toolModalChange,
   pendingVertexDelete,
   setPendingVertexDelete,
-  runDeleteFunnel,
   pendingRailAnchorDelete,
   setPendingRailAnchorDelete,
   anchorIntervalDispatchRef,
@@ -132,9 +129,8 @@ export function AppConfirmDialogs({
           cancelLabel={PROPERTY_STRINGS.impactCancel}
           note={PROPERTY_STRINGS.impactUndoNote}
           onConfirm={() => {
-            const target = pendingVertexDelete.selection;
             setPendingVertexDelete(null);
-            runDeleteFunnel(target);
+            pendingVertexDelete.approve();
           }}
           onCancel={() => setPendingVertexDelete(null)}
           onModalChange={toolModalChange('vertex-delete-impact')}
