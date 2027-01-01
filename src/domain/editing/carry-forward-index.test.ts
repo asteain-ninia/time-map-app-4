@@ -1,3 +1,4 @@
+import { fcSeed } from '../../test-setup';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { createAnchor, createAnchorSnapshot } from '../anchor';
@@ -195,6 +196,6 @@ describe('B59 attribute change boundaries', () => {
               .toBe(nextDivergingEntry(entries, t, id, a, draft, cal));
           }
         }
-      }), { seed: 592060, numRuns: 160 });
+      }), { seed: fcSeed(592060), numRuns: 160 });
   });
 });

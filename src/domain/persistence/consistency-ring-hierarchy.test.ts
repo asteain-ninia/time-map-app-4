@@ -6,6 +6,7 @@
 //
 // 本物の不具合を通すためにこの検査を緩めない。
 
+import { fcSeed } from '../../test-setup';
 import { describe, expect, it } from 'vitest';
 import fc from 'fast-check';
 
@@ -114,7 +115,7 @@ describe('schema rejects duplicate ring ids (bug-hunt regression)', () => {
         const hasDup = new Set(ids).size !== ids.length;
         expect(shapeSchema.safeParse(shape).success).toBe(!hasDup);
       }),
-      { seed: 4242, numRuns: 300 },
+      { seed: fcSeed(4242), numRuns: 300 },
     );
   });
 });

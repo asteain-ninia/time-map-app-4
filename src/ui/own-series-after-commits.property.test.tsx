@@ -24,6 +24,7 @@
 // 確定がこの 2 つの形を作らないので、確定の側は、ほかの地物の歴史の錨の中の記録と、同じ地物の 2 本目の歴史を
 // 前提にしない（B58-4b。全部の年から削除の前の退避と、直轄領の使い回しの確かめを外した根拠）。
 
+import { fcSeed } from '../test-setup';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
@@ -614,7 +615,7 @@ describe('揃えた形から今の全部の確定を重ねても、置き場は 
           expect(screenReaderMismatches(root, CAL), op.kind).toEqual([]);
         }
       }),
-      { numRuns: 400, seed: 58042 },
+      { numRuns: 400, seed: fcSeed(58042) },
     );
     for (const kind of OP_KINDS) {
       expect(applied.get(kind) ?? 0, kind).toBeGreaterThan(0);

@@ -4,6 +4,7 @@
 // vitest はファイル単位でしか並列に分配しないので、1 本に詰めると全件の待ち時間がその 1 本で決まる。
 // ここには各ファイルが共有する生成器・補助だけを置く。
 
+import { fcSeed } from '../../test-setup';
 import { expect } from '../../test-support/fast-expect';
 import fc from 'fast-check';
 import { createAnchor, type Anchor, type AnchorSnapshot } from '../anchor';
@@ -28,7 +29,7 @@ import { createAnchorSnapshot } from '../anchor';
 
 export const cal = getCalendar('gregorian');
 
-export const SEED = 4001;
+export const SEED = fcSeed(4001);
 export const NUM_RUNS = 500;
 
 // --- invariant checks -------------------------------------------------------
@@ -278,7 +279,7 @@ export function assertStepInvariants(s: AnchorSeries): void {
 // seed 4002: 4001 と別の seed で、changeStart の往復・全 undo・undo 後の redo を見る。
 // 隣の錨を壊した移動は元に戻せないので、往復の前提から外す。
 
-export const SEED_4002 = 4002;
+export const SEED_4002 = fcSeed(4002);
 export const NUM_RUNS_4002 = 600;
 
 /**
@@ -305,7 +306,7 @@ export function nonTargetEntriesEqual(
 // withLimit による遡及的な切り捨てもモデルと突き合わせる。
 // 複合コマンド（FR-73/FR-94）は、連なった編集を 1 回の undo 単位として扱う。
 
-export const SEED_24002 = 24002;
+export const SEED_24002 = fcSeed(24002);
 export const NUM_RUNS_24002 = 500;
 
 // --- reference model of a bounded dual-stack history ------------------------
@@ -392,7 +393,7 @@ export const boundedActionArb: fc.Arbitrary<BoundedAction> = fc.oneof(
 // 点だけのスナップショットでは、輪・子への参照・親の輪へのつながり・頂点 id が
 // 落ちたり並び替わったりしても分からない。錨の系列は中身を解釈しないためである。
 
-export const SEED_4004 = 4004;
+export const SEED_4004 = fcSeed(4004);
 export const NUM_RUNS_4004 = 400;
 
 // --- rich snapshot generator (real factories; 教訓 5.39) --------------------
@@ -620,7 +621,7 @@ export function applyRichEdit(s: AnchorSeries, op: EditOp): AnchorSeries | undef
 // 隣を1日だけ越える場合が作れない。日単位の比較で順序・重複・はみ出しの短縮を見る。
 // 錨の開始以外への resolveAt と、undo 後の新しい編集で redo が落ちること（FR-74）も見る。
 
-export const SEED_24001 = 24001;
+export const SEED_24001 = fcSeed(24001);
 export const NUM_RUNS_24001 = 500;
 
 /**
@@ -769,7 +770,7 @@ export const mixedActionArb: fc.Arbitrary<MixedAction> = fc.oneof(
 // （個数・開始・終了を変えず中身だけ替える）が通らない。
 // 冪等性・削除後の再出現なし・削除の順序によらないことも、ここで見る。
 
-export const SEED_24003 = 24003;
+export const SEED_24003 = fcSeed(24003);
 export const NUM_RUNS_24003 = 500;
 
 export function seriesViewEqual(a: AnchorSeries, b: AnchorSeries): boolean {
@@ -795,7 +796,7 @@ export function entrySnapshotView(e: AnchorEntry): unknown {
 // 入れた錨を消すと元に戻ること、undo/redo だけの往復が記録した状態の列の同じ位置に
 // 着くこと、withLimit を広げてから縮めても redo スタックが残ることも見る。
 
-export const SEED_24004 = 24004;
+export const SEED_24004 = fcSeed(24004);
 export const NUM_RUNS_24004 = 500;
 
 // --- multi-feature (pair) history state -------------------------------------
@@ -850,7 +851,7 @@ export const pairActionArb: fc.Arbitrary<PairAction> = fc.oneof(
 // 複合コマンドの分岐（FR-73/FR-74）と、changeStart を3回たどって戻すことも見る。
 // 戻す前提は、途中で隣が壊れていないこと。
 
-export const SEED_34002 = 34002;
+export const SEED_34002 = fcSeed(34002);
 export const NUM_RUNS_34002 = 700;
 
 export type MixedBoundedAction =
@@ -876,7 +877,7 @@ export const mixedBoundedActionArb: fc.Arbitrary<MixedBoundedAction> = fc.oneof(
 // 両方に現れる。錨の開始以外への探査も毎回見る。
 // 複合コマンド（FR-73/FR-94）はモデルでは1歩として扱う。
 
-export const SEED_34003 = 34003;
+export const SEED_34003 = fcSeed(34003);
 export const NUM_RUNS_34003 = 500;
 
 export interface RichSut {
@@ -1021,7 +1022,7 @@ export const richCommandsArb: fc.Arbitrary<Iterable<RichFcCommand>> = fc.command
 // 錨の開始以外への探査も、切り捨てのある履歴で毎回見る。
 // 終了を付けて外す往復と、削除後の再出現なしも、粒度の混ざった時刻で見る。
 
-export const SEED_34004 = 34004;
+export const SEED_34004 = fcSeed(34004);
 export const NUM_RUNS_34004 = 600;
 
 export interface MixedSut {
@@ -1161,7 +1162,7 @@ export const mixedCommandsArb: fc.Arbitrary<Iterable<MixedFcCommand>> = fc.comma
 // 保存→読込の照合を途中に挟み、その前後でも編集と undo/redo が続くことを見る。
 // changeStart の往復も、隣が壊れていない場合に限って見る。
 
-export const SEED_44001 = 44001;
+export const SEED_44001 = fcSeed(44001);
 export const NUM_RUNS_44001 = 600;
 
 export function richMixedAnchorSeriesArb(): fc.Arbitrary<AnchorSeries> {

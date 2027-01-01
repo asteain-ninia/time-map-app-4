@@ -16,6 +16,7 @@
 // 吸着で掴んだ頂点が吸着先に置き換わる・共有解除は持ち主にだけ同じ座標の新しい頂点を引かせる・
 // 解除した頂点を動かしても元の頂点は動かない）も見る。
 
+import { fcSeed } from '../test-setup';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
@@ -46,7 +47,7 @@ import { createIdGeneratorState } from '../domain/id-generator';
 import { ringHierarchyViolationsIntroduced, ringShapeViolationsIntroduced } from './ring-hierarchy-gate';
 import { project } from './fixtures-project';
 
-const SEED = 3004;
+const SEED = fcSeed(3004);
 const NUM_RUNS = 150;
 const calendar = getCalendar('gregorian');
 const T = timePointYear(1000);

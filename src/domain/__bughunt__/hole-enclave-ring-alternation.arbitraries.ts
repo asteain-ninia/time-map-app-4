@@ -5,6 +5,7 @@
 // vitest はファイル単位でしか並列に分配しないので、1 本に詰めると全件の待ち時間がその 1 本で決まる。
 // ここには各ファイルが共有する生成器・補助だけを置く。
 
+import { fcSeed } from '../../test-setup';
 import fc from 'fast-check';
 import { expect } from '../../test-support/fast-expect';
 import { createCoordinate } from '../coordinate';
@@ -14,12 +15,12 @@ import { childrenOf, validateAlternation, validateGeometry } from '../ring-hiera
 import { getVertex, createVertex, createVertexStore, setVertex, withVertexCoordinate, type VertexStore } from '../vertex';
 import { ringSelfIntersects, type GeoRing } from '../geometry/index';
 
-export const SEED = 2001;
+export const SEED = fcSeed(2001);
 export const RUNS = 500;
 export const cfg = { seed: SEED, numRuns: RUNS } as const;
 
 // Kept separate from `cfg` so a regression is attributable to one seed.
-export const SEED2 = 2002;
+export const SEED2 = fcSeed(2002);
 export const RUNS2 = 600;
 export const cfg2 = { seed: SEED2, numRuns: RUNS2 } as const;
 
@@ -194,7 +195,7 @@ export function noRingSelfIntersects(shape: Shape, store: VertexStore): boolean 
 // lifting siblings only fires with multiple same-parent siblings, so generate
 // up to 3 holes/enclaves per parent in disjoint sub-columns.
 
-export const SEED3 = 2004;
+export const SEED3 = fcSeed(2004);
 export const RUNS3 = 700;
 export const cfg3 = { seed: SEED3, numRuns: RUNS3 } as const;
 
@@ -308,7 +309,7 @@ export function jsonRoundTrip<T>(value: T): T {
 // most ±15 cannot collide bands 80 apart with half-width ≤16
 // (min gap 80-30-30 = 20 > 0), so validateGeometry must stay clean.
 
-export const SEED4 = 22001;
+export const SEED4 = fcSeed(22001);
 export const RUNS4 = 500;
 export const cfg4 = { seed: SEED4, numRuns: RUNS4 } as const;
 
@@ -445,7 +446,7 @@ export function pickAny(shape: Shape, sel: number): RingId | undefined {
   return shape.rings[idx]?.id;
 }
 
-export const SEED5 = 22002;
+export const SEED5 = fcSeed(22002);
 export const RUNS5 = 400;
 export const cfg5 = { seed: SEED5, numRuns: RUNS5 } as const;
 
@@ -610,7 +611,7 @@ export function editCommand5Arb(): fc.Arbitrary<EditCommand5> {
 // parent's half-size (strictly contained, no sibling), plus an ascending
 // duplicate-free anchor series (FR-54) carried alongside the state.
 
-export const SEED6 = 22003;
+export const SEED6 = fcSeed(22003);
 export const RUNS6 = 350;
 export const cfg6 = { seed: SEED6, numRuns: RUNS6 } as const;
 
@@ -794,7 +795,7 @@ export function editCommand6Arb(): fc.Arbitrary<EditCommand6> {
 // 1/k restores coordinates only within a float epsilon (not bit-exact).
 // A selection must never dangle after its ring is deleted/absorbed.
 
-export const SEED7 = 22004;
+export const SEED7 = fcSeed(22004);
 export const RUNS7 = 450;
 export const cfg7 = { seed: SEED7, numRuns: RUNS7 } as const;
 
@@ -925,7 +926,7 @@ export function editCommand7Arb(): fc.Arbitrary<EditCommand7> {
 // bands' extents (≤45.3) never reach across the gap. Reflection is its own
 // inverse; assert with a tight epsilon against rounding.
 
-export const SEED8 = 32002;
+export const SEED8 = fcSeed(32002);
 export const RUNS8 = 500;
 export const cfg8 = { seed: SEED8, numRuns: RUNS8 } as const;
 
@@ -1058,7 +1059,7 @@ export function editCommand8Arb(): fc.Arbitrary<EditCommand8> {
 // delete catches accidental id-string-order dependence in the reorganizer
 // (e.g. a localeCompare tie-break).
 
-export const SEED9 = 32003;
+export const SEED9 = fcSeed(32003);
 export const RUNS9 = 500;
 export const cfg9 = { seed: SEED9, numRuns: RUNS9 } as const;
 
@@ -1162,7 +1163,7 @@ export function editCommand9Arb(): fc.Arbitrary<EditCommand9> {
 // Deletion removes a ring and its direct children and lifts grandchildren
 // (ring-hierarchy.ts deleteHole/deleteTerritory; 教訓5.21).
 
-export const SEED10 = 32004;
+export const SEED10 = fcSeed(32004);
 export const RUNS10 = 450;
 export const cfg10 = { seed: SEED10, numRuns: RUNS10 } as const;
 
@@ -1233,7 +1234,7 @@ export function editCommand10Arb(): fc.Arbitrary<EditCommand10> {
 // band centroid; a half-width ≤16 square has circumradius ≤16√2≈22.6 <
 // the 40 half-gap between 80-spaced bands, so the composite is band-safe.
 
-export const SEED11 = 42001;
+export const SEED11 = fcSeed(42001);
 export const RUNS11 = 600;
 export const cfg11 = { seed: SEED11, numRuns: RUNS11 } as const;
 // The interleaved stream is the heaviest property (many sub-assertions per step);

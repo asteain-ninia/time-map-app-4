@@ -1,6 +1,7 @@
 // 第50キュー: 分割・結合・競合解決でも、編集していない錨を守る。
 // FR-55/95: 同じ境への一直線の中間頂点だけは前の錨にも入る。
 // 原則4/5/8: 本人の後年の記録、共有境、明示した削る相手を分けて照合する。
+import { fcSeed } from '../test-setup';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { createAnchorEntry } from '../domain/anchor-series';
@@ -694,7 +695,7 @@ describe('実際の分割・結合を前後する年に行う列', () => {
   it.each([false, true])('共有=%s: 固定種の操作列の照合', shared => {
     const seed = shared ? 50002 : 50001;
     const sums = { split: 0, merge: 0, applied: 0, keepEdited: 0, keepOther: 0, checked: 0, laterChecked: 0, sharedBorder: 0, landCells: 0, rejected: 0, skipped: 0 };
-    fc.sample(fc.array(stepArb, { minLength: 5, maxLength: 15 }), { seed, numRuns: 120 }).forEach((steps, i) => {
+    fc.sample(fc.array(stepArb, { minLength: 5, maxLength: 15 }), { seed: fcSeed(seed), numRuns: 120 }).forEach((steps, i) => {
       try {
         const result = walk(steps, shared);
         for (const key of Object.keys(sums) as (keyof typeof sums)[]) sums[key] += result[key];
@@ -717,7 +718,7 @@ describe('実際の分割・結合を前後する年に行う列', () => {
 it('年の重ならない地物が同じ両端の id で引く辺にも、共有する境の頂点は入る', () => {
   // 1000 年の A と、A の終了後に結合してできた地物が、南側の同じ辺を持つ。最後の 1500 年の分割の切り口が A にも
   // 入る。
-  const steps = fc.sample(fc.array(stepArb, { minLength: 5, maxLength: 15 }), { seed: 61002, numRuns: 64 })[63]!;
+  const steps = fc.sample(fc.array(stepArb, { minLength: 5, maxLength: 15 }), { seed: fcSeed(61002), numRuns: 64 })[63]!;
   expect(walk(steps, true).sharedBorder).toBeGreaterThan(0);
 });
 

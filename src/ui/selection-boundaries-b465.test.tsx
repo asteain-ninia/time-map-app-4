@@ -1,3 +1,4 @@
+import { fcSeed } from '../test-setup';
 import { describe, expect, it, vi } from 'vitest';
 import fc from 'fast-check';
 import type { SnapMark } from '../domain/snap-mark';
@@ -627,7 +628,7 @@ describe('B465: 共有解除・吸着と年の境の対応', () => {
         }
         const resolver=createLiveExistenceResolver(()=>root);
         expect(resolver.sameCornerVertexId?.(f('A'),id,startTime,endTime)).toBe(wanted);
-      }),{seed:46524,numRuns:800});
+      }),{seed:fcSeed(46524),numRuns:800});
   });
 
   it('B465-Q24: 同じ角を共有解除、再吸着、再解除しても各年の角だけに戻る', () => {

@@ -4,6 +4,7 @@
 // undo、逆の操作、保存と読み戻しの組み合わせでも元に戻ることを見る。
 // seedは6004に固定する。
 
+import { fcSeed } from '../../test-setup';
 import fc from 'fast-check';
 import { describe, it } from 'vitest';
 
@@ -66,7 +67,7 @@ import { revalidateForTime, type ExistenceAtTime } from '../selection/reresolve'
 import { DEFAULT_UI_SETTINGS } from '../persistence/fixtures';
 
 const CAL = getCalendar('gregorian');
-const SEED = 6004;
+const SEED = fcSeed(6004);
 
 const SETTINGS: ProjectSettings = {
   calendarId: 'gregorian',

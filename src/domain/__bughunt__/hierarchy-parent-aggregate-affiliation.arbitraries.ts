@@ -12,6 +12,7 @@
 // vitest はファイル単位でしか並列に分配しないので、1 本に詰めると全件の待ち時間がその 1 本で決まる。
 // ここには各ファイルが共有する生成器・補助だけを置く。
 
+import { fcSeed } from '../../test-setup';
 import fc from 'fast-check';
 import { expect } from '../../test-support/fast-expect';
 import { createBasicAttributes, createColorInfo } from '../attributes';
@@ -59,11 +60,11 @@ export function survivedIds(proposal: AffiliationProposal): readonly FeatureId[]
   return proposal.survivedTouchedIds.filter((id) => standing.has(id));
 }
 
-export const SEED = 25001;
+export const SEED = fcSeed(25001);
 // §5..§8用。seed 25001の走行をなぞらないよう分けた。
-export const SEED2 = 25002;
+export const SEED2 = fcSeed(25002);
 // §9..§12用。§1..§8と重ならない3つ目のseed。
-export const SEED3 = 25003;
+export const SEED3 = fcSeed(25003);
 export const COLOR = createColorInfo(true, '#0a141e', '#283c50', '#5a6e82');
 export const CAL = getCalendar('gregorian');
 
@@ -618,7 +619,7 @@ export const CANDIDATE_REJECTS = new Set<string>([
 
 // §13..§17用。§1..§12と重ならないseed（SEED4）。
 
-export const SEED4 = 25004;
+export const SEED4 = fcSeed(25004);
 
 export interface DeepRootSpec {
   readonly subAggCount: number;
@@ -752,7 +753,7 @@ export interface StackFrame {
 // orderings the hand-rolled folds never reach and shrinks counter-examples
 // to a minimal failing command list.
 
-export const SEED5 = 35002;
+export const SEED5 = fcSeed(35002);
 
 export interface MixedRootSpec {
   readonly deep: boolean; // true => grand→sub→leaves; false => agg→leaves.
@@ -1147,7 +1148,7 @@ export const statefulCommandsArb: fc.Arbitrary<Iterable<SCmd>> = fc.commands(
 // auto-disappear / subtree moves would slip past §18. (D) full journal
 // rewind at teardown, through the stateful generator's orderings.
 
-export const SEED6 = 35003;
+export const SEED6 = fcSeed(35003);
 
 // §19 model: flat OR deep roots, periods from a wider, partly-disjoint
 // spread than mixedForestArb, so re-parent attempts straddle more cases.
@@ -1518,7 +1519,7 @@ export const statefulCommands6Arb: fc.Arbitrary<Iterable<SCmd6>> = fc.commands(
 // stale redo entry replayed onto a divergent state would corrupt the
 // forest or resurrect a pruned id (教訓 5.11/5.20/5.23).
 
-export const SEED7 = 35004;
+export const SEED7 = fcSeed(35004);
 
 // §20 model: periods from a narrow, heavily-overlapping band (-10..10,
 // span 20..50) so most re-parent attempts land — dense legality stresses
@@ -1850,7 +1851,7 @@ export const statefulCommands7Arb: fc.Arbitrary<Iterable<SCmd7>> = fc.commands(
 // (§10 only on a pristine series), and createNewTop∘none on the same leaf
 // runs as one stateful command (§11 closes federate∘de-federate, not this).
 
-export const SEED8 = 45001;
+export const SEED8 = fcSeed(45001);
 
 // §21 model: periods from a medium band (-120..120, span 5..35), between
 // denseForestArb's near-total overlap and wideForestArb's sparse disjoint,

@@ -3,6 +3,7 @@
 //
 //   npx vitest run src/domain/anchor-series.apply-past-edit.property.test.ts
 
+import { fcSeed } from '../test-setup';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
@@ -137,7 +138,7 @@ describe('applyPastEdit の系列の書き方', () => {
           }
         }
       }),
-      { numRuns: 120, seed: 490 },
+      { numRuns: 120, seed: fcSeed(490) },
     );
     expect(fast).toBeGreaterThan(100);
     expect(slow).toBeGreaterThan(20);

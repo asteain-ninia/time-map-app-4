@@ -16,6 +16,7 @@
 // body. Run ONLY this file:
 //   npx vitest run src/domain/__bughunt__/snap-to-share-apply.property.test.ts
 
+import { fcSeed } from '../../test-setup';
 import fc from 'fast-check';
 import { describe, it } from 'vitest';
 
@@ -283,7 +284,7 @@ describe('snap-to-share apply (bughunt regression)', () => {
           expect(getVertex(aR.entry.anchor.snapshot.vertices, id)).toBeDefined();
         }
       }),
-      { seed: 4242, numRuns: 50 },
+      { seed: fcSeed(4242), numRuns: 50 },
     );
   });
 });

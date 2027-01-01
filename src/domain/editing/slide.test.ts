@@ -1,5 +1,6 @@
 // U24 受け入れ基準6 / 7 — edge slide（FR-28 / FR-89、教訓5.38）。
 
+import { fcSeed } from '../../test-setup';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
@@ -802,7 +803,7 @@ describe('constrainSlide — 始点が隣の境界の上で、線分が隣の中
         expect(strictlyInsideInCells(r.position, SQUARE)).toBe(false);
         expect(legStaysOutside(start, r.position, [SQUARE])).toBe(true);
       }),
-      { numRuns: 300, seed: 163 },
+      { numRuns: 300, seed: fcSeed(163) },
     );
   });
 

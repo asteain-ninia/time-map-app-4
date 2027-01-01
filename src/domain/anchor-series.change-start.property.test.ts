@@ -2,6 +2,7 @@
 // 書き方（終わりを打つ順・歴史の錨を作る順）によらず結果が同じになり（B517・B518。要件定義書 §4.7 原則 3）、続いている
 // 記録の全体の終わり・時間的飛び地が変わらないこと。
 
+import { fcSeed } from '../test-setup';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
@@ -219,7 +220,7 @@ const targetYear = (s: AnchorSeries, index: number, { near, at }: { near: boolea
 const inRun = (run: readonly [number, number | null], t: number): boolean => t >= run[0] && (run[1] === null || t < run[1]);
 
 describe('changeStart — 乱数（B517・B518）', () => {
-  const runsPerProperty = { numRuns: 3000, seed: 517518 };
+  const runsPerProperty = { numRuns: 3000, seed: fcSeed(517518) };
 
   it('書かれた終わりの書き方が違っても、結果（断りも）が同じ', () => {
     let committed = 0;

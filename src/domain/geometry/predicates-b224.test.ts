@@ -1,3 +1,4 @@
+import { fcSeed } from '../../test-setup';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { createCoordinate, type WorldCoordinate } from '../coordinate';
@@ -86,7 +87,7 @@ describe('B224: orientation at tiny finite binary64 scales', () => {
         const ring = [convert(a),convert(b),convert(q)];
         expect(pointInPolygon(convert(p), [ring])).toBe(expected);
         expect(pointInPolygon(convert(p), [[...ring].reverse()])).toBe(expected);
-      }), { numRuns: 600, seed: 224030 });
+      }), { numRuns: 600, seed: fcSeed(224030) });
   });
 
   it('mixed scales cannot flip the sign through subnormal rounding', () => {
@@ -125,6 +126,6 @@ describe('B224: orientation at tiny finite binary64 scales', () => {
           (det(p,q,a)>0n) !== (det(p,q,b)>0n) ? SEGMENT_RELATION.Proper : SEGMENT_RELATION.Disjoint;
         const args: Pair = [convert(a), convert(b), convert(p), convert(q)];
         for (const order of permutations(args)) expect(segmentsIntersect(...order).relation).toBe(expected);
-      }), { numRuns: 600, seed: 224029 });
+      }), { numRuns: 600, seed: fcSeed(224029) });
   });
 });

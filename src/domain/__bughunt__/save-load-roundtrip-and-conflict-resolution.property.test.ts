@@ -1,6 +1,7 @@
 // save-load-roundtrip-and-conflict-resolution の検査 1/3。全体の説明と共有の生成器は save-load-roundtrip-and-conflict-resolution.arbitraries.ts。
 // ファイル単位でしか並列に分配されないので割ってある（開発ガイド §1.12）。
 
+import { fcSeed } from '../../test-setup';
 import fc from 'fast-check';
 import { describe, it } from 'vitest';
 
@@ -683,7 +684,7 @@ describe('bug hunt #2 / FOURTH exploration (seed 26004) — corrupt-after-edit +
 // 「末端地物の重なり」と数えないことを、検査が実際に適用される材料の数ごと固定する。
 it('B58: normalized bases and real terminal-overlap injections (seed 26003)', () => {
   let applied = 0;
-  for (const project of fc.sample(projectArb2(), { seed: 26003, numRuns: 300 })) {
+  for (const project of fc.sample(projectArb2(), { seed: fcSeed(26003), numRuns: 300 })) {
     expect(checkConsistency(project, CAL).ok).toBe(true);
     expect(checkBaseInvariants(project).ok).toBe(true);
     const injection = corrupt3(project, 'terminal-overlap', 0);

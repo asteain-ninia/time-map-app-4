@@ -5,6 +5,7 @@
 // 2. 上位領域が終わった年に、直轄領と頂点を共有する元の下位領域を編集しても、境はつながったままで、データ整合性
 //    チェックと保存の前の確認は何も言わない。上位領域が戻る年にも食い違った記録を作らない。
 
+import { fcSeed } from '../test-setup';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
@@ -99,7 +100,7 @@ describe('上位領域の存続期間を編集しても、直轄領の記録は�
         root = edit(root, { op: 'start', year: 1000 }) ?? root;
         expect(projectsEqual(root, before)).toBe(true);
       }),
-      { numRuns: 60, seed: 20261225 },
+      { numRuns: 60, seed: fcSeed(20261225) },
     );
     expect(committed).toBeGreaterThan(60);
   });

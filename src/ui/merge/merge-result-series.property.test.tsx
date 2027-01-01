@@ -17,6 +17,7 @@
 //
 //   npx vitest run src/ui/merge/merge-result-series.property.test.tsx
 
+import { fcSeed } from '../../test-setup';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
@@ -315,7 +316,7 @@ describe('合体の結果地物の、より新しい年の形（性質）', () =
         const before = w.ops.reduce(apply, build(w));
         for (const seen of check({ targets: targetsOf(w), at: w.at, before })) counts[seen] += 1;
       }),
-      { numRuns: 100, seed: 20261224 },
+      { numRuns: 100, seed: fcSeed(20261224) },
     );
     // 捨てた例ばかりで通っていないこと。より新しい年の形が、どれも実際に通っていること。
     const atLeast: Record<Seen, number> = { checked: 60, change: 30, 'later-remap': 5, return: 10, end: 8, 'no-land': 10 };

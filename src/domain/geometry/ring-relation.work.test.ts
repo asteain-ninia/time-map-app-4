@@ -1,4 +1,5 @@
 // 頂点の多いリングの判定（B819）: 相手の数だけ全部の辺を読み直さないことと、辺を絞っても答えが変わらないこと。
+import { fcSeed } from '../../test-setup';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
@@ -62,7 +63,7 @@ describe('頂点の多いリング', () => {
       fc.property(triangle, triangle, fc.constantFrom(6, 8, 12, 24), fc.constantFrom(1, 6), (a, b, partsA, partsB) => {
         expect(judge(divided(a, partsA), divided(b, partsB))).toEqual(judge(ring(a), ring(b)));
       }),
-      { numRuns: 2000, seed: 819 },
+      { numRuns: 2000, seed: fcSeed(819) },
     );
   });
 

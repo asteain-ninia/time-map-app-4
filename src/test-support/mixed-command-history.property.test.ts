@@ -5,6 +5,7 @@
 // 無変更は、別の空いた区画の追加へ置き換える。画面でファイルを開き直しても取り消し履歴が保たれるかどうかは
 // 検査しておらず、常駐の履歴だけをすべて往復させる。
 
+import { fcSeed } from '../test-setup';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { createHistory, execute, undo, redo, canUndo, canRedo } from '../domain/command/index';
@@ -194,7 +195,7 @@ describe('混在する確定の命令を全取り消し・全やり直し・ZIP�
     const property = fc.property(fc.array(opArb, { minLength: 0, maxLength: 30 }), ops => {
       for (const kind of checkSequence(ops)) coverage.add(kind);
     });
-    const parameters = { seed, numRuns: 180, verbose: true };
+    const parameters = { seed: fcSeed(seed), numRuns: 180, verbose: true };
     const run = fc.check(property, parameters);
     if (run.failed && run.counterexample !== null) {
       // The fixed seed/path reproduces fast-check's first minimized failure.
@@ -255,7 +256,7 @@ describe('第53キュー：20〜40回の確定ごとに保存・開き直す', (
       for (const [kind, n] of count.byKind) totals.byKind.set(kind, (totals.byKind.get(kind) ?? 0) + n);
       for (const year of count.years) totals.years.add(year);
     });
-    const params = { seed, numRuns: 80, verbose: true };
+    const params = { seed: fcSeed(seed), numRuns: 80, verbose: true };
     const run = fc.check(property, params);
     if (run.failed && run.counterexample !== null) {
       const [original] = run.counterexample;
