@@ -247,7 +247,7 @@ describe('seam property: alignment makes cross-ring judgements correct', () => {
         for (const poly of aligned) {
           for (const r of poly) {
             for (const c of r) {
-              expect(Math.abs(c.lon - ref)).toBeLessThan(360 + 180);
+              expect(Math.abs(c.lon - ref)).toBeLessThan(360);
             }
           }
         }
@@ -277,13 +277,23 @@ describe('seam property: alignment makes cross-ring judgements correct', () => {
     // territories must not collide across the seam.
     fc.assert(
       fc.property(placedQuadArb(), placedQuadArb(), (a, b) => {
-        const shifted = b.ring.map((c) => createCoordinate(c.lon, c.lat));
+        // Place b east of a with a clear gap: a quad can be 120° wide, so a fixed
+        // 90° shift of b's own position would not guarantee the two are disjoint.
+        const aEast = Math.max(...a.continuous.map((c) => c.lon));
+        const bWest = Math.min(...b.continuous.map((c) => c.lon));
+        const shift = aEast - bWest + 10;
+        const shifted = b.continuous.map((c) =>
+          createCoordinate(toRepresentative(c.lon + shift), c.lat),
+        );
         const aligned = alignMultiPolygon([a.ring as WorldCoordinate[], shifted].map((r) => [r]));
         // No piece may blow up to a ~358° span.
         for (const poly of aligned) {
           const outer = poly[0]!;
           expect(ringSelfIntersects(outer)).toBe(false);
         }
+        const inter = intersection([aligned[0]!], [aligned[1]!]);
+        expect(isOk(inter)).toBe(true);
+        if (isOk(inter)) expect(inter.result.length).toBe(0);
       }),
     );
   });

@@ -1139,6 +1139,7 @@ describe('削った面の新しい辺が、優先した面の一直線上の頂�
     expect(totalArea(moved, owners, 3000)).toBeCloseTo(totalArea(moved, owners, ADD_YEAR), 6);
     const movedE = moveNow(moved, 'D', 3500, [v('e', 11, 11)]);
     for (const owner of owners) expect(citedAt(movedE, owner, 3500)).toContain('e@11,11');
+    expect(overlapsAt(movedE, 3500)).toEqual([]);
     expect(totalArea(movedE, owners, 3500)).toBeCloseTo(totalArea(movedE, owners, ADD_YEAR), 6);
     expect(loadIssuesAfterReopen(movedE)).toEqual([]);
   });
