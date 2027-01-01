@@ -6,6 +6,7 @@ import { describe, it } from 'vitest';
 
 import { expect } from '../../test-support/fast-expect';
 import { asRingId } from '../ids';
+import { isTopLevelRing } from '../ring';
 import { deleteRingAndReorganize } from '../ring-hierarchy';
 import {
   type FullState,
@@ -109,6 +110,10 @@ describe('alternation (seed=32002): rigid rotate/reflect of top bands + selectio
   });
 
   it('stateful: interleaved select / delete / rotate-top / reflect-top / anchor / save-load keeps the full bundle at every step', () => {
+    // Count how often rotate/reflect actually land, so restricting their
+    // targets (below) cannot silently make this stream vacuous.
+    let rotatedCount = 0;
+    let reflectedCount = 0;
     fc.assert(
       fc.property(
         richGeoShapeArb().chain(({ shape, store }) =>
@@ -118,6 +123,22 @@ describe('alternation (seed=32002): rigid rotate/reflect of top bands + selectio
         ),
         ({ shape, store, commands }) => {
           let state: FullState = { shape, store, selected: undefined, anchors: [] };
+          // rotate-top / reflect-top target only the initial top-level bands
+          // that are still top-level. Enclaves promoted to top level by a
+          // delete are not 80° apart, so rotating one can overlap its
+          // neighbour — a state the app cannot produce (rotate/reflect are
+          // test-only operations).
+          const initialTopIds = new Set(
+            shape.rings.filter(isTopLevelRing).map((r) => r.id),
+          );
+          const pickInitialTopId = (current: FullState['shape'], sel: number) => {
+            const tops = current.rings.filter(
+              (r) => isTopLevelRing(r) && initialTopIds.has(r.id),
+            );
+            if (tops.length === 0) return undefined;
+            const idx = Math.min(tops.length - 1, Math.floor(sel * tops.length));
+            return tops[idx]?.id;
+          };
           assertFullStateBundle(state);
           for (const cmd of commands) {
             // METAMORPHIC every step: deleting an absent ring is the identity.
@@ -149,13 +170,14 @@ describe('alternation (seed=32002): rigid rotate/reflect of top bands + selectio
                 break;
               }
               case 'rotate-top': {
-                const targetId = pickTopLevelId(state.shape, cmd.sel);
+                const targetId = pickInitialTopId(state.shape, cmd.sel);
                 if (targetId === undefined) break;
                 const pivot = subtreeCentroid(
                   { shape: state.shape, store: state.store, selected: undefined },
                   targetId,
                 );
                 if (pivot === undefined) break;
+                rotatedCount += 1;
                 const beforeStore = state.store;
                 const moved = rotateSubtreeAbout(state, targetId, pivot, cmd.angle);
                 state = { ...state, store: moved };
@@ -170,13 +192,14 @@ describe('alternation (seed=32002): rigid rotate/reflect of top bands + selectio
                 break;
               }
               case 'reflect-top': {
-                const targetId = pickTopLevelId(state.shape, cmd.sel);
+                const targetId = pickInitialTopId(state.shape, cmd.sel);
                 if (targetId === undefined) break;
                 const centroid = subtreeCentroid(
                   { shape: state.shape, store: state.store, selected: undefined },
                   targetId,
                 );
                 if (centroid === undefined) break;
+                reflectedCount += 1;
                 const beforeStore = state.store;
                 const moved = reflectSubtreeAbout(state, targetId, centroid.lon);
                 state = { ...state, store: moved };
@@ -237,5 +260,9 @@ describe('alternation (seed=32002): rigid rotate/reflect of top bands + selectio
       ),
       cfg8,
     );
+    // Observed ~570 each at seed offset +1; the floor only guards against
+    // the restriction above starving rotate/reflect entirely.
+    expect(rotatedCount).toBeGreaterThan(100);
+    expect(reflectedCount).toBeGreaterThan(100);
   });
 });

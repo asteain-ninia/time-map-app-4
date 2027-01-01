@@ -43,7 +43,11 @@ describe('property: ±360° normalization', () => {
   it('passes latitude through unchanged', () => {
     fc.assert(
       fc.property(continuousLonArb(), seamLatArb(), (lon, lat) => {
-        expect(normalizeCoordinate(createCoordinate(lon, lat)).lat).toBe(lat);
+        // createCoordinate turns -0 into +0 (JSON round-trip identity), so the
+        // expectation is the constructed coordinate's latitude, not the raw
+        // generated number: normalization itself must not touch latitude.
+        const c = createCoordinate(lon, lat);
+        expect(normalizeCoordinate(c).lat).toBe(c.lat);
       }),
     );
   });

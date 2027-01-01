@@ -718,7 +718,23 @@ describe('実際の分割・結合を前後する年に行う列', () => {
 it('年の重ならない地物が同じ両端の id で引く辺にも、共有する境の頂点は入る', () => {
   // 1000 年の A と、A の終了後に結合してできた地物が、南側の同じ辺を持つ。最後の 1500 年の分割の切り口が A にも
   // 入る。
-  const steps = fc.sample(fc.array(stepArb, { minLength: 5, maxLength: 15 }), { seed: fcSeed(61002), numRuns: 64 })[63]!;
+  // 操作列はリテラルで固定する（元は種 61002 で 64 本引いた 64 本目）。種から引く形だと
+  // FC_SEED_OFFSET で別の列に差し替わり、この場面への到達確認にならない。
+  const steps: Step[] = [
+    { kind: 'merge', year: 1500, pick: 9, other: 11, horizontal: false, fraction: 0.25, policy: 'other' },
+    { kind: 'split', year: 1200, pick: 15, other: 10, horizontal: true, fraction: 0.75, policy: 'other' },
+    { kind: 'merge', year: 1500, pick: 9, other: 6, horizontal: true, fraction: 0.75, policy: 'edited' },
+    { kind: 'split', year: 1500, pick: 10, other: 11, horizontal: true, fraction: 0.75, policy: 'edited' },
+    { kind: 'merge', year: 1100, pick: 15, other: 12, horizontal: false, fraction: 0.25, policy: 'other' },
+    { kind: 'split', year: 1500, pick: 1, other: 11, horizontal: false, fraction: 0.25, policy: 'other' },
+    { kind: 'split', year: 1300, pick: 3, other: 10, horizontal: true, fraction: 0.75, policy: 'edited' },
+    { kind: 'split', year: 1000, pick: 11, other: 0, horizontal: false, fraction: 0.5, policy: 'other' },
+    { kind: 'merge', year: 1400, pick: 2, other: 0, horizontal: true, fraction: 0.25, policy: 'other' },
+    { kind: 'merge', year: 1100, pick: 5, other: 6, horizontal: false, fraction: 0.25, policy: 'other' },
+    { kind: 'split', year: 1300, pick: 11, other: 13, horizontal: false, fraction: 0.25, policy: 'other' },
+    { kind: 'split', year: 1500, pick: 1, other: 1, horizontal: true, fraction: 0.25, policy: 'edited' },
+    { kind: 'merge', year: 1300, pick: 4, other: 5, horizontal: false, fraction: 0.75, policy: 'other' },
+  ];
   expect(walk(steps, true).sharedBorder).toBeGreaterThan(0);
 });
 

@@ -63,7 +63,6 @@ function split(rings: readonly Ring[], kind: Kind, line: readonly Point[], shift
   };
 }
 
-const TURNS = [-720, -360, 0, 360, 720];
 const inRing = ([x, y]: Point, ring: readonly Point[]): boolean => {
   let inside = false;
   ring.forEach(([ax, ay], i) => {
@@ -72,20 +71,32 @@ const inRing = ([x, y]: Point, ring: readonly Point[]): boolean => {
   });
   return inside;
 };
+/**
+ * 点を、輪の経度の範囲の中央へ 360 度単位で寄せたコピー。この検査の輪は幅が 360 度未満
+ * （国は最大 340 度、片はその一部）なので、地図の上の点が輪の中にあるかどうかはこの
+ * 1 コピーで決まる。片や国が何周先の座標に置かれていても当たる。
+ */
+const nearRing = ([x, y]: Point, ring: readonly Point[]): Point => {
+  const lons = ring.map(([lon]) => lon);
+  const center = (Math.min(...lons) + Math.max(...lons)) / 2;
+  return [x + 360 * Math.round((center - x) / 360), y];
+};
 /** 地図の上のその点を含む片の番号（全部の周で見る）。 */
-const piecesAt = (pieces: readonly GeoMultiPolygon[], [x, y]: Point): readonly number[] =>
+const piecesAt = (pieces: readonly GeoMultiPolygon[], point: Point): readonly number[] =>
   pieces.flatMap((piece, i) =>
-    TURNS.some((dx) =>
-      piece.some((poly) => {
-        const hits = poly.map((ring) => inRing([x + dx, y], ring.map((c): Point => [c.lon, c.lat])));
-        return hits[0] === true && !hits.slice(1).includes(true);
-      }),
-    )
+    piece.some((poly) => {
+      const rings = poly.map((ring) => ring.map((c): Point => [c.lon, c.lat]));
+      if (rings[0] === undefined) return false;
+      // 穴は外周と同じ周に置かれているので、寄せ方は外周で決めて全部の輪に使う。
+      const at = nearRing(point, rings[0]);
+      const hits = rings.map((ring) => inRing(at, ring));
+      return hits[0] === true && !hits.slice(1).includes(true);
+    })
       ? [i]
       : [],
   );
-const inCountry = (rings: readonly Ring[], [x, y]: Point): boolean => {
-  const inside = rings.map(({ points }) => TURNS.some((dx) => inRing([x + dx, y], points)));
+const inCountry = (rings: readonly Ring[], point: Point): boolean => {
+  const inside = rings.map(({ points }) => inRing(nearRing(point, points), points));
   return rings.some((r, i) => r.holeOf === undefined && inside[i] === true && !rings.some((h, j) => h.holeOf === i && inside[j] === true));
 };
 const crosses = ([p, q]: readonly [Point, Point], [a, b]: readonly [Point, Point]): boolean => {
@@ -95,9 +106,16 @@ const crosses = ([p, q]: readonly [Point, Point], [a, b]: readonly [Point, Point
 /** 線の両脇（0.02 度）がどちらも国の中にあって、間を線が 1 回だけ（全部の周で数える）通る所の、両脇の点の組。 */
 function sidesOfLine(rings: readonly Ring[], kind: Kind, line: readonly Point[]): (readonly [Point, Point])[] {
   const ends = kind === 'closed' ? [...line.slice(1), line[0]!] : line.slice(1);
-  const passes = (pair: readonly [Point, Point]): number =>
-    ends.flatMap(([bx, by], i) => TURNS.map((dx): [Point, Point] => [[line[i]![0] + dx, line[i]![1]], [bx + dx, by]]))
-      .filter((edge) => crosses(pair, edge)).length;
+  // この検査の線は 1 区間の経度幅が 360 度未満なので、両脇の組の近くへ 360 度単位で
+  // 寄せた 1 コピーだけが組と交わり得る。何周先の座標で打たれた線でも数え漏らさない。
+  const passes = (pair: readonly [Point, Point]): number => {
+    const pairMidX = (pair[0][0] + pair[1][0]) / 2;
+    return ends.filter(([bx, by], i) => {
+      const [ax, ay] = line[i]!;
+      const dx = 360 * Math.round((pairMidX - (ax + bx) / 2) / 360);
+      return crosses(pair, [[ax + dx, ay], [bx + dx, by]]);
+    }).length;
+  };
   return ends.flatMap(([bx, by], i) => {
     const [ax, ay] = line[i]!;
     const length = Math.hypot(bx - ax, by - ay);
@@ -111,12 +129,15 @@ function sidesOfLine(rings: readonly Ring[], kind: Kind, line: readonly Point[])
     }).filter(([p, q]) => inCountry(rings, p) && inCountry(rings, q) && passes([p, q]) === 1);
   });
 }
-function expectCutAsSeen(rings: readonly Ring[], kind: Kind, line: readonly Point[], pieces: readonly GeoMultiPolygon[]): void {
-  for (const [p, q] of sidesOfLine(rings, kind, line)) {
+/** 線の両脇の組を調べ、調べた組の数を返す。組が 1 つも無ければ何も確かめていないので、呼び側で数を見る。 */
+function expectCutAsSeen(rings: readonly Ring[], kind: Kind, line: readonly Point[], pieces: readonly GeoMultiPolygon[]): number {
+  const pairs = sidesOfLine(rings, kind, line);
+  for (const [p, q] of pairs) {
     const [a, b] = [piecesAt(pieces, p), piecesAt(pieces, q)];
     expect([a.length, b.length], `${p} / ${q}`).toEqual([1, 1]);
     expect(a, `${p} / ${q}`).not.toEqual(b);
   }
+  return pairs.length;
 }
 
 const NARROW: readonly Ring[] = [{ points: box(170, 190, -10, 10) }];
@@ -256,7 +277,7 @@ describe('乱数の国と線', () => {
     });
 
   const check = (kind: Kind, points: fc.Arbitrary<readonly Point[]>) => {
-    const seen = { cut: 0, rejected: 0 };
+    const seen = { cut: 0, rejected: 0, pairs: 0 };
     fc.assert(
       fc.property(rings, points, (face, drawing) => {
         const result = split(face, kind, drawing);
@@ -267,11 +288,13 @@ describe('乱数の国と線', () => {
           return;
         }
         seen.cut += 1;
-        expectCutAsSeen(face, kind, drawing, result.pieces);
+        seen.pairs += expectCutAsSeen(face, kind, drawing, result.pieces);
       }),
       { numRuns: 400, seed: fcSeed(20261225) },
     );
     expect(seen.cut).toBeGreaterThan(100);
+    // 両脇の組を 1 つも調べていないまま通ることがないようにする。
+    expect(seen.pairs).toBeGreaterThan(0);
   };
 
   it('閉じた線は、線の中と外を必ず別の片に分ける。360 度ずらして打っても同じ', () => check('closed', loop));
