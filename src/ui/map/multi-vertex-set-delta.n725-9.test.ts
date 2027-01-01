@@ -1,16 +1,9 @@
-// N725-9 集合デルタ拘束 — 随伴頂点にも FR-28 排他 / FR-89 親領域包含を効かせる.
-//
-// 掴んだ主頂点だけでなく、一緒に動く頂点にも FR-28 の衝突判定と FR-89 の親領域判定を効かせる。どちらも
-// must 要件であり、live edit binding の `detectSpatial` は `() => []` なので後段では拾われない。
-//
-// 裁定 (N725-9 / N725-10): 「方向は主頂点、量は集合の交叉」。主頂点は
-// constrainSlide + decideSnap して実変位 d を決め、随伴は d の**スカラー縮小**のみを要求できる
-// (別ベクトルにはできない = FR-80「同一ベクトル」を literal に保つ)。s* = min over 全移動頂点 of
-// max{s∈[0,1] : p_i + s·d が許容集合 A_i に入る}。A_i は原点星型なので光線への制限は区間 [0,t_i]
-// になり、交叉は min で閉じる。
-//
-// 障害物は**随伴頂点の側にだけ**置き、主頂点のクエリ矩形の外に出す。主頂点だけを調べる実装なら、
-// 近傍が空のまま通ってしまう。
+// 随伴頂点にも FR-28 の衝突判定と FR-89 の親領域判定を効かせる。後段では拾われないため、
+// ドラッグの拘束で止める。
+// 裁定: 方向は主頂点で決め、量は全移動頂点の許容範囲の交叉で決める。随伴は実変位 d の
+// スカラー縮小だけを要求でき、別ベクトルにはできない（FR-80「同一ベクトル」）。
+// 障害物は随伴頂点の側にだけ置き、主頂点のクエリ矩形の外に出す。主頂点だけを調べる実装では
+// 近傍が空のまま通るためである。
 
 import { describe, expect, it, vi } from 'vitest';
 
@@ -63,19 +56,8 @@ const A_TR = asVertexId('a-tr'); // (10,10)  ← 随伴頂点 (障害物へ突�
 const A_TL = asVertexId('a-tl'); // (0,10)
 
 /**
- * 主頂点 A_BR(10,0) と随伴 A_TR(10,10) を持つ正方形 leaf-a と、**随伴頂点の東側にだけ**ある
- * 静止末端 leaf-obs (11,9)-(13,11)。
- *
- *                       +----+  leaf-obs (11,9)-(13,11)
- *   (0,10) A_TL   A_TR(10,10)|    |
- *      +------------+     +----+
- *      |   leaf-a   |
- *      +------------+
- *   (0,0) A_BL    A_BR(10,0)
- *
- * 主頂点を東へ +2 動かすと随伴が (12,10) = leaf-obs の内部へ入る。主頂点の到達点 (12,0) を
- * 中心にした近傍クエリ矩形 (margin 8 ⇒ lat −8..8) は leaf-obs の bbox (lat 9..11) に届かない
- * ので、主頂点だけを調べる実装では障害物が見つからない。
+ * 障害物 leaf-obs は随伴頂点の東側にだけある。主頂点の到達点 (12,0) 中心・余白 8 の
+ * クエリ矩形は緯度 -8..8 で、leaf-obs（緯度 9..11）に届かない。
  */
 function companionObstacleProject(): DomainProject {
   const vs = [
@@ -118,8 +100,6 @@ const OBSTACLE_POLYGON: GeoPolygon = [
     createCoordinate(11, 11),
   ],
 ];
-
-// --- FR-89 fixture: 穴リング頂点の随伴が親領域から出る配置 -------------------
 
 const HOLED = asFeatureId('holed');
 const OUTER_RING = asRingId('holed-outer');
@@ -164,8 +144,6 @@ function holedNearEdgeProject(): DomainProject {
   );
   return projectOf([singleAnchorHistory('holed', [feature], createVertexStore(vs), 0)]);
 }
-
-// --- LIVE harness: 実 createNeighboursQuery を注入 (スタブではない) ----------
 
 interface LiveHarness {
   readonly port: ReturnType<typeof createEditSessionPort<DomainProject>>;
@@ -228,10 +206,6 @@ function selectionOf(
   return replaceVertices(EMPTY_SELECTION, featureId, new Set(ids));
 }
 
-// ---------------------------------------------------------------------------
-// 1. 近傍クエリ層
-// ---------------------------------------------------------------------------
-
 describe('近傍クエリは随伴頂点まわりの障害物も返す (N725-9)', () => {
   it('随伴頂点の掃過範囲にある静止末端の辺・候補が movingSet に載る', () => {
     const root = companionObstacleProject();
@@ -256,7 +230,6 @@ describe('近傍クエリは随伴頂点まわりの障害物も返す (N725-9)'
     expect(neighbours.edges).toEqual([]);
     expect(neighbours.candidates).toEqual([]);
 
-    // 随伴側は障害物を見る。
     const companions = neighbours.movingSet?.companions ?? [];
     expect(companions).toHaveLength(1);
     const companion = companions[0]!;
@@ -282,21 +255,14 @@ describe('近傍クエリは随伴頂点まわりの障害物も返す (N725-9)'
   });
 });
 
-// ---------------------------------------------------------------------------
-// 1b. ±360 シーム whole-turn で随伴の掃過箱が潰れない
-// ---------------------------------------------------------------------------
-
 describe('必須2 whole-turn ドラッグでも随伴の掃過箱が実掃過距離で組まれる (reachBox)', () => {
-  // 主頂点 (179.9,0) を (−179.9,0) へドラッグすると、最短では +0.2° だが、折り返さない元の Δlon
-  // は −359.8° になる。`constrainSlide` は経度の折り返しを扱わないため、実際の移動範囲は折り
-  // 返さない距離になる。随伴頂点の移動範囲の矩形を最短の経度差 (0.2°) で作ると、実際に通過しうる
-  // 範囲の障害物を取りこぼす。折り返さない距離 (359.8°) で作れば検出できる。
+  // 折り返さない Δlon は -359.8°（最短は +0.2°）で、`constrainSlide` は折り返しを扱わない。
+  // 随伴の掃過箱を最短の経度差で作ると、実際に通過しうる範囲の障害物を取りこぼす。
   function wholeTurnProject(): DomainProject {
     const vs = [
       createVertex(asVertexId('wp0'), createCoordinate(179.9, 0)), // 主頂点
       createVertex(asVertexId('wp1'), createCoordinate(179.9, 5)), // 随伴
       createVertex(asVertexId('wp2'), createCoordinate(178, 2)),
-      // 随伴の西 4.9° にだけ障害物 (最短デルタ箱 0.2° の外・生距離箱 359.8° の内)。
       createVertex(asVertexId('wo-0'), createCoordinate(175, 4)),
       createVertex(asVertexId('wo-1'), createCoordinate(177, 4)),
       createVertex(asVertexId('wo-2'), createCoordinate(177, 6)),
@@ -347,18 +313,12 @@ describe('必須2 whole-turn ドラッグでも随伴の掃過箱が実掃過距
       },
       { lon: 179.9, lat: 0 },
     );
-    // preview = −179.9 (生 Δlon = −359.8, 最短 +0.2)。
     const neighbours = query(createCoordinate(-179.9, 0), session);
     const companion = neighbours.movingSet!.companions.find((c) => c.vertexId === 'wp1')!;
-    // 最短デルタ 0.2° の箱では障害物 (西 4.9°) を取りこぼす。
-    // 生距離 359.8° の箱なら拾う。
+    // 候補が拾えれば、掃過箱は最短デルタではなく生の掃過距離で組まれている。
     expect(companion.candidates.map((c) => c.featureId)).toContain('wobs');
   });
 });
-
-// ---------------------------------------------------------------------------
-// 2. ライブ経路 end-to-end
-// ---------------------------------------------------------------------------
 
 describe('FR-28: 随伴頂点が隣接末端の内部にコミットされない (N725-9 ADR 再現)', () => {
   it('2 頂点選択で主頂点を東へドラッグしても随伴が障害物の内部に入らない', () => {
@@ -382,12 +342,10 @@ describe('FR-28: 随伴頂点が隣接末端の内部にコミットされない
     const after = h.committed();
     const primary = coordOf(after, A_BR);
     const companion = coordOf(after, A_TR);
-    // 障害物左辺 lon=11 で止まる ⇒ デルタ (+2,0) が (+1,0) に縮む。
     expect(primary.lon).toBeCloseTo(11, 7);
     expect(primary.lat).toBeCloseTo(0, 7);
     expect(companion.lon).toBeCloseTo(11, 7);
     expect(companion.lat).toBeCloseTo(10, 7);
-    // 剛体性: 両者の変位は同一ベクトル。
     expect(primary.lon - 10).toBeCloseTo(companion.lon - 10, 12);
     expect(primary.lat - 0).toBeCloseTo(companion.lat - 10, 12);
     // 1 ドラッグ = 1 コマンド (FR-80「単一の編集操作」) は維持。
@@ -417,10 +375,6 @@ describe('FR-28: 随伴頂点が隣接末端の内部にコミットされない
   });
 });
 
-// ---------------------------------------------------------------------------
-// 3. FR-89 — 随伴頂点も親領域から出られない
-// ---------------------------------------------------------------------------
-
 describe('FR-89: 随伴する穴リング頂点が親領域の外へ出ない (N725-9)', () => {
   it('外周に近い随伴頂点が外周を越えるドラッグは集合ごと外周で止まる', () => {
     const h = liveHarness(holedNearEdgeProject(), selectionOf(HOLED, H_BL, H_BR));
@@ -431,7 +385,6 @@ describe('FR-89: 随伴する穴リング頂点が親領域の外へ出ない (N
     const after = h.committed();
     const companion = coordOf(after, H_BR);
     expect(pointInPolygon(companion, OUTER_POLYGON)).not.toBe(POINT_LOCATION.Outside);
-    // 外周 lon=30 で止まる ⇒ デルタ (+5,0) が (+2,0) に縮む。
     expect(companion.lon).toBeCloseTo(30, 7);
     expect(coordOf(after, H_BL).lon).toBeCloseTo(12, 7);
   });
@@ -448,14 +401,9 @@ describe('FR-89: 随伴する穴リング頂点が親領域の外へ出ない (N
   });
 });
 
-// ---------------------------------------------------------------------------
-// 4. スナップとの合成 (裁定 追加条件 i)
-// ---------------------------------------------------------------------------
-
 /**
- * スナップ先: 角 `pin-v` が (lon, lat) にある小さな三角形の **面**。ドラッグしているのは面 A の
- * 頂点なので、スナップ先も面にする（共有頂点を作れるのは面情報どうしと線情報どうしだけ。FR-30）。
- * 三角形は角から右上へ広がり、主頂点の通り道（緯度 0 の線）とも随伴頂点の通り道とも重ならない。
+ * スナップ先は面にする（共有頂点を作れるのは面情報どうし・線情報どうしだけ。FR-30）。
+ * 三角形は主頂点・随伴頂点の通り道と重ならない。
  */
 function withPinAt(lon: number, lat: number): DomainProject {
   const root = companionObstacleProject();
@@ -492,9 +440,8 @@ function withPinAt(lon: number, lat: number): DomainProject {
 
 describe('引き戻しが起きたフレームでは主頂点のスナップが残らない (N725-9 条件 i)', () => {
   it('生の到達点でしか届かない候補は共有ペアにならない (縮んだ位置で判定するから)', () => {
-    // (12,0) にスナップ候補（別の面の角）を置く。主頂点の拘束前の到達点は (12,0) なので距離は 0
-    // となり必ず届くが、随伴頂点が壁に当たって移動が (11,0) まで縮むと、距離 1 が閾値 0.5 を超えて
-    // 候補から外れる。
+    // 候補 (12,0) は拘束前の到達点と一致するが、移動が (11,0) まで縮むと距離 1 が
+    // 閾値 0.5 を超えて候補から外れる。
     const withSnapTarget = withPinAt(12, 0);
     const h = liveHarness(withSnapTarget, selectionOf(LEAF_A, A_BR, A_TR), 8, 0.5);
     h.port.begin(grab(LEAF_A, A_BR), { x: 10, y: 0 }, NO_MODIFIERS);
@@ -503,19 +450,14 @@ describe('引き戻しが起きたフレームでは主頂点のスナップが�
     expect(live.preview.lon).toBeCloseTo(11, 7);
     expect(live.snap).toBeNull();
 
-    // 対照: 随伴のいない単一頂点ドラッグなら縮まないので、同じ候補にスナップする。
     const single = liveHarness(withSnapTarget, selectionOf(LEAF_A, A_TL), 8, 0.5);
     single.port.begin(grab(LEAF_A, A_BR), { x: 10, y: 0 }, NO_MODIFIERS);
     single.port.update({ x: 12, y: 0 });
     expect(single.previews.at(-1)!.snap?.vertexId).toBe(asVertexId('pin-v'));
   });
 
-  // --- スナップが剛体性を破らない (両分岐) -----------------------------------
-
   it('必須3 分岐A: d_snap が随伴を障害物へ押し込むなら snap を捨てる (拘束>スナップ)', () => {
-    // 引き戻し主頂点 (11,0) が pin(11.4,0.3) に snap (距離0.5≤0.6)。しかし
-    // d_snap=(1.4,0.3) は随伴 A_TR(10,10)→(11.4,10.3) を障害物 [11,13]×[9,11] の内部へ
-    // 押し込む ⇒ snap は捨てられ、preview は引き戻し位置のまま (剛体性を保つ)。
+    // 候補までの距離 0.5 は閾値 0.6 以内だが、d_snap は随伴を障害物の内部へ押し込むため捨てる。
     const h = liveHarness(withPinAt(11.4, 0.3), selectionOf(LEAF_A, A_BR, A_TR), 8, 0.6);
     h.port.begin(grab(LEAF_A, A_BR), { x: 10, y: 0 }, NO_MODIFIERS);
     h.port.update({ x: 12, y: 0 });
@@ -526,8 +468,7 @@ describe('引き戻しが起きたフレームでは主頂点のスナップが�
   });
 
   it('必須3 分岐B: d_snap が全随伴合法なら preview=snapPos にして集合ごと剛体スナップ', () => {
-    // pin(10.9,0.2) に snap (距離0.224≤0.3)。d_snap=(0.9,0.2) は随伴 A_TR(10,10)→(10.9,10.2)
-    // で障害物の外 ⇒ snap は生き残り、preview は snapPos に一致 (随伴も同じ d_snap で動く)。
+    // d_snap でも随伴が障害物の外に居るため、スナップを残し集合ごと動かす。
     const h = liveHarness(withPinAt(10.9, 0.2), selectionOf(LEAF_A, A_BR, A_TR), 8, 0.3);
     h.port.begin(grab(LEAF_A, A_BR), { x: 10, y: 0 }, NO_MODIFIERS);
     h.port.update({ x: 12, y: 0 });
@@ -538,7 +479,6 @@ describe('引き戻しが起きたフレームでは主頂点のスナップが�
   });
 
   it('縮んだ後の位置で decideSnap し直すので、縮む前には届かない候補も残る', () => {
-    // 障害物の頂点 (11,9) は、縮む前の到達点 (12,0) からはスナップ距離 9.02 の外、縮んだ後の (11,0) からは内にある。
     const h = liveHarness(companionObstacleProject(), selectionOf(LEAF_A, A_BR, A_TR), 20, 9.02);
     h.port.begin(grab(LEAF_A, A_BR), { x: 10, y: 0 }, NO_MODIFIERS);
     h.port.update({ x: 12, y: 0 });
@@ -549,15 +489,10 @@ describe('引き戻しが起きたフレームでは主頂点のスナップが�
   });
 });
 
-// ---------------------------------------------------------------------------
-// 5. perf ガード (計算量ガード)
-// ---------------------------------------------------------------------------
-
 describe('集合デルタのフレーム毎コスト', () => {
   /**
-   * 大量の動かない末端地物と大量の随伴頂点を持つプロジェクト。`ringSize` で各障害物リングの頂点数を
-   * 上げると、「海岸線型」（細長い末端地物が随伴頂点の並びに沿って何万辺も続く形）を再現できる。
-   * 既定値の 4 では 4 頂点矩形になる（union や検索回数テストの前提）。
+   * `ringSize` は各障害物リングの頂点数。大きくすると細長い末端地物が随伴の並びに沿って続く形になる。
+   * 既定値 4 の矩形は検索回数の検査の前提である。
    */
   function bulkProject(companionCount: number, obstacleCount: number, ringSize = 4): {
     root: DomainProject;
@@ -565,7 +500,6 @@ describe('集合デルタのフレーム毎コスト', () => {
   } {
     const vertices = [];
     const companions = new Set<ReturnType<typeof asVertexId>>();
-    // ドラッグ地物: 縦一列に並ぶ頂点 (リングは先頭 3 点)。
     for (let i = 0; i < companionCount + 1; i += 1) {
       const id = asVertexId(`bulk-${i}`);
       vertices.push(createVertex(id, createCoordinate(0, i * 0.5)));
@@ -589,7 +523,6 @@ describe('集合デルタのフレーム毎コスト', () => {
       const y = k * 0.6;
       const ids: ReturnType<typeof asVertexId>[] = [];
       if (ringSize <= 4) {
-        // 4 頂点矩形 (随伴列 lon 0 のすぐ東)。
         ids.push(
           asVertexId(`${base}-0`),
           asVertexId(`${base}-1`),
@@ -601,7 +534,6 @@ describe('集合デルタのフレーム毎コスト', () => {
         vertices.push(createVertex(ids[2]!, createCoordinate(0.55, y + 0.4)));
         vertices.push(createVertex(ids[3]!, createCoordinate(0.15, y + 0.4)));
       } else {
-        // 海岸線型: 東西の長辺を分割し、ringSize 頂点の細長いリングにする。
         const half = Math.max(2, Math.floor(ringSize / 2));
         for (let s = 0; s < half; s += 1) {
           const id = asVertexId(`${base}-w${s}`);
@@ -632,13 +564,9 @@ describe('集合デルタのフレーム毎コスト', () => {
   }
 
   /**
-   * 1 フレーム（近傍クエリ + 集合拘束）を走らせる関数を作る。返す値はすべて **数え上げ**で、
-   * 実行時間は測らない（理由は下の it のコメント）。
-   *
-   * `edgesPerCompanion` が退化の指標である。正しい実装では、各随伴は自分の掃過箱に重なる
-   * 末端の辺だけを受け取るので、静止末端が何枚あっても 1 随伴あたりの本数は局所の地形で
-   * 決まる定数（このフィクスチャでは実測 240 本）。「随伴 × 近傍片」の掛け算に退化すると、
-   * 近傍集合まるごと（同 26,800 本 = 112 倍）を全員が受け取る。
+   * 1 フレーム（近傍クエリ + 集合拘束）を走らせる。`edgesPerCompanion` は随伴 1 点あたりの
+   * 近傍の辺の平均で、掃過箱で絞れていれば静止末端の数によらない定数になる。
+   * 近傍集合まるごとを全員に配る形に退化すると、この平均が桁で増える。
    */
   function frameRunner(
     companionCount: number,
@@ -678,8 +606,7 @@ describe('集合デルタのフレーム毎コスト', () => {
       for (const c of movingSet.companions) edgeTotal += c.edges.length;
       return {
         edgesPerCompanion: edgeTotal / Math.max(1, movingSet.companions.length),
-        // 移動範囲の矩形が実際に障害物を捉えており、拘束が有限値を返していること（空の検索結果を
-        // 測って問題ないと判断しないため）。
+        // 空の検索結果を測らないよう、障害物を捉えていることと拘束が有限であることを返す。
         sane:
           movingSet.companions.length === companionCount &&
           movingSet.companions.some((c) => c.edges.length > 0) &&
@@ -689,27 +616,13 @@ describe('集合デルタのフレーム毎コスト', () => {
   }
 
   it('海岸線型 (随伴 400 × 静止末端 400 × 160 辺/末端 ≒ 64k 辺) の 1 フレームが桁退化しない', () => {
-    // **なぜ数え上げで見るか**
-    //   絶対時間（例:「実測中央値 < 90ms」）で書くと、このファイル単体では通っても
-    //   `npm run test` の全件同時実行（テストファイルごとに別プロセスが並ぶ）では同じ処理が
-    //   136ms まで伸びうる。閾値を上げても測っているのは「そのときのマシンの空き
-    //   具合」であって、守りたい性質そのものではない。
-    //
-    //   「4 倍にしたら 4 倍で済む（掛け算なら 16 倍）」という **比** も負荷で動く:
-    //   何もしていないときは 3.9〜4.6 倍でも、CPU を 24 本埋めた状態では
-    //   9.5〜10.7 倍まで伸びる（大きい側ほど余分に遅くなるので、負荷は比では相殺されない）。
-    //   退化した実装の 15.2 倍との間隔が足りず、同時実行では割れる。
-    //
-    //   そこで時計ではなく、同じ性質を **数え上げ**で押さえる。どちらも負荷では 1 も動かない。
-    //     ① 随伴 1 点あたりが受け取る近傍の辺の本数（掃過箱で絞れているか）
-    //        実測: 正しい実装 240 本 / 退化させた実装 26,800 本。上限はその間を大きく空けて
-    //        1,000 本（掃過箱や余白の設計変更で多少増えても誤検知せず、退化は必ず捕まる幅）。
-    //     ② ドラッグ中に索引を組み直していないこと（bulkLoad が 1 回も呼ばれない）
-    //        索引の作り直しはフレーム毎コストが桁で増える典型で、時間のガードでも拾える
-    //        もう 1 つの型。これも呼び出し回数で直接見る。
-    //
-    //   なお 60FPS（16.6ms/frame）に収まるかどうかは、ここでは主張しない（マシン依存）。
-    //   深い最適化はここでは扱わない。
+    // 数え上げで見る理由: 絶対時間も「4 倍で 4 倍」という比も、同時実行の負荷で大きく動く
+    // （実測で比は 3.9〜4.6 倍から 9.5〜10.7 倍へ伸び、退化した実装の 15.2 倍に近づく）。
+    // 数え上げは負荷で動かない。
+    // ① 随伴 1 点あたりの近傍の辺: 正しい実装 240 本、退化させた実装 26,800 本。
+    //    上限 1,000 本はその間を大きく空け、設計変更での多少の増加では誤検知しない幅である。
+    // ② ドラッグ中に索引を組み直さないこと（`bulkLoad` の呼び出し 0 回）。
+    // 60FPS に収まるかは主張しない（マシン依存）。
     const bulkLoad = vi.spyOn(SpatialIndex.prototype, 'bulkLoad');
     try {
       const runFrame = frameRunner(400, 400, 160);
@@ -739,14 +652,12 @@ describe('集合デルタのフレーム毎コスト', () => {
     } finally {
       bulkLoad.mockRestore();
     }
-    // 性能が劣化した実装ではこのテストが 1 フレーム 0.8 秒近くかかるため、タイムアウトではなく上の
-    // 説明付きで失敗するよう、既定（5 秒）より長い上限を設定する。
+    // 退化した実装でもタイムアウトではなく上の説明で失敗するよう、制限を 20 秒に延ばす。
   }, 20_000);
 
   it('広域に散った選択 (union 箱が退化) でも各随伴が自分の障害物を受け取る', () => {
-    // 随伴頂点の 2 点を lat 0 と lat 500 に離して置く。全体を囲む矩形（union）の面積は個別の矩形の
-    // 総和の 16 倍をはるかに超えるため、頂点ごとの調査に切り替わる。その場合でも拘束は効き続ける
-    // （「N が大きいから諦める」ような機能縮小は禁止。教訓 5.7）。
+    // 随伴を大きく離すと全体を囲む矩形が個別の矩形の総和よりはるかに大きくなり、
+    // 頂点ごとの調査に切り替わる。その場合でも拘束を効かせる（機能縮小は禁止）。
     const vertices = [
       createVertex(asVertexId('s-0'), createCoordinate(0, 0)), // 主頂点
       createVertex(asVertexId('s-1'), createCoordinate(0, 1)),
@@ -766,7 +677,6 @@ describe('集合デルタのフレーム毎コスト', () => {
         ]),
       ),
     ];
-    // 遠い随伴のすぐ東にだけ障害物を置く (主頂点の到達範囲の外)。
     const obsIds = [
       asVertexId('far-0'),
       asVertexId('far-1'),
@@ -804,7 +714,6 @@ describe('集合デルタのフレーム毎コスト', () => {
     const neighbours = query(createCoordinate(2, 0), session);
     const far = neighbours.movingSet!.companions.find((c) => c.vertexId === 's-2')!;
     expect(far.candidates.map((c) => c.featureId)).toContain('far-obs');
-    // 主頂点側では何も見えない (遠い障害物はそのクエリ矩形の外)。
     expect(neighbours.candidates).toEqual([]);
 
     const slid = constrainSetSlide({
@@ -816,7 +725,7 @@ describe('集合デルタのフレーム毎コスト', () => {
       companions: neighbours.movingSet!.companions,
     });
     expect(slid.retracted).toBe(true);
-    expect(slid.position.lon).toBeCloseTo(1, 7); // 障害物の左辺 lon=1 で止まる
+    expect(slid.position.lon).toBeCloseTo(1, 7);
   });
 
   it('索引 search の呼び出し回数が随伴数 N に比例しない (union 掃過箱)', () => {
@@ -848,7 +757,7 @@ describe('集合デルタのフレーム毎コスト', () => {
       const few = run(small);
       const many = run(large);
       expect(few).toBeGreaterThan(0);
-      expect(many).toBe(few); // 定数回 (主頂点 3 プローブ + union 3 プローブ)
+      expect(many).toBe(few);
     } finally {
       spy.mockRestore();
     }
