@@ -84,6 +84,7 @@ describe('confirmShape (FR-76 minimum vertices)', () => {
 
   it('too-few rejection carries required/actual for the message (FR-115)', () => {
     const r = confirmShape(withVertices(ADD_TOOL_KIND.Face, [[0, 0]]));
+    expect(r.status).toBe(CONFIRM_STATUS.Rejected);
     if (r.status === CONFIRM_STATUS.Rejected) {
       expect(r.rejection.required).toBe(3);
       expect(r.rejection.actual).toBe(1);
@@ -211,6 +212,7 @@ describe('confirmShape (FR-76 minimum vertices)', () => {
 
   it('produces a draft whose coordinates match the placed vertices', () => {
     const r = confirmShape(withVertices(ADD_TOOL_KIND.Line, [[0, 0], [3, 4]]));
+    expect(r.status).toBe(CONFIRM_STATUS.Ok);
     if (r.status === CONFIRM_STATUS.Ok) {
       expect(draftCoordinates(r.draft)).toEqual([C(0, 0), C(3, 4)]);
     }

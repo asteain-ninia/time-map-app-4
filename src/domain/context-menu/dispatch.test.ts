@@ -158,6 +158,7 @@ describe('dispatchMenuItem — 受け入れ基準 6: 既存フローへのディ
   it('共有解除 → U11 (対象共有頂点集合 + 所有地物)', () => {
     const r = dispatchMenuItem(MENU_ITEM_KIND.Unshare, leafModel());
     expect(isBlocked(r)).toBe(false);
+    if (!isBlocked(r)) expect(r.kind).toBe(FLOW_KIND.Unshare);
     if (!isBlocked(r) && r.kind === FLOW_KIND.Unshare) {
       expect(r.vertexIds).toEqual(new Set([vid('v1')]));
       expect(r.ownerFeatureId).toBe(fid('a'));
@@ -292,6 +293,7 @@ describe('dispatchMenuItem — 受け入れ基準 3: 共有解除は所有者一
       unshareModel(null, new Set([vid('v1'), vid('v2'), vid('v3')]), new Set([vid('v1'), vid('v3')])),
     );
     expect(isBlocked(r)).toBe(false);
+    if (!isBlocked(r)) expect(r.kind).toBe(FLOW_KIND.Unshare);
     if (!isBlocked(r) && r.kind === FLOW_KIND.Unshare) {
       // 共有部分集合のみ (非共有 v2 を含まない)。
       expect(r.vertexIds).toEqual(new Set([vid('v1'), vid('v3')]));
@@ -305,6 +307,7 @@ describe('dispatchMenuItem — 受け入れ基準 3: 共有解除は所有者一
       unshareModel(null, new Set([vid('v1')]), new Set([vid('v1')])),
     );
     expect(isBlocked(r)).toBe(false);
+    if (!isBlocked(r)) expect(r.kind).toBe(FLOW_KIND.Unshare);
     if (!isBlocked(r) && r.kind === FLOW_KIND.Unshare) {
       expect(r.vertexIds).toEqual(new Set([vid('v1')]));
     }
@@ -391,6 +394,7 @@ describe('dispatchMenuItem — 共有解除は選択全体でなく共有部分�
     };
     const r = dispatchMenuItem(MENU_ITEM_KIND.Unshare, model);
     expect(isBlocked(r)).toBe(false);
+    if (!isBlocked(r)) expect(r.kind).toBe(FLOW_KIND.Unshare);
     if (!isBlocked(r) && r.kind === FLOW_KIND.Unshare) {
       expect(r.vertexIds).toEqual(new Set([vid('v2')]));
       expect(r.ownerFeatureId).toBe(fid('a'));

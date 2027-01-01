@@ -370,7 +370,7 @@ function freeSlotInBand(s: ModelState, band: number): number {
       if (v.coordinate.lon > maxX) maxX = v.coordinate.lon;
     }
   }
-  return maxX + 20; // gap of 10 then a 10-wide tile -> disjoint.
+  return maxX + 20; // gap of 20 then a 10-wide tile -> disjoint.
 }
 
 function relocateLeaf(s: ModelState, leafId: FeatureId, x: number, y: number): void {
