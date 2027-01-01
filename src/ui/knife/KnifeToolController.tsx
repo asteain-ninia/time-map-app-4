@@ -42,6 +42,7 @@ import {
   KNIFE_PHASE,
   MIN_POINTS_TO_CUT,
   confirmedArea,
+  inheritedPreview,
   pieceAreasKm2,
   INITIAL_PLACES,
   placeOf,
@@ -688,7 +689,7 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
   useEffect(() => {
     if (!cutHoldsProperties) propertiesDirtyRef.current = false;
   }, [cutHoldsProperties]);
-  // 名前を入力する段階の案内。線を延長した先でも切れたことと、名前が何個の面に付くかを、先頭に
+  // 名前を入力する段階の案内。線を延長した先でも切れたことと、残りの部分が 1 つの新しい地物になることを、先頭に
   // 表示する。右サイドバーに行を追加すると、低いウィンドウで［保存］が押せなくなる。
   const enteringResult =
     knife.state.phase === KNIFE_PHASE.EnteringProperties ? knife.state.result : undefined;
@@ -698,7 +699,7 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
       enteringResult.pieces.length - 1;
     const beyond =
       enteringResult.cutsBeyondLine === true ? KNIFE_STRINGS.beyondLineShort : '';
-    const shared = newPieces >= 2 ? KNIFE_STRINGS.sharedNameNote(newPieces) : '';
+    const shared = newPieces >= 2 ? KNIFE_STRINGS.groupedPiecesNote(newPieces) : '';
     return `${beyond}${shared}`;
   }, [enteringResult]);
   // 名前を入れる欄にも、どの面に付ける名前かを地図の札と同じ番号で出す。
@@ -1134,6 +1135,7 @@ function KnifeToolChrome<S>(props: KnifeToolChromeProps<S>): JSX.Element | null 
       {choosing && knife.state.phase === KNIFE_PHASE.ChoosingInheritor && (
         <InheritorModal
           pieces={knife.state.result.pieces.map(confirmedArea)}
+          preview={inheritedPreview(knife.state.result, knife.state.selectedIndex).map(({ side, inherited }) => ({ area: confirmedArea(side), inherited }))}
           smallestIndex={props.smallestIndex ?? 0}
           selectedIndex={knife.state.selectedIndex}
           areas={props.pieceAreas}

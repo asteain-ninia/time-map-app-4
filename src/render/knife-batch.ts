@@ -13,6 +13,8 @@ import {
   KNIFE_LINE_KIND,
   KNIFE_PHASE,
   confirmedArea,
+  inheritedPreview,
+  type SplitResult,
   isFixedCircleVisible,
   isOverlayVisible,
   summarizePieces,
@@ -50,11 +52,8 @@ export interface KnifeStyle {
   readonly circleRadiusPx: number;
   /** 閉じた分断線の内側の塗り。閉じたことが分かるようにする。 */
   readonly closedFill: string;
-  /**
-   * 分けた後の片の色。引き継ぐ片は {@link inheritFill}、ほかはこの色を順に使う。隣どうしが同じ
-   * 色にならないよう、4 色ある。
-   */
-  readonly pieceFills: readonly string[];
+  /** 新しい地物の塗り。残りのすべての片に同じ色を使う。 */
+  readonly newFill: string;
   /** 継承先（元の地物として残る片）の塗り。 */
   readonly inheritFill: string;
   readonly pieceStroke: string;
@@ -82,12 +81,7 @@ export const DEFAULT_KNIFE_STYLE: KnifeStyle = {
   circleWidthPx: 1.5,
   circleRadiusPx: 28,
   closedFill: 'rgba(213, 0, 0, 0.18)',
-  pieceFills: [
-    'rgba(66, 165, 245, 0.45)',
-    'rgba(102, 187, 106, 0.45)',
-    'rgba(171, 71, 188, 0.45)',
-    'rgba(38, 198, 218, 0.45)',
-  ],
+  newFill: 'rgba(66, 165, 245, 0.45)',
   inheritFill: 'rgba(255, 193, 7, 0.55)',
   pieceStroke: '#263238',
   pieceStrokeWidthPx: 1.5,
@@ -219,24 +213,17 @@ const drawnShape = (side: SplitSide): TargetShape =>
  * `summarizePieces` から取る。
  */
 function piecePreviewPrimitives(
-  pieces: readonly SplitSide[],
+  result: SplitResult,
   inheritIndex: number,
   style: KnifeStyle,
 ): DrawPrimitive[] {
   const out: DrawPrimitive[] = [];
-  let other = 0;
-  pieces.forEach((piece, i) => {
-    let fill = style.inheritFill;
-    if (i !== inheritIndex) {
-      fill =
-        style.pieceFills[other % Math.max(style.pieceFills.length, 1)] ??
-        style.inheritFill;
-      other += 1;
-    }
+  inheritedPreview(result, inheritIndex).forEach(({ side: piece, inherited }) => {
+    const fill = inherited ? style.inheritFill : style.newFill;
     const drawn = targetShapePrimitive(drawnShape(piece), { fill, stroke: style.pieceStroke, strokeWidthPx: style.pieceStrokeWidthPx });
     if (drawn !== undefined) out.push(drawn);
   });
-  for (const s of summarizePieces(pieces.map(confirmedArea))) {
+  for (const s of summarizePieces(result.pieces.map(confirmedArea))) {
     out.push({
       kind: 'label',
       at: toWorldPoint(s.labelPoint),
@@ -284,12 +271,11 @@ export function buildKnifePrimitives(
     state.phase === KNIFE_PHASE.ChoosingInheritor ||
     state.phase === KNIFE_PHASE.EnteringProperties
   ) {
-    const pieces = state.result.pieces;
     const inherit =
       state.phase === KNIFE_PHASE.ChoosingInheritor
         ? state.selectedIndex
         : state.inheritIndex;
-    out.push(...piecePreviewPrimitives(pieces, inherit, style));
+    out.push(...piecePreviewPrimitives(state.result, inherit, style));
     const shown =
       state.phase === KNIFE_PHASE.ChoosingInheritor && state.shownIsland !== null
         ? state.result.outlines?.islands[state.shownIsland]

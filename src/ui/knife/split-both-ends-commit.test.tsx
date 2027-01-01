@@ -14,6 +14,7 @@ import { resolveLeafShape } from '../../domain/hierarchy/resolve-shape';
 import { asFeatureId, asRingId, asVertexId } from '../../domain/ids';
 import { createClosedKnifeLine, createOpenKnifeLine, type KnifeLine } from '../../domain/knife/knife-line';
 import { createInheritanceChoiceAt, toEditProposal } from '../../domain/knife/proposal';
+import { inheritedPreview } from '../../domain/knife/split-inheritance';
 import { checkSplittable, prepareSplit, largestPieceIndex, SPLIT_CHECK_STATUS } from '../../domain/knife/split-geometry';
 import { detectUnsharedSeamInconsistencies } from '../../domain/persistence/consistency';
 import { createShape, createTerritoryRing } from '../../domain/ring';
@@ -68,7 +69,7 @@ function commit(knife: KnifeLine) {
   const split = splitOnScreen(root, AT, { target, store: store.byId, result, choice, nonInherited: NEW, ids });
   const outcome = createLiveKnifeBinding({ getRoot: () => root, ...ids }).startProcess(toEditProposal(split, AT));
   if (outcome.status !== PROCESS_STATUS.Committed) throw new Error(outcome.status);
-  return { after: outcome.state, preview: preview.pieces!.map((p) => shapeOf(p.area)).sort() };
+  return { after: outcome.state, rawCount: preview.pieces!.length, preview: inheritedPreview(result, choice.inheritIndex).map(({side}) => shapeOf(side.area)).sort() };
 }
 
 /** `id` の面が経度 `lon` の辺で引く頂点の緯度。どの頂点も、ほかの面情報と共有していること。 */
@@ -89,12 +90,13 @@ describe('地図の上で見えているとおりの確定', () => {
     ['両端の角を切り落とす開いた線', createOpenKnifeLine(line([[130, -5], [130, 10], [230, 10], [230, -5]])), [0, 10, 20], [0, 10, 20], 3],
     ['半周より遠い所から打ち始めた線', createOpenKnifeLine(line([[-190, 40], [-100, 40], [0, 40], [90, 40], [225, 15], [225, -5]])), [0, 20], [0, 15.9259259, 20], 2],
   ])('%s', (_name, knife, eastLats, westLats, pieces) => {
-    const { after, preview } = commit(knife);
+    const { after, preview, rawCount } = commit(knife);
+    expect(rawCount).toBe(pieces);
     const store = verticesAt(after, AT);
     const committed = (featuresAt(after, AT) as LeafFeature[])
       .filter((f) => f.id !== asFeatureId('東隣') && f.id !== asFeatureId('西隣'))
       .map((f) => shapeOf(resolveLeafShape(f.shape, store)!));
-    expect(committed).toHaveLength(pieces);
+    expect(committed).toHaveLength(2);
     expect(committed.sort()).toEqual(preview);
     expect(sharedLats(after, '東隣', 140)).toEqual(eastLats);
     expect(sharedLats(after, '西隣', -140)).toEqual(westLats);

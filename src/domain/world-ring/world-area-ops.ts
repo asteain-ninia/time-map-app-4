@@ -28,6 +28,7 @@ import {
   circlingCourse,
   circlingRing,
   developedRing,
+  exactCellAreaX2,
   locateCell,
   operandArea,
   ordinaryRing,
@@ -734,6 +735,52 @@ function ringEdges(ring: WorldRing, isHole: boolean): Edge[] {
     .map((to, i) => ({ from: cells[i]!, to }))
     .filter(({ from, to }) => !(Math.abs(from.lat) === POLE && from.lat === to.lat));
   return forward !== isHole ? edges : edges.map(reversed);
+}
+
+/** 分割で得た重ならない土地の境。1 周ずれた辺は同じ、極から極へ向かう経線は経度ごとに区別する。 */
+function partitionEdgeKey({ from, to }: Edge): string {
+  return `${modTurn(from.lon)},${from.lat}|${to.lon - from.lon},${to.lat}`;
+}
+
+function partitionEdges(area: WorldArea, along: PointsAlong): Edge[] {
+  return area.flatMap(({ outer, holes }) => [
+    ...ringEdges(outer, false),
+    ...holes.flatMap(hole => ringEdges(hole, true)),
+  ]).flatMap(edge => {
+    const points = [edge.from, ...along(edge, false), edge.to];
+    return points.slice(1).map((to, i) => ({ from: points[i]!, to }));
+  });
+}
+
+/**
+ * 分割が作った互いに重ならない土地から、反対向きに 2 度現れる分断線の辺だけを消す。
+ * 集合演算で改めて交点を丸めず、残った境を分割と同じ輪の組み立てへ渡す。
+ */
+export function joinPartitionedWorldArea(area: WorldArea): WorldAreaResult {
+  return attempt(() => {
+    const originals = pointsOf(area);
+    const input = partitionEdges(area, pointsAlong(originals));
+    const remaining = new Map<string, Edge>();
+    for (const edge of input) {
+      const key = partitionEdgeKey(edge);
+      if (remaining.delete(partitionEdgeKey(reversed(edge)))) continue;
+      if (remaining.has(key)) return undefined;
+      remaining.set(key, edge);
+    }
+    if (remaining.size === input.length) return area;
+    const joined = areaFromEdges([...remaining.values()], originals, priorRingsOf(area));
+    if (joined === undefined || joined.length === 0 || exactCellAreaX2(joined) !== exactCellAreaX2(area)) return undefined;
+    // 半周以上の辺を記録可能にするために点が足された場合も、格子上の同じ辺の上でのみ許す。
+    const along = pointsAlong([...originals, ...pointsOf(joined)]);
+    const split = (edge: Edge): string[] => {
+      const points = [edge.from, ...along(edge, false), edge.to];
+      return points.slice(1).map((to, i) => partitionEdgeKey({ from: points[i]!, to }));
+    };
+    const expected = new Set([...remaining.values()].flatMap(split));
+    const actual = partitionEdges(joined, along).map(partitionEdgeKey);
+    return actual.length === expected.size && new Set(actual).size === expected.size &&
+      actual.every(key => expected.has(key)) ? joined : undefined;
+  });
 }
 
 /**

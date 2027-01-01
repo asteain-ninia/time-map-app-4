@@ -15,6 +15,7 @@ import {
 } from './knife-line';
 import { arrangeIslands, INITIAL_PLACES, islandArrangementProblem, withIslandPlace, type IslandPlace } from './islands';
 import type { SplitResult } from './split-geometry';
+import { inheritedSplit } from './split-inheritance';
 import type { WorldCoordinate } from '../coordinate';
 
 export const KNIFE_PHASE = {
@@ -61,7 +62,7 @@ export interface EnteringPropertiesState {
   readonly targetId: FeatureId;
   readonly line: KnifeLine;
   readonly result: SplitResult;
-  /** 引き継ぐと決めた片の番号。ほかの片は、どれも同じ属性の新しい地物になる。 */
+  /** 引き継ぐと決めた片の番号。ほかの片はまとめて新しい地物になる。 */
   readonly inheritIndex: number;
 }
 
@@ -183,7 +184,7 @@ export function showIsland(state: KnifeState, island: number | null): KnifeState
 
 /** 引き継ぎ先を決めて、新しい地物の属性を入力する段階へ進む。 */
 export function confirmInheritor(state: KnifeState): KnifeState {
-  if (state.phase !== KNIFE_PHASE.ChoosingInheritor || islandArrangementProblem(state.result) !== null) return state;
+  if (state.phase !== KNIFE_PHASE.ChoosingInheritor || islandArrangementProblem(state.result) !== null || inheritedSplit(state.result, state.selectedIndex) === undefined) return state;
   return {
     phase: KNIFE_PHASE.EnteringProperties,
     targetId: state.targetId,

@@ -164,7 +164,7 @@ describe('knife proposal — mutation gaps', () => {
     expect(ringCoords(proposal, proposal.inheritorShape)).toEqual(
       ringCoords(byA, byA.inheritorShape),
     );
-    expect(proposal.newFeatures).toHaveLength(pieceCount - 1);
+    expect(proposal.newFeatures).toHaveLength(1);
   });
 
   it('triangle pieces (exactly 3 vertices per ring) assemble without rejection', () => {
