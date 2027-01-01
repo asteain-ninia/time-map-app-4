@@ -6,7 +6,15 @@ import { describe, it } from 'vitest';
 import { expect } from '../../test-support/fast-expect';
 import fc from 'fast-check';
 import { createAnchor } from '../anchor';
-import { changeStart, deleteAnchor, setEnd, type AnchorSeries } from '../anchor-series';
+import {
+  changeStart,
+  createAnchorEntry,
+  deleteAnchor,
+  effectiveEnd,
+  setEnd,
+  withEntryEnd,
+  type AnchorSeries,
+} from '../anchor-series';
 import { applyPastEdit } from '../anchor-series';
 import { anchorSeriesArb, makeAnchor, makeSnapshot } from '../anchor-series.arbitraries';
 import { type Command } from '../command/command';
@@ -238,6 +246,26 @@ describe('time-anchor + history undo/redo — seed 4002 expansion', () => {
           const originalStart = target.start;
           const id = target.anchor.id;
 
+          // 1 つ古い錨（開始が対象より古いうち最も新しいもの。changeStart の選び方と同じ）。
+          let older: (typeof initial.entries)[number] | undefined;
+          for (const entry of initial.entries) {
+            if (compare(entry.start, originalStart, cal) >= 0) continue;
+            if (older === undefined || compare(entry.start, older.start, cal) > 0) {
+              older = entry;
+            }
+          }
+          // 動かす前は 1 つ古い錨との間に途切れがあり、動かした先がその錨の終わり
+          // ちょうどだった回。動かした後の記録は途切れずに続く形になり、途切れが
+          // あったことは残らない。元の開始へ戻すと、決まりどおり 1 つ古い錨が元の
+          // 開始まで続くので、元とは等しくならない（種 4018）。この形は種をずらしても
+          // 滅多に起きないため、次の固定の例でも毎回見る。
+          const gapClosedExactly =
+            older !== undefined &&
+            older.end !== null &&
+            compare(older.end, originalStart, cal) < 0 &&
+            compare(timePointYear(newYear), older.end, cal) === 0;
+          const olderId = older?.anchor.id;
+
           const moved = changeStart(initial, id, timePointYear(newYear), cal);
           if (!moved.ok) return;
           expectAllInvariants(moved.series);
@@ -250,13 +278,74 @@ describe('time-anchor + history undo/redo — seed 4002 expansion', () => {
           // 戻しても元に戻らない。そのため、対象以外が全て同じ場合にだけ、戻した結果が元と
           // 等しいことを見る。数だけでは、数が同じまま隣が短くなる場合を見逃す。
           const othersUnchanged = nonTargetEntriesEqual(initial, moved.series, id);
-          if (othersUnchanged) {
+          if (othersUnchanged && gapClosedExactly) {
+            // 代わりに、1 つ古い錨が元の開始まで途切れずに続くことと、それ以外が
+            // 元と同じことを見る。
+            const backOlderIndex = back.series.entries.findIndex(
+              (entry) => entry.anchor.id === olderId,
+            );
+            expect(backOlderIndex).toBeGreaterThanOrEqual(0);
+            expect(effectiveEnd(back.series.entries, backOlderIndex, cal)).toEqual(
+              originalStart,
+            );
+            const expected: AnchorSeries = {
+              entries: initial.entries.map((entry) =>
+                entry.anchor.id === olderId ? withEntryEnd(entry, originalStart) : entry,
+              ),
+            };
+            expect(readSeries(back.series)).toEqual(readSeries(expected));
+          } else if (othersUnchanged) {
             expect(readSeries(back.series)).toEqual(readSeries(initial));
           }
         },
       ),
       { seed: SEED_4002, numRuns: NUM_RUNS_4002 },
     );
+  });
+
+  it('fixed example (seed 4018): closing a gap exactly, then moving back, fills the gap; undo restores it', () => {
+    // 種 4018 の形。-74 年の錨は -73 年で終わり、65 年の錨との間に途切れがある。
+    const initial: AnchorSeries = {
+      entries: [
+        createAnchorEntry(makeAnchor(-74, '-0'), timePointYear(-74), timePointYear(-73)),
+        createAnchorEntry(makeAnchor(65, '-1'), timePointYear(65), null),
+      ],
+    };
+    expectAllInvariants(initial);
+    expect(effectiveEnd(initial.entries, 0, cal)).toEqual(timePointYear(-73));
+    const id = initial.entries[1]!.anchor.id;
+
+    // 65 年の錨の開始を -73 年（1 つ古い錨の終わりちょうど）へ動かすと、途切れずに
+    // 続く記録になる。1 つ古い錨は変わらない。
+    const moved = changeStart(initial, id, timePointYear(-73), cal);
+    expect(moved.ok).toBe(true);
+    if (!moved.ok) return;
+    expectAllInvariants(moved.series);
+    expect(nonTargetEntriesEqual(initial, moved.series, id)).toBe(true);
+
+    // 65 年へ戻すと、1 つ古い錨が 65 年まで途切れずに続き、途切れは戻らない。
+    // それ以外は元と同じ。
+    const back = changeStart(moved.series, id, timePointYear(65), cal);
+    expect(back.ok).toBe(true);
+    if (!back.ok) return;
+    expectAllInvariants(back.series);
+    expect(effectiveEnd(back.series.entries, 0, cal)).toEqual(timePointYear(65));
+    const expected: AnchorSeries = {
+      entries: initial.entries.map((entry, i) =>
+        i === 0 ? withEntryEnd(entry, timePointYear(65)) : entry,
+      ),
+    };
+    expect(readSeries(back.series)).toEqual(readSeries(expected));
+
+    // 元に戻す（undo）では、途切れも含めて元の記録どおりになる。
+    let history = createHistory(initial, 50);
+    history = execute(history, makeSeriesCommand('changeStart', initial, moved.series)).history;
+    history = execute(history, makeSeriesCommand('changeStart', moved.series, back.series)).history;
+    history = undo(history).history;
+    expect(viewSeries(history.state)).toEqual(viewSeries(moved.series));
+    history = undo(history).history;
+    expect(viewSeries(history.state)).toEqual(viewSeries(initial));
+    expect(effectiveEnd(history.state.entries, 0, cal)).toEqual(timePointYear(-73));
   });
 
   it('metamorphic: undoing every executed edit returns to the root (seed 4002)', () => {
