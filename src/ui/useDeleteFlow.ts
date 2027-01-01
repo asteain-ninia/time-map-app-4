@@ -61,6 +61,7 @@ export interface PendingVertexDelete {
   readonly reappearsAt: TimePoint | null;
   /** 地物そのものが消えるとき、下位領域を全て失って自動で消える上位領域の予告文。無ければ空。 */
   readonly emptiedNotice: readonly string[];
+  readonly approve: () => void;
 }
 
 function deleteWouldLoseHeldDrawing(
@@ -300,6 +301,14 @@ export function useDeleteRequest(
             plan.kind === 'delete-feature'
               ? sliceDeleteEmptiedNotice(s.domain, plan.featureId, s.currentTime, calendar)
               : [],
+          approve: () => {
+            // 頂点を戻す・やり直すと、残る頂点が足りるかの判断が変わる。古い影響では削除しない。
+            const live = store.getState();
+            if (s.undoRedoNonce !== live.undoRedoNonce &&
+                !deferredIntentStillCurrent(s, live,
+                  () => statusMessageStore.failure(PROPERTY_STRINGS.draftDiscardChangedContext), calendar)) return;
+            runDeleteFunnel(selection);
+          },
         });
         return;
       }

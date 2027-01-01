@@ -2172,7 +2172,6 @@ export function App(): JSX.Element {
               toolModalChange={toolModalChange}
               pendingVertexDelete={pendingVertexDelete}
               setPendingVertexDelete={setPendingVertexDelete}
-              runDeleteFunnel={runDeleteFunnel}
               pendingRailAnchorDelete={pendingRailAnchorDelete}
               setPendingRailAnchorDelete={setPendingRailAnchorDelete}
               anchorIntervalDispatchRef={anchorIntervalDispatchRef}
