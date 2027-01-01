@@ -43,6 +43,14 @@ describe('OS のダイアログの束ね', () => {
     expect(showOpenDialog.mock.calls[1]?.[1].filters[0]?.extensions).toEqual(['png', 'jpg', 'jpeg']);
   });
 
+  it('FR-115: 画像のフィルタは日本語で、形式指定は変わらない', async () => {
+    const { dialogs, showOpenDialog } = setup();
+    await dialogs.showOpenDialog();
+    await dialogs.showOpenImageDialog();
+    expect(showOpenDialog.mock.calls[0]?.[1].filters[0]).toEqual({ name: 'gimoza', extensions: ['gimoza'] });
+    expect(showOpenDialog.mock.calls[1]?.[1].filters[0]).toEqual({ name: '画像', extensions: ['png', 'jpg', 'jpeg'] });
+  });
+
   it('やめたら undefined。既定の名前を渡したら、それを使う', async () => {
     const { dialogs, showOpenDialog, showSaveDialog } = setup();
     showOpenDialog.mockResolvedValue({ canceled: true, filePaths: [] });

@@ -29,6 +29,7 @@ export function useExternalFileLoadEntries(
     (e: React.DragEvent, blockingDialogOpen = false) => {
       e.preventDefault();
       if (ports === null) return;
+      const multiple = e.dataTransfer.files.length > 1;
       const file = e.dataTransfer.files[0];
       if (api === null || file === undefined) return;
       const droppedPath = api.pathForDroppedFile(file);
@@ -39,9 +40,16 @@ export function useExternalFileLoadEntries(
         return;
       }
       // ほかのファイル操作の途中で落とされたら、何もしない。
-      void runExclusive(() => dropLoadCommand(ports, droppedPath));
+      void runExclusive(async () => {
+        const before = store.getState().projectLoadNonce;
+        await dropLoadCommand(ports, droppedPath);
+        // 開くことを中止・拒否したときは知らせない。反映した後に、既存の読み込みの知らせへ続ける。
+        if (multiple && store.getState().projectLoadNonce !== before) {
+          statusMessagesRef.current?.noticeAfter(FILE_DROP_STRINGS.multipleFirstOnly);
+        }
+      });
     },
-    [api, ports, runExclusive],
+    [api, ports, runExclusive, store],
   );
 
   // 受け口を App に預ける。App の一番外の要素で受けるので、地図の上に落としても届く。
