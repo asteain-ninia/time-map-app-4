@@ -533,12 +533,12 @@ function ParticipantTag(props: { readonly tag: string | undefined }): JSX.Elemen
   );
 }
 
+type ConflictColorLookup = (conflict: Conflict, featureId: FeatureId) => string | undefined;
+
 /**
  * その重なりの 2 件に付ける番号札（付けないなら undefined）。行・残す地物を選ぶ欄・小さい地図・
  * 細い重なりの図が同じ札を出すよう、どれもここから引く。付けるかは `participantTags` が決める。
  */
-type ConflictColorLookup = (conflict: Conflict, featureId: FeatureId) => string | undefined;
-
 function tagsFor(
   conflict: Conflict,
   colorFor: ConflictColorLookup | undefined,

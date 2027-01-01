@@ -76,7 +76,7 @@ const BASE: Record<string, [number, number]> = {
   a3: [0, 10],
   b1: [20, 0],
   b2: [20, 10],
-  l0: [-5, -5],
+  l0: [1, -5],
   l1: [5, -10],
   l3: [15, -5],
   m0: [-10, -10],
@@ -218,7 +218,8 @@ const worldArb: fc.Arbitrary<World> = fc
     for (const m of moves) {
       // 動いた先が、ほかの頂点の元の座標や動いた先と重ならないように、経度の端数を頂点ごとに変える
       // （偶然同じ座標に重なると、「同じ座標なのに別の id」として共有の検査が誤って検出する）。
-      const dx = m.dx + (MOVABLE.indexOf(m.id) + 1) / 16;
+      // q は西へ動く（東へ動くと二つ目の領土が L の土地へ入り込み、重なる世界ばかりになる）。
+      const dx = (m.id === 'q' ? -1 : 1) * (m.dx + (MOVABLE.indexOf(m.id) + 1) / 16);
       const back = m.back === undefined ? undefined : years[m.yearIndex + m.back];
       if (!schedule.has(m.id)) {
         schedule.set(m.id, back === undefined ? { year: years[m.yearIndex]!, dx, dy: m.dy } : { year: years[m.yearIndex]!, dx, dy: m.dy, back });
@@ -651,10 +652,10 @@ function aRingCrossesItself(root: DomainProject): boolean {
 
 /**
  * 歴史の錨のどれかで、末端地物どうしが重なる世界か（読み込みの検査と同じ判定）。
- * 二つ目の領土がある形は 0 年の時点で A と L が重なり（L の西の頂点が領土の中にある）、
- * 後の錨で頂点が動くとほかの組も重なることがある。その世界では切り口が隣の辺の途中に
- * 乗ったまま入らないことがある（種を +14 ずらすと、500 年の L の辺の途中に切り口 (5, 0)
- * が残って落ちる）。錨の終わりで始まる区間は地物が減るだけなので、始まりの年だけ見る。
+ * 0 年の形では重ならないが、後の錨で頂点が動くと重なることがある。その世界では切り口が
+ * 隣の辺の途中に乗ったまま入らないことがある（種を +14 ずらすと、500 年の L の辺の途中に
+ * 切り口 (5, 0) が残って落ちた）。錨の終わりで始まる区間は地物が減るだけなので、始まりの
+ * 年だけ見る。
  */
 function terminalOverlapExists(root: DomainProject): boolean {
   const years = [...new Set(root.histories.flatMap((h) => h.series.entries.map((e) => e.start.year)))];
@@ -667,6 +668,7 @@ function terminalOverlapExists(root: DomainProject): boolean {
 
 describe('後の錨で頂点が動く・名前だけ変わる・隣の面や集約地物の子が共有する・同じ座標の別 id・参照の無い中間の錨・元の面に終わりがある形（性質）', () => {
   it('分ける: ばらつき無し、後の錨の座標はそのまま、隣・継承先との共有は元の地物が終わった後も続く', () => {
+    const seen = { two: 0, l2: 0, qMoved: 0 };
     fc.assert(
       fc.property(worldArb, fc.integer({ min: 2, max: 8 }), ({ root, t, years }, cutX) => {
         // 末端地物どうしが重なる世界は入力から外す（上の terminalOverlapExists の説明）。
@@ -678,6 +680,16 @@ describe('後の錨で頂点が動く・名前だけ変わる・隣の面や集�
         const store = createVertexStore(w.vertices);
         const result = prepareSplit(a, store, createOpenKnifeLine([c(cutX, -1), c(cutX, 11)])).result;
         if (result === undefined) return;
+        // 二つ目の領土・L2・q が動く形を実際に試した回数（下限は下で確かめる）。
+        if (a.shape.rings.length > 1) seen.two += 1;
+        if (root.histories.some((h) => h.featureId === asFeatureId('L2'))) seen.l2 += 1;
+        const qMoved = root.histories
+          .find((h) => h.featureId === asFeatureId('A'))!
+          .series.entries.some((e) => {
+            const q = e.anchor.snapshot.vertices.byId.get(asVertexId('q'));
+            return q !== undefined && (q.coordinate.lon !== 0 || q.coordinate.lat !== 0);
+          });
+        if (qMoved) seen.qMoved += 1;
         const proposal = splitOnScreen(root, timePointYear(t), {
           target: a,
           store: store.byId,
@@ -708,6 +720,11 @@ describe('後の錨で頂点が動く・名前だけ変わる・隣の面や集�
       }),
       { numRuns: 400 },
     );
+    // 生成器が、二つ目の領土と L2 と q の移動の形を実際に通している（種+0〜+19の最小値より
+    // 余裕を持って低い下限）。
+    expect(seen.two).toBeGreaterThan(100);
+    expect(seen.l2).toBeGreaterThan(100);
+    expect(seen.qMoved).toBeGreaterThan(10);
   });
 
   it('結ぶ: ばらつき無し、後の錨の座標はそのまま、隣との共有は本当に動く年まで続く', () => {

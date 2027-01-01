@@ -25,6 +25,17 @@ import { JunctionVertexDeleteError } from '../domain/editing/junction-delete-ref
 import { ShareLandingCollapseError } from '../domain/editing/share-landing-refusal';
 import { APP_STRINGS } from './shell/strings';
 
+// アプリの診断ログに結ぶ口。画面を持たないドメイン検査はこれを持たなくても動く。
+let unexpectedCommitErrorReporter: ((error: unknown) => void) | undefined;
+
+/** アプリの1つの診断ログへ確定の例外を渡す。アプリを閉じるときは解除する。 */
+export function setUnexpectedCommitErrorReporter(report: (error: unknown) => void): () => void {
+  unexpectedCommitErrorReporter = report;
+  return () => {
+    if (unexpectedCommitErrorReporter === report) unexpectedCommitErrorReporter = undefined;
+  };
+}
+
 /**
  * 確定処理の例外を断りに変える。`consistency-binding.ts` の `runGuarded` と `runStepped` も
  * 使う。
@@ -102,6 +113,12 @@ export function rejectionOfThrow(error: unknown): RejectedResult {
       message: msgMergeLaterShape(formatTimePoint(error.at), error.names),
       detail: error.message,
     };
+  }
+  // 利用者が直せる既知の断りは上で返した。想定外だけ、原因を診断ログに残す。
+  try {
+    unexpectedCommitErrorReporter?.(error);
+  } catch {
+    // 診断ログの失敗で、もとの確定の断りを失わない。
   }
   return {
     status: PROCESS_STATUS.Rejected,

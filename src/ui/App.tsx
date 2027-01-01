@@ -1840,7 +1840,7 @@ export function App(): JSX.Element {
               ),
             }}
             lastSavedAtMs={saveStatus.savedAtMs}
-            /* 自動保存は、上書き先を確かめるまで本体のファイルに書かない。書いていないことを
+            /* 自動保存は、開いてから手動で保存できるまで本体のファイルに書かない。書いていないことを
                最終保存の欄に出す。 */
             autoSaveArmed={saveStatus.autoSaveArmed}
             /* 自動保存が書けなかったことも同じ枠に出す（「直前の結果」は書き替えない）。 */

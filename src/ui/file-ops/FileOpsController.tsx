@@ -322,10 +322,11 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
   // 保存できたときに更新し、新規・世代からの復元・修復して開いたときに捨てる。
   const lastWrittenRef = useRef<WrittenContent | null>(null);
 
-  /** いまの保存先へ自動保存してよいか（A4-a: 確認前の宛先には 1 バイトも書かない）。 */
+  /** いまの文書を手動で保存できるまでは自動保存しない（FR-108）。保存先ごとに持つ確認の
+   * 印と、開いてから保存できたかは別のもの。保存できた時刻は文書の差し替えで null になる。 */
   const autoSaveArmed = useCallback((): boolean => {
     const path = contextRef.current.savePath;
-    return path !== null && overwriteConfirmedRef.current.has(path);
+    return path !== null && savedAtMsRef.current !== null && overwriteConfirmedRef.current.has(path);
   }, []);
 
   const publishSaveStatus = useCallback((): void => {
@@ -994,12 +995,11 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
         }
         overwriteConfirmedRef.current.add(savePath);
         newlyConfirmed = savePath;
-        // 「確認済み」が増えると自動保存が動き出せるようになるので、素性を上げ直す。
+        // 確認だけでは自動保存を始めない。実際に保存できたら onSaved が素性を上げ直す。
         publishSaveStatus();
       }
       const outcome = await saveCommand(ports);
-      // 続く確認でやめたら、上書きの確認も取り消す。残すと、次の自動保存が、確認していない
-      // ファイルへ書く。前から確認済みの保存先は外さない。
+      // 続く確認でやめたら、上書きの確認も取り消す。前から確認済みの保存先は外さない。
       if (outcome.kind === SAVE_OUTCOME.Cancelled && newlyConfirmed !== null) {
         overwriteConfirmedRef.current.delete(newlyConfirmed);
         publishSaveStatus();
@@ -1106,7 +1106,7 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
       if (opInFlightRef.current) return;
       // 保存の前の確認の画面が答えを待っている間は書かない（画面の答えより先に並ばせない）。
       if (preSaveWaitingRef.current) return;
-      // 確認していない保存先と、未確定の保存先には書かない。書かないことは、状態行の「最終保存」の
+      // この文書でまだ保存できていない間や、未確定の保存先には書かない。状態行の「最終保存」の
       // 枠に出す（`publishSaveStatus` の `autoSaveArmed`）。
       if (!autoSaveArmed()) return;
       // 変更が無ければ書かない。書くと、更新時刻と世代が毎回変わる。

@@ -298,9 +298,9 @@ export const STATUS_STRINGS = {
   undoShortcutSuffix: '（Ctrl+Z）',
   lastSavedPrefix: '最終保存 ',
   neverSaved: '未保存',
-  /** 上書きの確認がまだで、自動保存が待っているとき。 */
+  /** 開いてからまだ保存できず、自動保存が待っているとき。 */
   autoSaveHold: '（自動保存は待機中）',
-  autoSaveHoldDetail: '自動保存は、上書き先のファイルを確認した後に開始されます。',
+  autoSaveHoldDetail: '自動保存は、このファイルを開いてから最初の手動保存が成功した後に開始されます。',
   /** 直前の自動保存で書けなかったとき。理由は title に出す。 */
   autoSaveFailed: '（自動保存できませんでした）',
 } as const;
