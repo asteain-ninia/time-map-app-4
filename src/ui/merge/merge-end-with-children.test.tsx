@@ -105,7 +105,7 @@ describe('下位領域ごと終わる予定の国を、その終わりより古�
     expect(standing(endless(after), 2500)).toEqual(['P^R', 'Q^R', 'R^-', '直^R']);
   });
 
-  it('終わらない国どうしを合体してから、結果の国を 1500 年に下位領域ごと終わらせたのと同じ記録になる（原則 3）', () => {
+  it('終わらない国どうしを合体してから、結果の国を 1500 年に下位領域ごと終わらせたのと同じ記録になる（原則 4）', () => {
     for (const m of [other(1400, false, true), other(1400, false), other(1500, true, true)]) {
       const planned = [...nation(), ...m];
       const unplanned = planned.map((h) => {

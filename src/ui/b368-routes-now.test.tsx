@@ -747,7 +747,7 @@ describe('B368 — 経路 3〜9: アプリが出し入れする頂点（3〜7）
     }
     expect(s.overlaps()).toEqual([]);
     expect(s.reloadIssues()).toEqual([]);
-    // 終わった C1 の元の角は直轄領に残り、C2 も同じ頂点を引く（原則 9。B815）。
+    // 終わった C1 の元の角は直轄領に残り、C2 も同じ頂点を引く（原則 8。B815）。
     expect(s.seams()).toEqual([]);
   });
 
@@ -778,7 +778,7 @@ describe('B368 — 経路 3〜9: アプリが出し入れする頂点（3〜7）
       }
       expect(s.overlaps()).toEqual([]);
       expect(s.reloadIssues()).toEqual([]);
-      // 終わった C1 の元の角は直轄領に残り、C2 も同じ頂点を引く（原則 9。B815）。
+      // 終わった C1 の元の角は直轄領に残り、C2 も同じ頂点を引く（原則 8。B815）。
       expect(s.seams()).toEqual([]);
     });
   }

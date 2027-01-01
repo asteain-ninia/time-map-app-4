@@ -1414,7 +1414,7 @@ describe('HB3-10 共有頂点溶接 — 競合解決の調整後境界が優先�
 
     const adjIds = leafVertexIdsAt(root, T, 'f-adj');
     expect(adjIds).toContain('vp-2');
-    // f-by の北の辺の両端は新しい境に接するので共有し、離れた南の 2 つは引かない（要件定義書 §4.7 の原則 9）。
+    // f-by の北の辺の両端は新しい境に接するので共有し、離れた南の 2 つは引かない（要件定義書 §4.7 の原則 8）。
     for (const vid of ['vby-2', 'vby-3']) expect(adjIds).toContain(vid);
     for (const vid of ['vp-1', 'vby-1']) expect(adjIds).not.toContain(vid);
     expect(leafVertexIdsAt(root, T, 'f-p')).toEqual(expect.arrayContaining(['vp-2', 'vby-3']));

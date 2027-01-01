@@ -1,6 +1,6 @@
 // 第50キュー: 分割・結合・競合解決でも、編集していない錨を守る。
 // FR-55/95: 同じ境への一直線の中間頂点だけは前の錨にも入る。
-// 原則4/5/8: 本人の後年の記録、共有境、明示した削る相手を分けて照合する。
+// 原則2/11/7: 本人の後年の記録、共有境、明示した削る相手を分けて照合する。
 import { fcSeed } from '../test-setup';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';

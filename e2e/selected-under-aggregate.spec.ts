@@ -183,7 +183,7 @@ async function armReparentAfresh(page: Page): Promise<void> {
   await expect(reparent).toHaveAttribute('aria-pressed', 'true');
 }
 
-test.describe('要件定義書 原則 11 — 所属変更のツールで地図を押すと、いま描かれている地物が選ばれる', () => {
+test.describe('要件定義書 原則 9 — 所属変更のツールで地図を押すと、いま描かれている地物が選ばれる', () => {
   test('同じ場所を押しても、深さ 0 では上位領域、深さ 1 では下位領域が対象になる', async () => {
     const { app, page } = await launchApp();
     try {

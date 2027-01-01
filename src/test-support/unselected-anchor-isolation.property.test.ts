@@ -227,7 +227,7 @@ function atYear(entries: readonly RawEntry[], id: FeatureId, year: number) {
   return entry && (entry.end === null || year < entry.end) ? entry : undefined;
 }
 function expectedFuture(old: RawEntry[], active: RawEntry, future: RawEntry, op: Op, step: number) {
-  // 原則4: 元の値の写しを引き継ぐ。意図的に変えた値で止まる。
+  // 元の値の写しを引き継ぐ。意図的に変えた値で止まる。
   const between = old.filter(e => e.owner === active.owner && e.start > op.year && e.start <= future.start);
   if (op.kind === 'rename' && between.every(e => e.feature.attributes.name === active.feature.attributes.name)) {
     return { category: 'name-carry', physical: physicalOf(withAttributes(future.feature, { ...future.feature.attributes, name: `q45-name-${step}` }), id => coordinateOf(future, id)) };

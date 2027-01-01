@@ -483,7 +483,7 @@ function isLeafWithChildrenAt(root: DomainProject, parentId: FeatureId, t: TimeP
 /**
  * 面 `childId` を足した記録 `after` に、上位領域が形を持ったまま下位領域を持つ年が
  * 新しくできていたら、例外にして確定を止める。開くときの整合性チェックが不整合とする形になるため
- * （要件定義書の原則 10）。
+ * （要件定義書の原則 12）。
  *
  * `before` でもうその形だった年では断らない。新しい面が重なりの解決で存在しなくなる
  * 年もあるので、解決した後の記録で調べる。

@@ -1,4 +1,4 @@
-// 地図のクリックが、いま描かれている地物を選ぶこと（要件定義書の原則 11）の検査に使う世界。
+// 地図のクリックが、いま描かれている地物を選ぶこと（要件定義書の原則 9）の検査に使う世界。
 // 所属変更（`map-pick-drawn.test.tsx`）と結合（`../merge/map-pick-drawn.test.tsx`）が同じものを使う。
 
 import { createBasicAttributes, createColorInfo, pointLineColorOf } from '../../domain/attributes';

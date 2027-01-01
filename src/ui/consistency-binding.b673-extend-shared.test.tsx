@@ -299,7 +299,7 @@ describe('B673: 存続期間を延ばした期間の角を、隣の面情報と�
     expect(s.seams()).toEqual([]);
     expect(s.idAt(1150, 'b', 10, 10)).toBe(s.idAt(1150, 'a', 10, 10));
     expect(s.idAt(1150, 'b', 10, 0)).toBe(s.idAt(1150, 'a', 10, 0));
-    // 歴史の錨は増えない（原則 1）。
+    // 歴史の錨は増えない（原則 3）。
     expect(s.spans('b')).toEqual(['1100〜∞']);
     expect(s.spans('a')).toEqual(['1000〜1200', '1200〜1300', '1300〜∞']);
     expect(s.reloadIssues()).toEqual([]);

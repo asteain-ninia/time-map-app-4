@@ -1,5 +1,5 @@
 // 国 A と、別の国 B の「B 直轄領」を結合したとき、できた国の直轄領を 1 つにまとめる（要件定義書
-// §4.7 原則 7。B254）。
+// §4.7 原則 6。B254）。
 //
 //   npx vitest run src/ui/merge/merge-foreign-direct-domain.test.tsx
 

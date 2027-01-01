@@ -488,7 +488,7 @@ function violationsOf(seed: number, carry?: CarryAcrossAbsence, absences = false
     const preStanding = standingAt(before, year);
     const postStanding = standingAt(after, year);
     const ownDomains = [...postStanding.values()].filter((f) => isDirectDomainLeaf(f) && parentOf(f) === resultId);
-    if (ownDomains.length > 1) out.push(`${String(year)} 年に、結果地物の直轄領が ${String(ownDomains.length)} 件（1 件以下のはず。原則 7）`);
+    if (ownDomains.length > 1) out.push(`${String(year)} 年に、結果地物の直轄領が ${String(ownDomains.length)} 件（1 件以下のはず。原則 6）`);
     out.push(...standingChanges(preStanding, postStanding, year < at, (f) =>
       targets.has(String(f.id)) || created.has(String(f.id)) || (isDirectDomainLeaf(f) && [...targets, resultId].includes(parentOf(f) ?? '')),
     ).map((change) => `${String(year)} 年に${change}`));

@@ -474,7 +474,7 @@ describe('右サイドバーの［保存］', () => {
     await undoRedo(app, before);
   });
 
-  it('国がほかの年に存在するなら、終了する年を確認で言い、やめれば入力が残る（原則 13）', async () => {
+  it('国がほかの年に存在するなら、終了する年を確認で言い、やめれば入力が残る（原則 11）', async () => {
     const { app } = await opened(savingWorld(true), 1200, 'c');
     const before = rootOf(app);
     await moveStart(app);
