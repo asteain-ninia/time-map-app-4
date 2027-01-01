@@ -1,6 +1,5 @@
-// 道具の途中・ダイアログの途中で、ほかの操作（年の移動・別のファイルをドロップする操作・右の欄の編集）が割り
-// 込んだときの画面の状態。App の配線そのもの（どのダイアログをどの処理が閉じるか・どの道具を構え直すか）を
-// 確認するので、App を丸ごと描画する。
+// 道具・ダイアログの途中にほかの操作が割り込んだときの画面の状態。
+// App の配線を確かめるため丸ごと描画する。
 
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -248,9 +247,8 @@ async function resolveConflict(app: AppBench): Promise<void> {
   await waitFor(() => expect(app.has('conflict-dialog'), app.text('conflict-dialog')).toBe(false));
 }
 
-// ［穴・飛び地］で配置する点（このファイルの (45,34)・(46,36)・(44,36) など）は、面 g の角から離して置く。テスト
-// 環境の縮尺では吸着の許容距離が約 5.4 度あり、角に近い点は角の頂点へ吸着して、同じ頂点への 2 点目が断られる
-// （B671）。
+// ［穴・飛び地］で配置する点は面 g の角から離して置く。テスト環境では吸着の許容距離が約 5.4 度あり、
+// 角に近い点は角の頂点へ吸着して、同じ頂点への 2 点目が断られる。
 it.each([
   ['tool-edit.ring', 'ring-edit', 'ring-edit-vertex-count', [[45, 34], [46, 36], [44, 36]]],
   ['tool-edit.knife', 'knife', 'knife-point-count', [[44, 41], [44, 29]]],
@@ -364,11 +362,8 @@ it('B414: 道具の描きかけだけなら先の確認だけで鍵を閉じる'
   expect(app.has('draft-discard-confirm')).toBe(false);
 });
 
-
 describe('右サイドバーの入力を捨てる前の確認は画面全体を覆う', () => {
   // オーバーレイ越しのクリックが届かないことは jsdom では測れない（E2E テストで確認する）。
-  // ここでは、確認ダイアログがキーボード操作を受け付け、背後のキー入力が記録にも選択にも
-  // 届かないことと、Esc・フォーカスの挙動を確認する。
   it('出ている間は鍵盤の持ち主が確認で、背後の打鍵は届かず、Esc で元の場所へ戻る', async () => {
     const app = await mount(quietWorld());
     await startEditing(app, 1150, 'g');
@@ -460,7 +455,6 @@ describe('B370: すぐ前の歴史の錨と中身が同じ歴史の錨の開始�
       expect(after).toBe(before);
       expect(after.histories.find((h) => h.featureId === fid('P'))?.series.entries.map((e) => e.start)).toEqual([priorYear, changeYear]);
       expect(app.text('app-can-undo')).toBe(undo);
-      // 同じ年を打っただけなら変更なしのまま。保存は押せない。
       expect(screen.getByTestId('save-button')).toHaveProperty('disabled', true);
       expect(app.has('save-message')).toBe(false);
     },
@@ -619,7 +613,6 @@ describe('B478: 共有解除後の吸着の抑えを履歴と一緒に戻す', (
     await h.app.drag([-4, 10], [-14, 4]);
     expect(at1300()).toContainEqual({ lon: -14, lat: 4 });
     const outside = h.root();
-    // 離した手を取り消すと、解除した年の抑えも戻る。
     await h.undo();
     await h.app.moveTo(1150);
     await h.checkDragged([0, 12], [-4, 10]);
@@ -690,7 +683,6 @@ describe('B478: 共有解除後の吸着の抑えを履歴と一緒に戻す', (
     await h.undo();
     expect(h.root()).toBe(h.detached);
     await h.checkDragged([0, 12], [-4, 10]);
-    // 別の分岐で、半径外への確定をやり直すと、解けた状態に戻る。
     await h.undo();
     await h.checkDragged([0, 12], [-10, 6]);
     const newOutside = h.root();
@@ -1047,7 +1039,6 @@ describe('B170: Ctrl+G で開いた年の欄から Esc で抜ける', () => {
 describe('B583: 年の欄から年を移した後の打鍵', () => {
   const yearField = (): HTMLInputElement =>
     screen.getByLabelText(RAIL_STRINGS.jumpFieldYearLabel(RAIL_STRINGS.jumpFieldTitle), { exact: true });
-  /** 年の欄を押し、`text` を打って Enter。 */
   const enterYear = async (app: AppBench, text: string): Promise<void> => {
     act(() => yearField().focus());
     act(() => {
@@ -1121,7 +1112,7 @@ describe('B583: 年の欄から年を移した後の打鍵', () => {
     expect(app.text('add-vertex-count')).toBe('2');
   });
 
-  // 右サイドバーの確認は、年が動く前に出る。どちらの答えも年の入力欄へ焦点は戻さない。
+  // 右サイドバーの確認は、年が動く前に出る。
   it.each([
     ['draft-discard-confirm-confirm', 1200],
     ['draft-discard-confirm-cancel', 1150],
@@ -1375,7 +1366,7 @@ describe('プロパティを入れている間の、編集メニューの「元�
         const moved = app.store.getState().domain;
         expect(moved).not.toBe(original);
         expect(app.text('app-can-redo')).toBe('0');
-        // 分割は、選択している c ではなく別の面を対象にするので、選択を外してから選ぶ（B590）。
+        // 分割は、選択している c ではなく別の面を対象にするので、選択を外してから選ぶ。
         if (tool === 'knife') act(() => app.store.getState().setActiveFeature(null));
         await app.click(`tool-edit.${tool}`);
         if (tool === 'knife') {
@@ -1465,7 +1456,7 @@ describe('プロパティを入れている間の、編集メニューの「元�
     expect(app.text('knife-point-count')).toBe('2');
     expect(app.text('option-bar-next-step')).toBe(KNIFE_TOOL_TEXT.targetShapeChanged);
 
-    // 残した分断線でもう一度確定すると、今の面（東の 16〜20 度も含む）が分かれる。
+    // 残した分断線で確定すると、東の 16〜20 度を含む今の面が分かれる。
     await app.click('knife-confirm-cut');
     await wait();
     await app.click('knife-confirm-inheritor');
@@ -1536,7 +1527,7 @@ describe('B405: 年の入力欄にフォーカスがあるときの Ctrl+K', () 
     act(() => screen.getByTestId('rail-year').querySelector('input')!.focus());
     await app.key('k', { ctrlKey: true, code: 'KeyK' });
     expect(app.store.getState().domain === before).toBe(drafting);
-    // 確認の画面で止まったのではなく、作成中の点も残っている。
+    // 確認の画面で止まったのではない。
     expect(document.querySelector('[aria-modal="true"]')).toBeNull();
     if (drafting) expect(app.text('add-vertex-count')).toBe('1');
   });
@@ -1616,11 +1607,10 @@ describe('B405: 点を打っている間の、編集メニューの「元に戻�
   });
 });
 
-
 describe('B405 続き: 点を打っている間の編集メニューの「やり直し」', () => {
   async function seed(app: AppBench): Promise<ReturnType<typeof serialize>> {
     await startEditing(app, 1150, 'a');
-    // 実際の履歴に入る錨の作成。取り消して、地図にやり直せる操作が1件ある状態にする。
+    // 取り消して、やり直せる操作が 1 件ある状態にする。
     const before = serialize(app.store.getState().domain);
     await app.key('k', { ctrlKey: true, code: 'KeyK' });
     const committed = serialize(app.store.getState().domain);
@@ -1653,7 +1643,6 @@ describe('B405 続き: 点を打っている間の編集メニューの「やり
     await app.click(tool);
     for(const [lon,lat] of at) await app.tap(layer,lon,lat);
     expect(app.text(count)).toBe('1');
-    // 地図のキーボード経路はこれまでの通り止まる。
     await app.key('y',{ctrlKey:true,code:'KeyY'});
     expect(serialize(app.store.getState().domain)).toEqual(before);
     expect(app.text(count)).toBe('1');
@@ -1672,7 +1661,6 @@ describe('B405 続き: 点を打っている間の編集メニューの「やり
     expect(app.text('app-can-redo')).toBe('1');
     expect(app.text(count)).toBe('1');
     await app.key('Escape');
-    // 点を戻すメニューは変更しない。
     const undo=await menuItem(app, COMMAND_ID.EditUndo);
     expect(undo).not.toBeDisabled();
     act(()=>{fireEvent.click(undo);});
@@ -1680,8 +1668,8 @@ describe('B405 続き: 点を打っている間の編集メニューの「やり
     expect(app.text(count)).toBe('0');
     expect(serialize(app.store.getState().domain)).toEqual(before);
     if (tool==='tool-edit.ring') {
-      // 輪郭で対象だけを持つ間のキーの所有は今回の点入力の裁定とは別。
-      // 点が無いメニューは既存どおり確定履歴へ譲る。
+      // 輪郭で対象だけを持つ間のキーの所有は、点入力の裁定とは別。
+      // 点が無いメニューは確定履歴へ譲る。
       act(()=> (document.activeElement as HTMLElement | null)?.blur());
       await app.key('y',{ctrlKey:true,code:'KeyY'});
       expect(serialize(app.store.getState().domain)).toEqual(before);
@@ -1743,7 +1731,6 @@ describe('B1313–B1315: 編集・表示メニューの入口差', () => {
     expect(app.text('statusbar-result')).toContain(reason);
     expect(app.text('add-vertex-count')).toBe(count);
     expect(app.store.getState().domain).toBe(domain);
-    // 点を戻し切れば、同じ対象への移動を再び実行できる。
     await app.key('z', { ctrlKey: true, code: 'KeyZ' });
     if (kind !== 'point') await app.key('z', { ctrlKey: true, code: 'KeyZ' });
     expect(app.text('add-vertex-count')).toBe('0');
@@ -1854,7 +1841,6 @@ describe('道具が描きかけを持っているときの右クリック', () =
   });
 });
 
-
 describe('B395: 再び現れる地物に、戻らない下位領域を戻ると言わない', () => {
   it.each([
     ['panel', false], ['timeline', false], ['map', false], ['panel', true],
@@ -1936,7 +1922,7 @@ describe('B266: 一緒に居なくなる国がほかの年に存在するかで�
       ...buildEmptyProject(),
       histories: [
         history('f', [
-          // 国 D の記録は 2000 年からなので、州 F は 2000 年まで最上位。
+          // 国 D の記録は 2000 年からで、州 F は 2000 年より古い年では最上位。
           { year: 1000, ...(mode === 'later-return' ? { end: 2500 } : {}), features: [withName(child.feature, '州 F')], vertices: child.vertices },
         ]),
         history('d', [
@@ -2042,7 +2028,7 @@ describe('B374: 終了で実効の存続期間をすべて消さない', () => {
     ['timeline', 'ownerless-prefix'], ['panel', 'ownerless-prefix'], ['map', 'ownerless-prefix'],
     ['command', 'ownerless-prefix'],
   ] as const)('%s: %s',async (route, mode)=>{
-    // ownerless-prefix は、1000 年の歴史の錨に p が載っていない。p は 1100 年に始まるので、その年では終了できない（B233 と同じ）。
+    // ownerless-prefix は 1000 年の錨に p が載っておらず、p は 1100 年に始まるので、その年では終了できない。
     const refuses = mode === 'empty-prefix' || mode === 'ownerless-prefix';
     const t=leafTile('t',0,0,8,8,'p');
     const s=leafTile('s',20,0,8,8,'p');
@@ -2132,7 +2118,7 @@ describe('B374: 終了で実効の存続期間をすべて消さない', () => {
     const changed=app.store.getState().domain;
     expect(changed).not.toBe(before);
     expect(featureByIdAt(changed,timePointYear(1100),fid('p'))).toBeUndefined();
-    // B191 段階4: 終了は所属を外す錨を書かないので、t の記録は p を指したまま残る。1100 年は p が
+    // 終了は所属を外す錨を書かないので、t の記録は p を指したまま残る。1100 年は p が
     // 存在しないので、実効の所属は最上位（undefined）として扱う。
     const tAt1100=featureByIdAt(changed,timePointYear(1100),fid('t'))!;
     expect(effectiveParentId(tAt1100,new Set(featuresAt(changed,timePointYear(1100)).map((f)=>f.id)))).toBeUndefined();
@@ -2354,8 +2340,6 @@ describe('描きかけのまま、別の地物を右クリックして道具を�
     expect(app.text('app-active-tool')).toBe('add.area');
     expect(app.store.getState().activeFeature).toBe(fid('a'));
     expect(app.has('add-draft-discard-confirm')).toBe(false);
-    // 描きかけは 3 点のまま残っていて、道具を持ち替えようとするとまた確認が出る。選択は押していない地物へ
-    // 動かない。
     await app.click('tool-edit.knife');
     expect(app.text('add-draft-discard-confirm')).toContain('3');
     await app.click('add-draft-discard-yes');
@@ -2454,7 +2438,7 @@ describe('描きかけのまま、別の地物を右クリックして道具を�
 });
 
 describe('対象を選んだまま年を動かした道具', () => {
-  /** 道具の強調（地図に重ねる下書きの層）の数。描き直しは次の 1 コマ。 */
+  /** 道具の強調（下書きの層）の数。描き直しは次の 1 コマ。 */
   const highlights = async (): Promise<number> => {
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 30));
@@ -2665,7 +2649,7 @@ describe('B35: 文書の入れ替えと分断線', () => {
       const input = () => screen.getByTestId('ledger-name-input-b') as HTMLInputElement;
       act(() => { fireEvent.change(input(), { target: { value: ledgerDraftText } }); });
       await app.flush();
-      // メニューバーへ焦点が移っただけでは捨てない（確認に数える前に消えない）。
+      // メニューバーへ焦点が移っただけでは捨てない。
       act(() => {
         fireEvent.blur(input(), { relatedTarget: screen.getByTestId('menu-file') });
       });
@@ -2689,7 +2673,7 @@ describe('B35: 文書の入れ替えと分断線', () => {
       await app.click('unsaved-cancel');
       expect(app.has('unsaved-dialog')).toBe(false);
       expect(app.store.getState().domain).toBe(before);
-      // ［キャンセル］なら入力中の名前が残り、焦点も欄へ戻る。
+      // ［キャンセル］で焦点も欄へ戻る。
       expect(input().value).toBe(ledgerDraftText);
       expect(input()).toHaveFocus();
 
@@ -3057,7 +3041,7 @@ it('B430: 道具に捨てると答えた描きかけは右の欄の確認が終�
   await app.click('end-here');
   expect(app.has('knife-draft-discard-confirm')).toBe(true);
   await app.click('knife-draft-discard-yes');
-  // 承認した描きかけは、右の欄の確認が終わるまで残る（削除と同じ）。
+  // 削除と同じ。
   expect(app.text('knife-point-count')).toBe('2');
   expect(app.has('draft-discard-confirm')).toBe(true);
   expect(app.store.getState().domain).toBe(before);
@@ -3066,9 +3050,8 @@ it('B430: 道具に捨てると答えた描きかけは右の欄の確認が終�
   expect(app.text('knife-point-count')).toBe('0');
 });
 
-// 影響確認の画面は全画面オーバーレイで地図への入力を止めるため、通常の画面操作からはこの描き足しに
-// 到達できない。単体テストでは fireEvent でオーバーレイを越えて呼び出している。この見直しは、
-// 画面から到達できないケースへの備えとして固定する。
+// 影響確認の画面は全画面で地図への入力を止めるため、通常の画面操作ではこの描き足しに
+// 到達できない。fireEvent で越えて呼び出し、到達できないケースへの備えとして固定する。
 it('B430の残り: 影響の確認の間に描き足した分も、承認後の道具の確認で聞く', async () => {
   const e = leafTile('e', 0, 30, 10, 10, 'p');
   const world: DomainProject = {
@@ -3089,7 +3072,6 @@ it('B430の残り: 影響の確認の間に描き足した分も、承認後の�
   }
   await draftName(app);
   const { domain: before, currentTime: at } = app.store.getState();
-  // B385: 影響の確認の間に描き足した分は、承認後のツールの確認で聞く（確認せずに消えない）。
   await app.click('end-here');
   expect(app.has('end-here-impact')).toBe(true);
   await app.tap('knife-input-layer', 7, 32);
@@ -3111,8 +3093,6 @@ it('B430の残り: 影響の確認の間に描き足した分も、承認後の�
   expect(app.text('knife-point-count')).toBe('0');
 });
 
-// B385: 終わらせる影響の確認を先に出し、決めてからツール・右サイドバーの破棄の確認を出す。影響の確認で
-// やめれば何も消えない。
 it('B385: 影響の確認が道具・右の欄より先で、取り消せば全部残る', async () => {
   const e = leafTile('e', 0, 30, 10, 10, 'p');
   const world: DomainProject = {
@@ -3164,10 +3144,9 @@ it('B385: 影響の確認が道具・右の欄より先で、取り消せば全�
   expect(featureByIdAt(app.store.getState().domain, at, fid('e'))).toBeUndefined();
 });
 
-// 影響を数えたあと確認を待つ間に記録が変わったら、数えた影響と食い違う確定をせず、B400 の文言で断る。
-// 記録の差し替え（ファイルを開く等）では確認自体を閉じる仕組み（App.tsx の外部差し替え監視）があるため、
-// ここでは確認中に実行できる取り消しで記録を変える（先に歴史の錨を 1 つ作っておき、確認中に編集メニューの
-// 「元に戻す」で戻す）。
+// 影響を数えたあと確認を待つ間に記録が変わったら、数えた影響と食い違う確定をせず断る。
+// 記録の差し替えでは確認自体が閉じる（App.tsx の外部差し替え監視）ため、
+// ここでは確認中に実行できる取り消しで記録を変える。
 function pBundlesOnlyEWorld(): DomainProject {
   const e = leafTile('e', 0, 30, 10, 10, 'p');
   return {
@@ -3450,7 +3429,7 @@ describe('B385: 右の欄と道具の両方に打ちかけがあるとき', () =
       await app.key('z', { ctrlKey: true, code: 'KeyZ' });
       expect(app.store.getState().domain).toEqual(before);
     } else {
-      // 道具に捨てると答えても、右の欄でやめれば描きかけは残る（削除と同じ）。
+      // 道具に捨てると答えても、右の欄でやめれば描きかけは残る。
       expect(app.text('ring-edit-vertex-count')).toBe('3');
       expect(live.domain).toBe(before);
       expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('編集中');
@@ -3464,7 +3443,6 @@ describe('B385: 右の欄と道具の両方に打ちかけがあるとき', () =
     await openLedgerRowMenu(app, id);
     await chooseContextMenu(app, CONTEXT_MENU_ITEM_MESSAGES.createAnchorHere);
   };
-
 
   it.each(['menu', 'shortcut'] as const)('%s から錨を作る前にも素性の打ちかけを聞く', async (entry) => {
     const app = await mount(quietWorld());
@@ -3885,7 +3863,7 @@ describe('B385: 右の欄と道具の両方に打ちかけがあるとき', () =
       expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('編集中');
     };
 
-    // 1200 年の改名の歴史の錨は残る。この確認は右の欄の確認より先（B385）。
+    // 1200 年の改名の歴史の錨は残る。この確認は右の欄の確認より先。
     await request();
     expect(app.has('end-here-impact')).toBe(true);
     expect(app.text('end-here-impact-ends')).toContain(PROPERTY_STRINGS.endHereImpactReappears('1200年'));
@@ -3906,7 +3884,6 @@ describe('B385: 右の欄と道具の両方に打ちかけがあるとき', () =
     stillKept();
   });
 });
-
 
 describe('B399: 錨の削除の確定でも、その時点の上位領域の名前を言う', () => {
   it.each(['midyear', 'january', 'year', 'fallback'] as const)('%s', async (mode) => {
@@ -3947,7 +3924,6 @@ describe('B399: 錨の削除の確定でも、その時点の上位領域の名�
     expect(checkConsistency(app.store.getState().domain, CAL).inconsistencies).toEqual([]);
   });
 });
-
 
 it.each([
   ['消える', false],
@@ -3991,7 +3967,6 @@ it.each([
   expect(app.store.getState().domain).toEqual(before);
 });
 
-
 describe('B58: 読み込みの構造修復だけで解けた重複の行を当てない', () => {
   it.each(['orphan', 'distinct-orphan', 'drop-orphan', 'duplicate-owner'] as const)(
     '修復を既定のまま開いても州 A は国 P の所属のまま: %s',
@@ -4020,8 +3995,8 @@ describe('B58: 読み込みの構造修復だけで解けた重複の行を当�
         const orphanDefault = screen.getByTestId(`repair-option-0-${REPAIR_OPTION.MaterializeOrphanHistory}`);
         expect(orphanDefault).toBeChecked();
       }
-      // 写しが2本目の歴史にある形（duplicate-owner）では、年ごとの検査は先の系列だけを
-      // 対象にするため、重複の行は出ない（B361）。重複そのものの行で2本目が落ちる。
+        // duplicate-owner では年ごとの検査は 1 本目の系列だけが対象で、重複の行は出ない。
+        // 重複そのものの行で 2 本目が落ちる。
       const duplicate = screen.queryAllByTestId(new RegExp(`^repair-option-\\d+-${REPAIR_OPTION.DetachToTopLevel}$`));
       if (source === 'duplicate-owner') {
         expect(duplicate).toHaveLength(0);
@@ -4090,13 +4065,12 @@ describe('B58: 解けた時点の除外を後の重複へ当てない', () => {
     await app.flush();
     await app.click('repair-apply');
 
-    // 後の行の既定の「最上位」は、同じ錨の重複自体を直さないため再び確認を表示する。前の行の
-    // 「除外」が誤って走ると州が全期間から無くなり、そのまま開いてしまう。
+      // より新しい年の行の既定「最上位」は重複自体を直さないので再確認になる。
+      // より古い年の「除外」が誤って当たると州が全部の時点から消える。
     expect(app.has('repair-unresolved')).toBe(true);
     expect(app.store.getState().domain).toBe(old);
     expect(screen.getByTestId('repair-list')).toHaveTextContent(precision === 'year' ? '200年' : '100年1月9日');
     expect(screen.getAllByTestId(new RegExp(`^repair-option-\\d+-${REPAIR_OPTION.DropTopologyFeature}$`))).toHaveLength(1);
-    // 今度は実際に残っている行の「除外」を選んだときだけ、その選択を適用する。
     const laterDrop = screen.getByTestId(new RegExp(`^repair-option-\\d+-${REPAIR_OPTION.DropTopologyFeature}$`));
     act(() => { fireEvent.click(laterDrop); });
     await app.flush();
@@ -4197,7 +4171,7 @@ describe('B58: 前の修復で解けた重なりから地物を消さない', ()
     }
     const overlap = screen.getAllByTestId(new RegExp(`^repair-option-\\d+-${REPAIR_OPTION.DropOverlappingFeature}$`)).find((option) => {
       const text = option.closest('li')?.textContent;
-      // B91: 重なりの行は期間で言う。live では 100 年から終わりなし。
+        // 重なりの行は期間で言う。live では 100 年から終わりなし。
       return text?.includes('アルファ') && text.includes('ベータ') &&
         text.includes(live ? '100年以降' : '150年');
     });
@@ -4222,24 +4196,24 @@ describe('B381: 所属変更で最後の州が去った国を開き直す', () =
     const pastP = leafTile('p', 40, 0, 8, 8);
     const d = leafTile('d', 40, 0, 8, 8);
     if (d.feature.kind !== FEATURE_KIND.Leaf) throw new Error('fixture needs a leaf');
-    // 同じ地物への無関係な自動配色の書き込みを除き、所属と直轄領の二つの錨だけを比べる。
+      // 無関係な自動配色の書き込みを除き、所属と直轄領だけを比べる。
     const dColor = withAutoColorEnabled(d.feature.color, false);
     const ordinaryD = createLeafFeature(d.feature.id, d.feature.attributes, dColor, d.feature.shape);
     const domain = createLeafFeature(d.feature.id, d.feature.attributes, dColor, d.feature.shape, {
       parentId: fid('p'),
       directDomain: true,
     });
-    // 国が始まる前の年の直轄領の記録は存在しない。国が終わった後の年の記録は、最上位の地物として
-    // 存在する。
+      // 国が始まるより古い年の直轄領の記録は存在しない。国が終わったより新しい年の記録は、
+      // 最上位の地物として存在する。
     const domainShown = support === 'later-domain';
-    // 直轄領の記録が指す国も消す。存在しなかった年の直轄領の記録は一緒に消し、終わった後の年の記録は印を外して残す。
+      // 存在しなかった年の直轄領の記録は国と一緒に消し、国が終わったより新しい年の記録は印を外して残す。
     const dropsDomainRecord = support === 'earlier-domain' || support === 'earlier-domain-only';
     const hiddenYear = dropsDomainRecord ? 950 : support === 'later-domain' ? 1350 : null;
     const state: DomainProject = {
       ...buildEmptyProject(), histories: [
         history('p', [
           ...(support === 'earlier-leaf' ? [{ year: 900, features: [pastP.feature], vertices: pastP.vertices }] : []),
-          // `earlier-domain-only` は、州が入る前の空の歴史の錨が無い形。
+          // `earlier-domain-only` は、州が入るより古い年の空の歴史の錨が無い形。
           ...(support === 'earlier-domain-only' ? [] : [{year:1000, features:[aggregate('p')], vertices:[]}]),
           {year:1100, ...(support === 'later-domain' ? { end: 1300 } : {}), features:[aggregate('p')], vertices:[]},
           ...(support==='later'?[{year:1300, features:[aggregate('p')], vertices:[]}]:[]),
@@ -4300,7 +4274,7 @@ describe('B381: 所属変更で最後の州が去った国を開き直す', () =
     await app.tap('reparent-input-layer', 64, 4);
     await app.click('reparent-confirm');
     expect(app.has('reparent-options-dialog')).toBe(true);
-    // B466: 試しの計算が終わったボタンを人が押す。計算中の押下は確定しない。
+      // 計算中の押下は確定しないので、試しの計算が終わるまで待つ。
     await waitFor(() => expect(screen.getByTestId('reparent-options-confirm')).not.toBeDisabled());
     await app.click('reparent-options-confirm');
     await waitFor(() => expect(app.has('reparent-options-dialog')).toBe(false));
@@ -4314,7 +4288,6 @@ describe('B381: 所属変更で最後の州が去った国を開き直す', () =
     if (hiddenYear !== null) {
       expect.soft(idsAtHiddenTime(changed).includes(fid('d'))).toBe(domainShown);
       if (domainShown) {
-        // 国を指す所属と直轄領の印だけが外れ、国が終わった後の年の名前・色・形は変わらない。
         const pointsAtP = (value: DomainProject): boolean => (value.histories.find((h) => h.featureId === fid('d'))?.series.entries ?? [])
           .some((entry) => entry.anchor.snapshot.features.some((f) => f.parentId === fid('p')));
         expect(pointsAtP(before)).toBe(true);
@@ -4340,7 +4313,7 @@ describe('B381: 所属変更で最後の州が去った国を開き直す', () =
       return;
     }
     await runLabeledMenuCommand(app, 'file', COMMAND_ID.FileSave);
-    // 既存の上書き・保存前の確認を通って、保存口が実際に受け取った記録を開き直す。
+      // 保存口が実際に受け取った記録を開き直す。
     let askedBeforeSave = false;
     for (let gate = 0; gate < 2 && capturedManifests.length === 0; gate += 1) {
       await waitFor(() => expect(
@@ -4385,7 +4358,7 @@ describe('B374 audit nested effective existence', () => {
     const q = () => withName(aggregate('q'), '国 Q');
     const fixture: DomainProject = {...buildEmptyProject(), histories:[
       history('p',[
-        // 1000〜1100 年の p は、下位領域 k を持つ最上位の国。1100 年で終了しても、この期間が残る。
+        // 1000〜1100 年の p は、下位領域 k を持つ最上位の国。1100 年で終了しても残る。
         { year: 1000, features: [aggregate('p')], vertices: [] },
         { year: 1100, ...(kind === 'later-q' ? {end:1300} : {}), features: [p()], vertices: [] },
       ]),
@@ -4478,7 +4451,6 @@ describe('B374 audit nested effective existence', () => {
   });
 });
 
-
 describe('B322: 競合解決後の存続期間の編集', () => {
   it.each(['broken', 'alternate', 'valid', 'legacy'] as const)('%s', async (mode) => {
     const q = leafOf('q', ['q0', 'q1', 'q2', 'q3', 'qm']);
@@ -4561,7 +4533,6 @@ describe('B322: 競合解決後の存続期間の編集', () => {
     expect(serialize(app.store.getState().domain)).toEqual(serialize(after));
   });
 });
-
 
 describe('B407: 読むだけのときの元に戻す枠', () => {
   it('鍵を閉じると理由を出し、元に戻す・やり直すの履歴は開け直すまで動かさない', async () => {
@@ -4659,8 +4630,7 @@ describe('B407: 読むだけで消した測量の線', () => {
     await undo();
     expect(result()).toContain(STATUS_STRINGS.historyViewOnly);
 
-    // やり直せる操作があり、測量の線の［戻す］も表示されているときの Ctrl+Y は、やり直しと線の
-    // 復旧を区別して扱う（［戻す］と取り違えない）。
+      // やり直せる操作と測量の線の［戻す］が両方あるときの Ctrl+Y は、両者を区別する。
     await lock();
     await undo();
     expect(serialize(app.store.getState().domain)).toEqual(serialize(before));
@@ -4692,7 +4662,7 @@ describe('B407: 読むだけで消した測量の線', () => {
     expect(app.text('survey-line-count')).toBe('0');
     expect(serialize(app.store.getState().domain)).toEqual(serialize(before));
 
-    // 今度は案内とボタンが表示されたまま鍵を開ける。
+      // 案内とボタンが表示されたまま鍵を開ける。
     await lock();
     await app.tap('survey-input-layer', 43, 38);
     await app.tap('survey-input-layer', 47, 38);
@@ -4705,7 +4675,7 @@ describe('B407: 読むだけで消した測量の線', () => {
     expect(result()).toBe(SURVEY_STRINGS.restoreLineUnavailable);
     expect(app.text('survey-line-count')).toBe('0');
 
-    // ［戻す］が見えている間に別の打鍵が読むだけで止まっても、鍵を開ければ断りの文は残らない。
+      // ［戻す］が見えている間に別の打鍵が読むだけで止まった場合。
     await lock();
     await app.tap('survey-input-layer', 43, 38);
     await app.tap('survey-input-layer', 47, 38);
@@ -4873,7 +4843,7 @@ it.each(['exact', 'pinned', 'unpinned', 'non-color', 'clean', 'stale'] as const)
     if (mode !== 'clean') expect(nameInput()).toHaveValue('編集中');
 
     await app.click('settings-save');
-    // 歴史の錨がある年（exact）では編集対象が替わらず、入力した項目は残るので聞かない（B554）。
+      // exact では編集対象が替わらず入力が残るので聞かない。
     const protectedSave = mode === 'pinned' || mode === 'unpinned' || mode === 'stale';
     expect(app.has('settings-property-consent')).toBe(protectedSave);
     if (protectedSave) {
@@ -4965,7 +4935,7 @@ it('B355(5): 下位領域のない錨ではなく、地物が地図に戻る年�
   await app.click('anchor-interval-summary-anchor-d-1');
   fireEvent.change(screen.getByTestId('anchor-interval-start-anchor-d-1-year'), { target: { value: '2500' } });
   await app.click('save-button');
-  // n は 1500〜2000 年に存在しなくなるので、［保存］の前に確認が出る（B765）。
+  // n が 1500〜2000 年に存在しなくなるので、保存前に確認が出る。
   expect(app.text('interval-save-impact-cascaded')).toContain(PROPERTY_STRINGS.endHereImpactCascadedReturns('agg-n', '2000年'));
   await app.click('interval-save-impact-confirm');
   expect(featureByIdAt(app.store.getState().domain, timePointYear(1500), fid('n'))).toBeUndefined();
@@ -5038,8 +5008,6 @@ describe('B423: 全年削除の確認中は作図と素性の入力を残す', (
     expect(featureByIdAt(app.store.getState().domain, timePointYear(1150), fid('g'))).toBeUndefined();
   });
 
-  // B423 の残り: 確認を待つ間に描きかけを自分で捨てただけなら、削除は進む。
-  // 別の描きかけに替わっていたら、今までどおり断って全部残す。
   async function ringDrawingOnG(): Promise<AppBench> {
     const app = await mount(quietWorld());
     await startEditing(app, 1150, 'g');
@@ -5083,7 +5051,6 @@ describe('B423: 全年削除の確認中は作図と素性の入力を残す', (
   );
 
 });
-
 
 it.each(['sidebar', 'timeline'] as const)(
   '開始年をほかの歴史の錨をまたぐ年・同じ年へ動かすと、どの入口からもぶつかる歴史の錨の年を言って断り、記録を変えない（%s）',
@@ -5132,7 +5099,7 @@ it.each(['sidebar', 'timeline'] as const)(
   },
 );
 
-// B385: 地図のメニューは確認を重ねず、プロパティ編集の選択はツールの側から聞く。
+// 地図のメニューは確認を重ねず、プロパティ編集の選択はツールの側から聞く。
 describe('B385: 右クリックのプロパティ編集', () => {
   const openRowProperties = async (app: AppBench, id: string): Promise<void> => {
     await openLedgerRowMenu(app, id);
@@ -5285,7 +5252,7 @@ describe('B198 (ア): 先に優先面の中点を後の年に動かしてから�
     if (screen.getByTestId('option-snap-button').getAttribute('aria-expanded') === 'true') await app.click('option-snap-button');
     expect(screen.getByTestId('option-snap-button')).toHaveAttribute('aria-expanded', 'false');
     await app.tap('add-input-layer', 0, 2);
-    // 記載の A のもう2点は Q の内側。FR-29 の入口では置けない。
+      // A のもう 2 点は Q の内側なので置けない。
     await app.tap('add-input-layer', 25, 2);
     await app.tap('add-input-layer', 25, 18);
     expect(app.text('add-vertex-count')).toBe('1');
