@@ -293,8 +293,8 @@ export function makeAggregateLeafPeriod(
   const index = histories.findIndex((h) => h.featureId === aggId);
   const own = histories[index];
   if (own === undefined) return unresolved;
-  let series = splitSeriesAt(own.series, aggId, interval.start, calendar);
-  if (interval.end !== null) series = splitSeriesAt(series, aggId, interval.end, calendar);
+  let series = splitSeriesAt(own.series, aggId, interval.start, calendar, 'parentChildrenChanged');
+  if (interval.end !== null) series = splitSeriesAt(series, aggId, interval.end, calendar, 'parentChildrenChanged');
 
   // 4 と 5。区間の中の歴史の錨ごとに、その集約地物のプロパティから末端地物を組み立てる。
   let replaced = false;

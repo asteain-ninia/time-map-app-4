@@ -21,7 +21,7 @@ import {
   resolveAt,
   withEntrySnapshot,
   withUniqueAnchorId,
-  copyAnchorEntry,
+  splitOffEntry,
   withEntryEnd,
   withEntryStart,
   type AnchorEntry,
@@ -151,7 +151,7 @@ export function repointParentWithin(
       return self?.parentId === parentId && include?.(self) !== false;
     };
     // 区間の境目で割る（その時刻に効いている錨が親を指しているときだけ）。
-    const series = splitSeriesAtTimes(history.series, id, boundariesOf(intervals), calendar, pointsAtParent);
+    const series = splitSeriesAtTimes(history.series, id, boundariesOf(intervals), calendar, 'affiliationRewritten', pointsAtParent);
     let changed = false;
     const entries = series.entries.map((entry) => {
       if (!insideAny(entry.start, intervals, calendar) || !pointsAtParent(entry)) return entry;
@@ -539,7 +539,7 @@ function continueDirectDomainsBeforeParent(
         entries[original] = withEntryStart(entry, period.start);
       } else {
         const anchor = withUniqueAnchorId(entries, createAnchor(deriveAnchorId(own.featureId, period.start), source.entry.anchor.snapshot));
-        entries.push(copyAnchorEntry(source.entry, anchor, period.start, period.end));
+        entries.push(splitOffEntry('directDomainRecord', source.entry, anchor, period.start, period.end));
       }
     }
     const updated = { featureId: own.featureId, series: normalizeSeries(entries, calendar) };

@@ -83,7 +83,7 @@ export function releaseDirectDomainWithin(
   if (history === undefined || intervals.length === 0) return histories;
   const markedHere = (entry: AnchorEntry): boolean =>
     entry.anchor.snapshot.features.some((f) => f.id === featureId && isDirectDomainLeaf(f));
-  const series = splitSeriesAtTimes(history.series, featureId, boundariesOf(intervals), calendar, markedHere);
+  const series = splitSeriesAtTimes(history.series, featureId, boundariesOf(intervals), calendar, 'directDomainRecord', markedHere);
   let changed = false;
   const entries = series.entries.map((entry) => {
     if (!insideAny(entry.start, intervals, calendar) || !markedHere(entry)) return entry;

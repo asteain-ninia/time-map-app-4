@@ -226,7 +226,7 @@ function promoteParentWithin(
   if (own === undefined) return histories;
   const isLeafHere = (entry: AnchorEntry): boolean =>
     entry.anchor.snapshot.features.some((f) => f.id === parentId && f.kind === FEATURE_KIND.Leaf);
-  const split = splitHistoryAt(own, boundariesOf(kept), calendar, isLeafHere);
+  const split = splitHistoryAt(own, boundariesOf(kept), calendar, 'parentChildrenChanged', isLeafHere);
   let changed = false;
   const entries = split.series.entries.map((entry) => {
     const self = entry.anchor.snapshot.features.find((f): f is LeafFeature => f.id === parentId && f.kind === FEATURE_KIND.Leaf);

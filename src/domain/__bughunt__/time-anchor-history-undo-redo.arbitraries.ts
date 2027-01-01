@@ -245,7 +245,7 @@ export function applyEdit(s: AnchorSeries, op: EditOp): AnchorSeries | undefined
       s,
       timePointYear(op.year),
       () => makeAnchor(op.seed, `-pe-${op.seed}`),
-      cal,
+      cal, 'userEdit',
     );
   }
   if (next === undefined) return undefined;
@@ -606,7 +606,7 @@ export function applyRichEdit(s: AnchorSeries, op: EditOp): AnchorSeries | undef
       s,
       timePointYear(op.year),
       () => createAnchor(asAnchorId(`${tag}-anchor`), snap),
-      cal,
+      cal, 'userEdit',
     );
   }
   if (next === undefined) return undefined;
@@ -745,7 +745,7 @@ export function applyMixedEdit(s: AnchorSeries, op: MixedEditOp): AnchorSeries |
     const r = deleteAnchor(s, idAt(op.target), cal);
     next = r.ok ? r.series : undefined;
   } else {
-    next = applyPastEdit(s, op.at, () => makeAnchor(op.seed, `-mpe-${op.seed}`), cal);
+    next = applyPastEdit(s, op.at, () => makeAnchor(op.seed, `-mpe-${op.seed}`), cal, 'userEdit');
   }
   if (next === undefined) return undefined;
   if (JSON.stringify(viewSeries(next)) === JSON.stringify(viewSeries(s))) {
@@ -1222,7 +1222,7 @@ export function applyRichMixedEdit(s: AnchorSeries, op: MixedEditOp): AnchorSeri
       s,
       op.at,
       () => createAnchor(asAnchorId(`${tag}-anchor`), snap),
-      cal,
+      cal, 'userEdit',
     );
   }
   if (next === undefined) return undefined;

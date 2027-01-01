@@ -23,12 +23,18 @@
 // の 2 つで見る。あわせて、同じ地物の歴史が 2 本にならないこと（読み込みの検査の「持ち主の重複」の形）も見る。
 // 確定がこの 2 つの形を作らないので、確定の側は、ほかの地物の歴史の錨の中の記録と、同じ地物の 2 本目の歴史を
 // 前提にしない（B58-4b。全部の年から削除の前の退避と、直轄領の使い回しの確かめを外した根拠）。
+//
+// 歴史の錨と二次錨の印（B1520。`domain/anchor-write-reason.ts`）も、同じ並びで見る。
+// - 確定の後、ユーザーが編集した地物の、その年に始まる記録は歴史の錨。
+// - 前からあった記録の印は、ユーザーがその年にその地物を編集したとき（二次錨から歴史の錨へ）のほかは変わらない。
 
 import { fcSeed } from '../test-setup';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
 import { createAnchorEntry, changeStart, deleteAnchor, resolveAt, setEnd, type AnchorSeries, type SeriesResult } from '../domain/anchor-series';
+import { compare } from '../domain/time/normalized';
+import type { TimePoint } from '../domain/time/time-point';
 import { editFeatureInterval } from '../domain/affiliation/interval-edit';
 import { parentCreate, parentExisting, parentNone, type ParentDecision } from '../domain/affiliation/decision';
 import { buildAffiliationProposalForTargets } from '../domain/affiliation/proposal';
@@ -268,7 +274,13 @@ function selfAndDescendants(features: readonly Feature[], id: FeatureId): Set<Fe
   return out;
 }
 
-function intervalEdit(root: DomainProject, op: Op): DomainProject | null {
+/** ユーザーが編集した地物と、その年（確定の後、その年に始まる記録は歴史の錨になる）。 */
+interface UserEdit {
+  readonly id: FeatureId;
+  readonly at: TimePoint;
+}
+
+function intervalEdit(root: DomainProject, op: Op, edits: UserEdit[]): DomainProject | null {
   const history = pick(root.histories, op.a);
   if (history === undefined) return null;
   const id = history.featureId;
@@ -287,6 +299,8 @@ function intervalEdit(root: DomainProject, op: Op): DomainProject | null {
     edit = (series) => setEnd(series, anchorId, at, CAL);
   } else {
     const anchorId = entries[op.b % entries.length]!.anchor.id;
+    // 開始年を動かした記録は、ユーザーが年を決めた記録。
+    if (op.kind === 'changeStart') edits.push({ id, at: y(op.year + (op.c % 2 === 0 ? 0 : 25)) });
     edit =
       op.kind === 'changeStart'
         ? (series) => changeStart(series, anchorId, y(op.year + (op.c % 2 === 0 ? 0 : 25)), CAL)
@@ -300,9 +314,15 @@ function intervalEdit(root: DomainProject, op: Op): DomainProject | null {
   return result.ok ? { ...root, histories: result.histories } : null;
 }
 
-/** 1 つの操作を当てる。組み立てが断った・対象が無いときは null。 */
-function applyOp(root: DomainProject, op: Op, ids: Minter): DomainProject | null {
+/**
+ * 1 つの操作を当てる。組み立てが断った・対象が無いときは null。ユーザーが編集した地物と年を
+ * `edits` に足す。
+ */
+function applyOp(root: DomainProject, op: Op, ids: Minter, edits: UserEdit[]): DomainProject | null {
   const at = y(op.year);
+  const edited = (...featureIds: readonly FeatureId[]): void => {
+    for (const id of featureIds) edits.push({ id, at });
+  };
   const { features, store } = stateAt(root, op.year);
   const leaves = leavesAt(features);
   const aggregates = features.filter((f) => f.kind === FEATURE_KIND.Aggregate);
@@ -329,6 +349,7 @@ function applyOp(root: DomainProject, op: Op, ids: Minter): DomainProject | null
         reservedIds: collectRawIds(root),
       });
       if (r.status !== 'proposal') return null;
+      edited(target.id);
       return applyAffiliationProposal(root, toAffiliationEditProposal(r.proposal, at), CAL);
     }
     case 'merge': {
@@ -364,6 +385,7 @@ function applyOp(root: DomainProject, op: Op, ids: Minter): DomainProject | null
         ids,
       });
       if (r.status !== MERGE_STATUS.Proposal) return null;
+      edited(r.proposal.resultFeatureId);
       return applyMergeProposal(root, toMergeEditProposal(r.proposal, at), CAL);
     }
     case 'split': {
@@ -392,6 +414,7 @@ function applyOp(root: DomainProject, op: Op, ids: Minter): DomainProject | null
         nonInherited: { attributes: createBasicAttributes('新しい片', op.year, 3000), color: COLOR },
         ids,
       });
+      edited(proposal.inheritorFeatureId, ...proposal.newFeatures.map((f) => f.id));
       return applySplitProposal(root, toSplitEditProposal(proposal, at), CAL);
     }
     case 'drill': {
@@ -409,6 +432,7 @@ function applyOp(root: DomainProject, op: Op, ids: Minter): DomainProject | null
         ids,
       });
       if (drilled.status !== DRILL_STATUS.Drilled) return null;
+      edited(drilled.proposal.originalFeatureId, drilled.proposal.newFeature.id);
       return applyDrillProposal(root, toDrillEditProposal(drilled.proposal, at), CAL);
     }
     case 'add': {
@@ -434,11 +458,13 @@ function applyOp(root: DomainProject, op: Op, ids: Minter): DomainProject | null
           ? createLeafFeature(featureId, attrs, COLOR, createShape([ring]))
           : createLeafFeature(featureId, attrs, COLOR, createShape([ring]), { parentId: parent.id });
       const proposal = createEditProposal(featureId, at, { feature, vertices, sharedCandidateIds: new Map() });
+      edited(featureId);
       return settleParentAfterAdd(applyAddProposal(root, proposal, CAL), featureId, at, CAL);
     }
     case 'vanish': {
       const target = pick(leaves, op.a);
       if (target === undefined) return null;
+      edited(target.id);
       return applyEditProposal(root, createEditProposal(target.id, at, { vertices: [], deletedFeatureId: target.id }), CAL);
     }
     case 'move': {
@@ -451,6 +477,7 @@ function applyOp(root: DomainProject, op: Op, ids: Minter): DomainProject | null
       if (body === undefined) return null;
       const d = op.c % 2 === 0 ? 0.25 : -0.25;
       const moved = createVertex(vid, createCoordinate(body.coordinate.lon + d, body.coordinate.lat + d / 2));
+      edited(target.id);
       return applyEditProposal(root, createEditProposal(target.id, at, { feature: target, vertices: [moved] }), CAL);
     }
     case 'trimAdd': {
@@ -476,6 +503,7 @@ function applyOp(root: DomainProject, op: Op, ids: Minter): DomainProject | null
       );
       const binding = createLiveAddBinding({ getRoot: () => root, nextVertexId: ids.nextVertexId, nextRingId: ids.nextRingId });
       const proposal = createEditProposal(featureId, at, { feature, vertices, sharedCandidateIds: new Map() });
+      edited(featureId);
       const pending = binding.startProcess(proposal);
       if (pending.status === PROCESS_STATUS.Committed) return pending.command.execute(root).state;
       if (pending.status !== PROCESS_STATUS.ConflictsPending) return null;
@@ -503,11 +531,12 @@ function applyOp(root: DomainProject, op: Op, ids: Minter): DomainProject | null
         createCoordinate((va.coordinate.lon + vb.coordinate.lon) / 2, (va.coordinate.lat + vb.coordinate.lat) / 2),
       );
       const newRing = createTerritoryRing(ring.id, [...ring.vertexIds.slice(0, i + 1), added.id, ...ring.vertexIds.slice(i + 1)]);
-      const edited = withLeafShape(target, createShape([newRing, ...target.shape.rings.slice(1)]));
+      const withAdded = withLeafShape(target, createShape([newRing, ...target.shape.rings.slice(1)]));
+      edited(target.id);
       return applyEditProposal(
         root,
         createEditProposal(target.id, at, {
-          feature: edited,
+          feature: withAdded,
           vertices: [added],
           edgeInsert: { startVertexId: start, endVertexId: end, vertexId: added.id },
         }),
@@ -524,6 +553,8 @@ function applyOp(root: DomainProject, op: Op, ids: Minter): DomainProject | null
         .filter((v) => cited.has(v.id))
         .map((v) => createVertex(v.id, createCoordinate(v.coordinate.lon + d, v.coordinate.lat)));
       if (moved.length === 0) return null;
+      // 集約地物の形は下位領域そのものなので、動いた下位の末端地物が、ユーザーの編集した地物。
+      edited(...leaves.filter((l) => family.has(l.id)).map((l) => l.id));
       return applyEditProposal(root, createEditProposal(agg.id, at, { feature: agg, vertices: moved }), CAL);
     }
     case 'snapShare':
@@ -538,6 +569,7 @@ function applyOp(root: DomainProject, op: Op, ids: Minter): DomainProject | null
       const body = snapTo === undefined ? undefined : getVertex(store, snapTo);
       if (snapTo === undefined || body === undefined) return null;
       if (op.kind === 'weld') return applyWeldSnap(root, root, { dragged, target: snapTo }, at, CAL);
+      edited(target.id);
       return applyEditProposal(
         root,
         createEditProposal(target.id, at, {
@@ -551,10 +583,12 @@ function applyOp(root: DomainProject, op: Op, ids: Minter): DomainProject | null
     case 'bulkKind': {
       const chosen = features.filter((_, i) => (i + op.a) % 2 === 0).map((f) => f.id);
       const built = createBulkKindLabelCommandForRoot(root, chosen, `種別${String(op.c % 3)}`, at);
-      return built === null ? null : built.command.execute(root).state;
+      if (built === null) return null;
+      edited(...built.changedIds);
+      return built.command.execute(root).state;
     }
     default:
-      return intervalEdit(root, op);
+      return intervalEdit(root, op, edits);
   }
 }
 
@@ -580,12 +614,50 @@ function firstDuplicateHistory(histories: readonly FeatureHistory[]): string | n
   return null;
 }
 
+/** 確定の前後の記録から、印の決まりに合わない記録を「地物@年: 理由」で返す（B1520）。 */
+function markViolations(before: DomainProject, after: DomainProject, edits: readonly UserEdit[]): string[] {
+  const out: string[] = [];
+  const editedAt = (id: FeatureId, start: TimePoint): boolean =>
+    edits.some((e) => e.id === id && compare(e.at, start, CAL) === 0);
+  for (const history of after.histories) {
+    const was = before.histories.find((h) => h.featureId === history.featureId)?.series.entries ?? [];
+    for (const entry of history.series.entries) {
+      const label = `${String(history.featureId)}@${String(entry.start.year)}`;
+      const userEdited = editedAt(history.featureId, entry.start);
+      if (userEdited && entry.secondary) out.push(`${label}: ユーザーが編集した年の記録が二次錨`);
+      const old = was.find((e) => compare(e.start, entry.start, CAL) === 0);
+      if (old === undefined || old.secondary === entry.secondary) continue;
+      if (!old.secondary) out.push(`${label}: 歴史の錨が二次錨に変わった`);
+      else if (!userEdited) out.push(`${label}: ユーザーが編集していない二次錨が歴史の錨に変わった`);
+    }
+  }
+  return out;
+}
+
+/** 確定の前後で、二次錨から歴史の錨に変わった記録の数と、新しくできた二次錨の数。 */
+function markChanges(before: DomainProject, after: DomainProject): { readonly promoted: number; readonly added: number } {
+  let promoted = 0;
+  let added = 0;
+  for (const history of after.histories) {
+    const was = before.histories.find((h) => h.featureId === history.featureId)?.series.entries ?? [];
+    for (const entry of history.series.entries) {
+      const old = was.find((e) => compare(e.start, entry.start, CAL) === 0);
+      if (old === undefined && entry.secondary) added += 1;
+      if (old?.secondary === true && !entry.secondary) promoted += 1;
+    }
+  }
+  return { promoted, added };
+}
+
 describe('揃えた形から今の全部の確定を重ねても、置き場は 1 通りのまま（性質）', () => {
   it('どの確定の後も、置き場の違反の検出が 0 件で、どの錨にも持ち主だけが載り、同じ地物の歴史は 1 本', () => {
     // 検査が空回りしていないことを数える（操作の種類ごとに、確定まで進んだ回数と、確定で例外が
     // 投げられた回数）。
     const applied = new Map<OpKind, number>();
     const threw = new Map<OpKind, number>();
+    // 二次錨が作られ、歴史の錨に変わる並びを通っていることを数える（印の検査を空振りにしない）。
+    let secondaryAdded = 0;
+    let secondaryPromoted = 0;
     fc.assert(
       fc.property(worldPlanArb, fc.array(opArb, { minLength: 1, maxLength: 8 }), (plan, ops) => {
         let root = buildWorld(plan);
@@ -595,8 +667,9 @@ describe('揃えた形から今の全部の確定を重ねても、置き場は 
         const ids = idMinter();
         for (const op of ops) {
           let next: DomainProject | null;
+          const edits: UserEdit[] = [];
           try {
-            next = applyOp(root, op, ids);
+            next = applyOp(root, op, ids, edits);
           } catch {
             // 画面では確定の守り（`runGuarded`）が「内部エラー」の断りに変える。記録は変わらない。
             threw.set(op.kind, (threw.get(op.kind) ?? 0) + 1);
@@ -604,6 +677,11 @@ describe('揃えた形から今の全部の確定を重ねても、置き場は 
           }
           if (next === null || next === root) continue;
           applied.set(op.kind, (applied.get(op.kind) ?? 0) + 1);
+          // B1520: 編集した地物のその年の記録は歴史の錨。前からあった記録の印は、ユーザーの編集でだけ変わる。
+          expect(markViolations(root, next, edits), op.kind).toEqual([]);
+          const changes = markChanges(root, next);
+          secondaryAdded += changes.added;
+          secondaryPromoted += changes.promoted;
           root = next;
           expect(detectRecordsOutsideOwnSeries(root.histories), op.kind).toEqual([]);
           expect(firstGuest(root.histories), op.kind).toBeNull();
@@ -621,5 +699,7 @@ describe('揃えた形から今の全部の確定を重ねても、置き場は 
       expect(applied.get(kind) ?? 0, kind).toBeGreaterThan(0);
       expect(threw.get(kind) ?? 0, kind).toBeLessThan(applied.get(kind) ?? 0);
     }
+    expect(secondaryAdded).toBeGreaterThan(0);
+    expect(secondaryPromoted).toBeGreaterThan(0);
   });
 });

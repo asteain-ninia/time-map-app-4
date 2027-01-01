@@ -315,7 +315,7 @@ export function bindPortsToProposal<Snapshot>(
       const tidied = entries === connected.histories ? connected : { ...connected, histories: entries };
       const kept = keepsFrom === undefined || keepsFrom === null || tidied === trial
         ? tidied
-        : keptFrom(baseline, tidied, keepsFrom, calendar);
+        : keptFrom(baseline, tidied, keepsFrom, calendar, 'restoredFromStop');
       const histories = settleVacatedAggregates(
         baseline.histories, keepEndedRecords(baseline.histories, kept.histories, calendar), calendar,
       );

@@ -118,7 +118,7 @@ describe('長い系列（128 本）の positionAfter / createSeriesResolver', ()
     const s: AnchorSeries = {
       entries: Array.from({ length: 127 }, (_, i) => entry(i, i * 2, null)),
     };
-    const next = applyPastEdit(s, timePointYear(253), () => makeAnchor(999), cal);
+    const next = applyPastEdit(s, timePointYear(253), () => makeAnchor(999), cal, 'userEdit');
     expect(next.entries).toHaveLength(128);
     expect(Object.isFrozen(next.entries)).toBe(true);
     // 書いた後の系列も「正規化しても変わらない」と覚えているので、positionAfter が答える。

@@ -10,7 +10,8 @@
 
 import { createAnchor, createAnchorSnapshot } from '../anchor';
 import {
-  createAnchorEntry,
+  copyAnchorEntry,
+  createEntryFor,
   effectiveEnd,
   normalizeSeries,
   withUniqueAnchorId,
@@ -18,6 +19,7 @@ import {
   type AnchorEntry,
 } from '../anchor-series';
 import { timePointKey } from '../anchor-id';
+import type { WriteReason } from '../anchor-write-reason';
 import { cutSeries, splitSeriesAtTimes, type TimeInterval } from '../affiliation/series-intervals';
 import { withName } from '../attributes';
 import { carriedAttributesOf, changedCarriedAttributes } from '../editing/carry-forward';
@@ -80,15 +82,16 @@ export function effectiveStateAt(
 /**
  * `history` の系列を、歴史の錨が効く区間の途中にある `times` で分ける
  * （{@link splitSeriesAtTimes}）。`shouldSplit` が偽を返す歴史の錨は分けない。どの年の地図も
- * 変わらない。
+ * 変わらない。`reason` は分ける理由。
  */
 export function splitHistoryAt(
   history: FeatureHistory,
   times: readonly TimePoint[],
   calendar: Calendar,
+  reason: WriteReason,
   shouldSplit?: (entry: AnchorEntry) => boolean,
 ): FeatureHistory {
-  const series = splitSeriesAtTimes(history.series, history.featureId, times, calendar, shouldSplit);
+  const series = splitSeriesAtTimes(history.series, history.featureId, times, calendar, reason, shouldSplit);
   return series === history.series ? history : { featureId: history.featureId, series };
 }
 
@@ -192,7 +195,7 @@ function splitLeafWhereChildrenComeAndGo<P extends HistoriesHolder>(
   const times = sortUniqueTimes(boundaries, calendar);
   let changed = false;
   const histories = project.histories.map((history) => {
-    const split = splitHistoryAt(history, times, calendar, isLeafHere);
+    const split = splitHistoryAt(history, times, calendar, 'parentChildrenChanged', isLeafHere);
     if (split !== history) changed = true;
     return split;
   });
@@ -672,6 +675,7 @@ export function tryMaterializeDirectDomainOverTime<P extends HistoriesHolder>(
     const sorted = [...intervals].sort((a, b) => compare(a.start, b.start, calendar));
     // 作り替えたすべての区間を、古い履歴から先に取り除く。古い区間の続きが、新しい区間の中に
     // 残らないようにするため。
+    const old: readonly AnchorEntry[] = existingIndex < 0 ? [] : histories[existingIndex]!.series.entries;
     const base: readonly AnchorEntry[] =
       existingIndex < 0 ? [] : cutSeries(histories[existingIndex]!.series, ddId, replaced, calendar).entries;
     const added: AnchorEntry[] = [];
@@ -684,7 +688,12 @@ export function tryMaterializeDirectDomainOverTime<P extends HistoriesHolder>(
           createAnchorSnapshot([iv.directDomain], store),
         ),
       );
-      added.push(createAnchorEntry(anchor, iv.start, iv.end));
+      // 同じ年に始まる記録を作り直すときは、元の記録の印（歴史の錨か二次錨か）を写す。ユーザーが
+      // その年に直轄領を編集した記録も、隣との境のために足された記録も、作り直しで印が変わらない。
+      const rebuilt = old.find((e) => compare(e.start, iv.start, calendar) === 0);
+      added.push(rebuilt === undefined
+        ? createEntryFor('directDomainRecord', anchor, iv.start, iv.end)
+        : copyAnchorEntry(rebuilt, anchor, iv.start, iv.end));
     }
     if (existingIndex < 0) {
       histories.push({ featureId: ddId, series: { entries: added } });

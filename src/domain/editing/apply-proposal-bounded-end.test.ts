@@ -342,13 +342,13 @@ describe('過去の年の編集は、終わりのある錨の途中に挿して�
     const bounded = boundedHistory('a', [a.feature], a.vertices).series;
     const make = (eff: Parameters<Parameters<typeof applyPastEdit>[2]>[0]) =>
       createAnchor(asAnchorId('x'), eff.kind === 'present' ? eff.entry.anchor.snapshot : createAnchorSnapshot([], createVertexStore([])));
-    const out = applyPastEdit(bounded, timePointYear(EDIT), make, calendar);
+    const out = applyPastEdit(bounded, timePointYear(EDIT), make, calendar, 'userEdit');
     expect(out.entries.map((e) => [e.start.year, e.end?.year ?? null])).toEqual([
       [0, EDIT],
       [EDIT, END],
     ]);
     const open = normalizeSeries([{ ...bounded.entries[0]!, end: null }], calendar);
-    const out2 = applyPastEdit(open, timePointYear(EDIT), make, calendar);
+    const out2 = applyPastEdit(open, timePointYear(EDIT), make, calendar, 'userEdit');
     // 終わりの無い錨は、次の錨の始まりで区切られる（終わりの欄は空のまま）。
     expect(out2.entries.map((e) => [e.start.year, e.end?.year ?? null])).toEqual([
       [0, null],

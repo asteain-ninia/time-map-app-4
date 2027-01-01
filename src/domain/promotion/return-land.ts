@@ -37,8 +37,9 @@
 // 決定的に採番する。集合演算が失敗するか面積が合わない年は、その国を変えない。
 
 import { createAnchor, createAnchorSnapshot } from '../anchor';
-import { effectiveEnd, normalizeSeries, withUniqueAnchorId, createAnchorEntry, withEntrySnapshot, type AnchorEntry, type AnchorSeries } from '../anchor-series';
+import { effectiveEnd, normalizeSeries, withUniqueAnchorId, createEntryFor, withEntrySnapshot, type AnchorEntry, type AnchorSeries } from '../anchor-series';
 import { deriveAnchorId } from '../anchor-id';
+import type { WriteReason } from '../anchor-write-reason';
 import { withName } from '../attributes';
 import type { WorldCoordinate } from '../coordinate';
 import { recordInSeriesAt } from '../editing/containing-history';
@@ -832,7 +833,9 @@ function cutAbsentAggregatesUnder(
 }
 
 /** 地物 `ownerId` の記録が無かった区間へ、`plans` の `insertFeature` を持つ歴史の錨を差し込む。 */
-function insertRecords(series: AnchorSeries, ownerId: FeatureId, plans: readonly SpanPlan[], calendar: Calendar): AnchorSeries {
+function insertRecords(
+  series: AnchorSeries, ownerId: FeatureId, plans: readonly SpanPlan[], calendar: Calendar, reason: WriteReason,
+): AnchorSeries {
   let out = series;
   for (const plan of plans) {
     if (plan.kind === 'drop' || plan.insertFeature === undefined) continue;
@@ -850,7 +853,7 @@ function insertRecords(series: AnchorSeries, ownerId: FeatureId, plans: readonly
         createAnchorSnapshot([insertFeature], pruneVertexStore(createVertexStore(plan.vertices), [insertFeature])),
       ),
     );
-    out = normalizeSeries([...out.entries, createAnchorEntry(anchor, span.start, span.end)], calendar);
+    out = normalizeSeries([...out.entries, createEntryFor(reason, anchor, span.start, span.end)], calendar);
   }
   return out;
 }
@@ -882,7 +885,7 @@ function applyPlans(
     if (h.featureId === parentId) {
       if (leafPlans.length > 0) {
         series = rewriteEntries(
-          splitSeriesAtTimes(series, parentId, timesOf(leafPlans), calendar),
+          splitSeriesAtTimes(series, parentId, timesOf(leafPlans), calendar, 'parentChildrenChanged'),
           parentId,
           calendar,
           (t) => planAt(leafPlans, t),
@@ -891,19 +894,19 @@ function applyPlans(
               ? createLeafFeature(self.id, self.attributes, self.color, plan.shape, commonOptionalOf(self))
               : undefined,
         );
-        series = insertRecords(series, parentId, leafPlans, calendar);
+        series = insertRecords(series, parentId, leafPlans, calendar, 'parentChildrenChanged');
       }
     } else {
       const widens = ddPlans.flatMap((p) => (p.kind === 'widen' ? [p] : []));
       if (widens.length > 0) {
         series = rewriteEntries(
-          splitSeriesAtTimes(series, h.featureId, timesOf(widens), calendar),
+          splitSeriesAtTimes(series, h.featureId, timesOf(widens), calendar, 'directDomainRecord'),
           h.featureId,
           calendar,
           (t) => planAt(widens, t),
           (self, plan) => (self.kind === FEATURE_KIND.Leaf ? { ...self, shape: plan.shape } : undefined),
         );
-        series = insertRecords(series, h.featureId, widens, calendar);
+        series = insertRecords(series, h.featureId, widens, calendar, 'directDomainRecord');
       }
       const drops = ddPlans.filter((p) => p.kind !== 'widen').map((p) => p.span);
       if (drops.length > 0) {
@@ -917,7 +920,7 @@ function applyPlans(
   // どの年にも記録の無かった直轄領。
   const newDomains = plans.filter((p) => p.kind === 'widen' && p.insertFeature !== undefined && !histories.some((h) => h.featureId === p.directDomainId));
   for (const newId of new Set(newDomains.flatMap((p) => p.directDomainId ?? []))) {
-    out.push({ featureId: newId, series: insertRecords({ entries: [] }, newId, newDomains.filter((p) => p.directDomainId === newId), calendar) });
+    out.push({ featureId: newId, series: insertRecords({ entries: [] }, newId, newDomains.filter((p) => p.directDomainId === newId), calendar, 'directDomainRecord') });
   }
   return leafPlans.length === 0
     ? out

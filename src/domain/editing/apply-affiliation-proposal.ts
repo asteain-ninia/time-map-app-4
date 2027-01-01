@@ -217,6 +217,8 @@ export function applyAffiliationProposal(
   // 移動先が、移す地物の下位に入る年があれば拒否する。直轄領を作り替えるときの拒否より先に調べる。
   refuseParentCycle(root.histories, carryPlans, destination, anchorTime, calendar);
 
+  const movedIds = new Set<FeatureId>(snapshot.targetIds);
+
   // 1. 移す地物の後ろの記録へ新しい所属を引き継ぐ（規則と理由は下の手順 3b の注記）。
   histories = applyParentCarry(histories, carryPlans, (id) => afterById.get(id)?.parentId, calendar);
 
@@ -232,6 +234,8 @@ export function applyAffiliationProposal(
       [],
       anchorTime,
       calendar,
+      // 移す地物は、ユーザーが所属を変えた記録。ほかは、下位領域を得て集約地物になった上位領域。
+      movedIds.has(survivedId) ? 'userEdit' : 'parentChildrenChanged',
     );
   }
 
@@ -278,7 +282,6 @@ export function applyAffiliationProposal(
   //   前からある歴史の錨の名前と色は変えない。
   // - 作り替えられなければ、どの年のどの地物かを持たせて投げる
   //   （`affiliation/direct-domain-refusal.ts`）。
-  const movedIds = new Set<FeatureId>(snapshot.targetIds);
   // 元の上位領域から離れた直轄領は、通常の末端地物にする。直轄領のままだと、移動先の名前と色に
   // 揃えられて、元の名前が変わってしまう。そのため、作り替えより先に行う。
   histories = releaseMovedDirectDomains(root.histories, histories, movedIds, anchorTime, calendar);

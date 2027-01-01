@@ -31,7 +31,7 @@ describe('reshapeInOwnHistory: 始まりの重複した系列では、その年�
       at,
       (f) => ({ ...f, attributes: { ...f.attributes, name: renamed } }),
       [],
-      cal,
+      cal, 'userEdit',
     );
 
     expect(out).toBeDefined();

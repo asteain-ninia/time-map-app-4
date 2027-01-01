@@ -2022,7 +2022,7 @@ export class StatefulSut8 {
       const newId = asAnchorId(`s8-past-${this.pastEditTick}`);
       const snap = createAnchorSnapshot(this.state.features, this.state.store);
       const before = this.series.entries.length;
-      const after = applyPastEdit(this.series, newStart, () => createAnchor(newId, snap), CAL);
+      const after = applyPastEdit(this.series, newStart, () => createAnchor(newId, snap), CAL, 'userEdit');
       expect(after.entries.length, 'applyPastEdit insert did not add one').toBe(before + 1);
       this.series = after;
       assertAscendingUnique(this.series);
@@ -2038,9 +2038,9 @@ export class StatefulSut8 {
     const snap = createAnchorSnapshot(this.state.features, this.state.store);
     const makeRepl = () => createAnchor(target.anchor.id, snap);
     const before = this.series.entries.length;
-    const replaced = applyPastEdit(this.series, target.start, makeRepl, CAL);
+    const replaced = applyPastEdit(this.series, target.start, makeRepl, CAL, 'userEdit');
     expect(replaced.entries.length, 'applyPastEdit replace changed count').toBe(before);
-    const replaced2 = applyPastEdit(replaced, target.start, makeRepl, CAL);
+    const replaced2 = applyPastEdit(replaced, target.start, makeRepl, CAL, 'userEdit');
     expect(replaced2.entries.length, 'applyPastEdit replace not idempotent').toBe(before);
     this.series = replaced2;
     assertAscendingUnique(this.series);

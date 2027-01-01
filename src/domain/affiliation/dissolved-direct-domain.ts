@@ -14,6 +14,7 @@
 // 片など）は、直轄領と共有する角の動きを、戻る年の手前で止める（{@link cornerStayAt}）。
 
 import { effectiveEnd, endMarked, endsWithChildren, endTime, hasGapAfter, normalizeSeries, resolveAt, setEnd, setEndWithChildren, withUniqueAnchorId, withEntryAnchor, withEntryEnd, type AnchorEnd, type AnchorEntry, type AnchorSeries, type SeriesResult } from '../anchor-series';
+import type { WriteReason } from '../anchor-write-reason';
 import { applyCarryForward, carriedAttributesOf, changedCarriedAttributes } from '../editing/carry-forward';
 import { isDirectDomainLeaf, referencedVertexIds, type LeafFeature } from '../feature';
 import { directDomainReading, dissolvedIntervalsOf, existenceIndexOf, existenceIntervals, splitTimeOf, type ExistenceIndex } from '../hierarchy/existence';
@@ -299,7 +300,9 @@ export function editDissolvedAt(
   const released: DomainProject = { ...root, histories: releaseDissolvedAt(root.histories, [id], at, calendar) };
   const edited = commit(released);
   if (edited === released) return root;
-  return stay.stopsAt === null ? edited : keptFrom({ ...root, histories: released.histories }, edited, stay.stopsAt, calendar);
+  return stay.stopsAt === null
+    ? edited
+    : keptFrom({ ...root, histories: released.histories }, edited, stay.stopsAt, calendar, 'restoredFromStop');
 }
 
 /**
@@ -308,9 +311,13 @@ export function editDissolvedAt(
  *
  * 隣と境の頂点を共有させる後の処理は、全部の年の境を調べ、`from` からの変えていない境にも頂点を
  * 入れる。その後にも、もう一度当てる。
+ *
+ * `reason` は `from` で戻す理由で、`from` で記録を割ってできる新しい側の印を決める。
  */
-export function keptFrom(before: DomainProject, after: DomainProject, from: TimePoint, calendar: Calendar): DomainProject {
-  const histories = keepFrom(before.histories, after.histories, from, calendar);
+export function keptFrom(
+  before: DomainProject, after: DomainProject, from: TimePoint, calendar: Calendar, reason: WriteReason,
+): DomainProject {
+  const histories = keepFrom(before.histories, after.histories, from, calendar, reason);
   return after.snapMarks === undefined || after.snapMarks === before.snapMarks
     ? { ...after, histories }
     : { ...after, histories, snapMarks: withUndoneMarks(before.snapMarks ?? [], after.snapMarks, from, calendar) };
@@ -591,9 +598,10 @@ function keepFrom(
   after: readonly FeatureHistory[],
   from: TimePoint,
   calendar: Calendar,
+  reason: WriteReason,
 ): readonly FeatureHistory[] {
   const tailOf = (h: FeatureHistory, since: TimePoint): readonly AnchorEntry[] =>
-    splitSeriesAt(h.series, h.featureId, since, calendar).entries.filter((e) => compare(e.start, since, calendar) >= 0);
+    splitSeriesAt(h.series, h.featureId, since, calendar, reason).entries.filter((e) => compare(e.start, since, calendar) >= 0);
   const was = new Map(before.map((h) => [h.featureId, h] as const));
   const out: FeatureHistory[] = [];
   for (const h of after) {

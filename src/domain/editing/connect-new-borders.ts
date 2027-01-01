@@ -258,7 +258,7 @@ export function* followHoldersByYear(
       for (const { start, snapshot } of stretches) {
         series = compare(start, span.start, calendar) === 0
           ? { entries: series.entries.map((x) => (x.start === entry.entry.start ? withEntrySnapshot(x, snapshot) : x)) }
-          : applyPastEdit(series, start, () => anchorFor(snapshot.features, snapshot.vertices, faceId, start), calendar);
+          : applyPastEdit(series, start, () => anchorFor(snapshot.features, snapshot.vertices, faceId, start), calendar, 'borderVertexShared');
       }
       return work.map((x, k) => (k === h ? { featureId: faceId, series } : x));
     };

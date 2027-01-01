@@ -8,6 +8,7 @@
 import { pruneSelectionRenames } from '../selection/selection-renames';
 import type { Anchor } from '../anchor';
 import { applyPastEdit, resolveAt } from '../anchor-series';
+import type { WriteReason } from '../anchor-write-reason';
 import { finishProcessSteps } from '../finish-steps';
 import type { Calendar } from '../time/calendar';
 import { compare as compareTime, normalize } from '../time/normalized';
@@ -180,14 +181,24 @@ function recordedStayOf(
     return cornerStayAt(root, new Map([[featureId, corners]]), anchorTime, calendar);
   }
   if (!isAggregateMove(snapshot)) return undefined;
-  const present = root.histories.flatMap(({ series }) => {
-    const r = resolveAt(series, anchorTime, calendar);
-    return r.kind === 'present' ? r.entry.anchor.snapshot.features.map((f) => [f, r.entry.anchor.snapshot.vertices] as const) : [];
-  });
-  const under = new Set(descendantIds(buildForest(present.map(([f]) => f)), featureId));
-  const moved = present.filter(([f]) => under.has(f.id)).map(([f, vertices]) => [f.id, movedOf(f, vertices)] as const)
+  const moved = recordsUnderAt(root, featureId, anchorTime, calendar).map(([f, vertices]) => [f.id, movedOf(f, vertices)] as const)
     .filter(([, corners]) => corners.length > 0);
   return aggregateMoveStayAt(root, new Map(moved), anchorTime, calendar);
+}
+
+/** `at` の記録で、集約地物 `aggregateId` の下位にある地物と、その記録の頂点の表。 */
+function recordsUnderAt(
+  root: DomainProject,
+  aggregateId: FeatureId,
+  at: TimePoint,
+  calendar: Calendar,
+): readonly (readonly [Feature, VertexStore])[] {
+  const present = root.histories.flatMap(({ series }) => {
+    const r = resolveAt(series, at, calendar);
+    return r.kind === 'present' ? r.entry.anchor.snapshot.features.map((f) => [f, r.entry.anchor.snapshot.vertices] as const) : [];
+  });
+  const under = new Set(descendantIds(buildForest(present.map(([f]) => f)), aggregateId));
+  return present.filter(([f]) => under.has(f.id));
 }
 
 /**
@@ -237,7 +248,7 @@ export function* applyByMovePeriodSteps(
     }
     const part = createEditProposal(proposal.featureId, proposal.anchorTime, { ...snapshot, vertices, movedVertexRenames });
     const edited = yield* apply(state, part, stop);
-    state = stop === null || edited === state ? edited : keptFrom(state, edited, stop, calendar);
+    state = stop === null || edited === state ? edited : keptFrom(state, edited, stop, calendar, 'restoredFromStop');
   }
   return state;
 }
@@ -293,7 +304,7 @@ function writeEditProposal(
       anchorTime,
       calendar,
     );
-    return applyAggregateMove(root, movedVertices, renames, anchorTime, calendar);
+    return applyAggregateMove(root, featureId, movedVertices, renames, anchorTime, calendar);
   }
 
   const found = findHistoryIn(root.histories, featureId);
@@ -374,6 +385,7 @@ function writeEditProposal(
       return anchorFor(renamed.features, renamed.vertices, featureId, anchorTime);
     },
     calendar,
+    'userEdit',
   );
 
   // 削除で、自分の歴史に載る錨が 1 本も残らなければ、歴史ごと消す（`ownerless-history.ts`）。
@@ -436,6 +448,8 @@ function writeEditProposal(
     index,
     anchorTime,
     calendar,
+    // 編集した地物の記録は上で書いた。ここで書くのは、動かした共有頂点を引く隣。
+    () => 'sharedVertexMoved',
     movedRenames,
   );
   // T より後の歴史の錨へも引き継ぐ。T に存在しない隣の地物も、より新しい年に存在すれば座標が食い
@@ -654,6 +668,7 @@ const NO_HISTORY_INDEX = -1;
  */
 function applyAggregateMove(
   root: DomainProject,
+  aggregateId: FeatureId,
   movedVertices: readonly Vertex[],
   renames: ReadonlyMap<VertexId, VertexId>,
   anchorTime: TimePoint,
@@ -669,12 +684,16 @@ function applyAggregateMove(
     ),
     calendar,
   );
+  // 集約地物の形は下位領域そのものなので、下位の末端地物の記録は、ユーザーが編集した記録。
+  // 同じ頂点を引く外の面情報の記録は、隣との境のために足す。
+  const under = new Set(recordsUnderAt(root, aggregateId, anchorTime, calendar).map(([f]) => f.id));
   const histories = applyMovedVerticesToHistories(
     root.histories,
     movedVertices,
     NO_HISTORY_INDEX,
     anchorTime,
     calendar,
+    (features) => (features.some((f) => under.has(f.id)) ? 'userEdit' : 'sharedVertexMoved'),
     renames,
   ).map((h) => carryVertexForwardIn(h, anchorTime, carries, calendar));
   return withHistories(withMovedRenameMarks(root, carries, anchorTime, calendar, histories), histories);
@@ -908,7 +927,7 @@ const NO_VERTEX_CARRY_FORWARD: VertexCarryForwardReport = { anchorCount: 0, firs
 
 /**
  * 動いた頂点を、T に効いている、その頂点を引く全部の履歴の錨に入れる（`skipIndex` の履歴を
- * 除く）。
+ * 除く）。`reasonOf` は、その錨の地物から、書き込む理由を決める。
  *
  * 入れるのは、その錨が引いているか、すでに持っている頂点だけ。引いていない頂点を置くと、
  * 後で動かしたときに古い座標が残って食い違う。引いていない履歴はそのまま返す。T より後の錨は
@@ -920,6 +939,7 @@ function applyMovedVerticesToHistories(
   skipIndex: number,
   anchorTime: TimePoint,
   calendar: Calendar,
+  reasonOf: (features: readonly Feature[]) => WriteReason,
   renames: ReadonlyMap<VertexId, VertexId> = new Map(),
 ): FeatureHistory[] {
   if (movedVertices.length === 0) return [...histories];
@@ -960,6 +980,7 @@ function applyMovedVerticesToHistories(
         return anchorFor(renamed.features, renamed.vertices, history.featureId, anchorTime);
       },
       calendar,
+      reasonOf(base.features),
     );
     return { featureId: history.featureId, series: updatedSeries };
   });

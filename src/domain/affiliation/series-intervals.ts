@@ -9,10 +9,12 @@ import {
   resolveAt,
   withUniqueAnchorId,
   copyAnchorEntry,
+  splitOffEntry,
   type AnchorEntry,
   type AnchorSeries,
 } from '../anchor-series';
 import { deriveAnchorId } from '../anchor-id';
+import type { WriteReason } from '../anchor-write-reason';
 import type { FeatureId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';
 import type { Calendar } from '../time/calendar';
@@ -94,12 +96,16 @@ export function insideAny(t: TimePoint, intervals: readonly TimeInterval[], cale
  * 系列を `t` で 2 つに分ける。条件は、`t` に効いている歴史の錨が `t` より前に始まり、`shouldSplit`
  * が真であること。後半は前半のコピーで、元の終わりを引き継ぐ。分けない場合は同じ系列を返す。
  * 歴史の錨を同じ内容のまま分ける処理はすべてこれを使う。`t` が暦に存在するかは調べない。
+ *
+ * `reason` は分ける理由で、後半が歴史の錨か二次錨かを決める（`anchor-write-reason.ts`）。`t` に
+ * 始まる記録がもうあれば分けないので、もうある記録の印は変わらない。
  */
 export function splitSeriesAt(
   series: AnchorSeries,
   ownerId: FeatureId,
   t: TimePoint,
   calendar: Calendar,
+  reason: WriteReason,
   shouldSplit: (entry: AnchorEntry) => boolean = () => true,
 ): AnchorSeries {
   const r = resolveAt(series, t, calendar);
@@ -110,8 +116,7 @@ export function splitSeriesAt(
     series.entries,
     createAnchor(deriveAnchorId(ownerId, t), r.entry.anchor.snapshot),
   );
-  // 分けてできた新しい側の二次錨の印は、ここで決める。元の記録の印を引き継ぐ。
-  const tail = copyAnchorEntry(r.entry, copy, t, r.entry.end);
+  const tail = splitOffEntry(reason, r.entry, copy, t, r.entry.end);
   return normalizeSeries([...series.entries, tail], calendar);
 }
 
@@ -126,9 +131,10 @@ export function splitSeriesAtTimes(
   ownerId: FeatureId,
   times: readonly TimePoint[],
   calendar: Calendar,
+  reason: WriteReason,
   shouldSplit?: (entry: AnchorEntry) => boolean,
 ): AnchorSeries {
-  return times.reduce((out, t) => splitSeriesAt(out, ownerId, t, calendar, shouldSplit), series);
+  return times.reduce((out, t) => splitSeriesAt(out, ownerId, t, calendar, reason, shouldSplit), series);
 }
 
 /**

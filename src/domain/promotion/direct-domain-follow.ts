@@ -17,7 +17,7 @@ import {
   normalizeSeries,
   withEntrySnapshot,
   withUniqueAnchorId,
-  copyAnchorEntry,
+  splitOffEntry,
   withEntryEnd,
   type AnchorEntry,
   type AnchorSeries,
@@ -217,7 +217,7 @@ function syncSeries(
       }
       split = true;
       const anchor = withUniqueAnchorId([...entries, ...out], createAnchor(deriveAnchorId(ddId, piece.start), snapshot));
-      out.push(copyAnchorEntry(entry, anchor, piece.start, pieceEnd));
+      out.push(splitOffEntry('directDomainRecord', entry, anchor, piece.start, pieceEnd));
     });
   });
   if (!changed) return series;

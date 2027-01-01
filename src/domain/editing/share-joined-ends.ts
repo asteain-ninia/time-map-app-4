@@ -92,7 +92,7 @@ export function shareJoinedEnds(
         if (!sharedFrom(kept)) {
           // 直轄領のこの錨だけを直す。隣の出現より古い年にも同じ端を使う。
           result = withHistories(result, applyVertexRemapToHistories(
-            result.histories, new Map([[kept.id, lost]]), [vertex], start, calendar, (f) => f.id === dd.id,
+            result.histories, new Map([[kept.id, lost]]), [vertex], start, calendar, 'vertexRepointed', (f) => f.id === dd.id,
           ));
           continue;
         }

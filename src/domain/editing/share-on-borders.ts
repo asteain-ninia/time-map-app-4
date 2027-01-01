@@ -716,7 +716,7 @@ function insertOnShortRing(
  * 地物が存在しなければ、同じ系列を返す。
  */
 export function splitAt(history: FeatureHistory, at: TimePoint, calendar: Calendar): FeatureHistory {
-  const series = splitSeriesAt(history.series, history.featureId, at, calendar);
+  const series = splitSeriesAt(history.series, history.featureId, at, calendar, 'borderVertexShared');
   return series === history.series ? history : { featureId: history.featureId, series };
 }
 

@@ -605,7 +605,7 @@ export function applyParentCarry(
     const baseSeries =
       plan.splitAt === null
         ? history.series
-        : splitSeriesAt(history.series, plan.targetId, plan.splitAt, calendar);
+        : splitSeriesAt(history.series, plan.targetId, plan.splitAt, calendar, 'affiliationRewritten');
     let changed = baseSeries !== history.series;
     const entries = baseSeries.entries.map((entry) => {
       if (!plan.carried.some((t) => compare(t, entry.start, calendar) === 0)) return entry;

@@ -252,7 +252,7 @@ function shapeTimesThatChangeCarve(
   if (shapeTimes.length === 0) return [];
   const { root, calendar } = context;
   const sameTime = (a: TimePoint, b: TimePoint): boolean => compare(a, b, calendar) === 0;
-  const trial = splitHistoryAt(original, [...presenceBoundaries, ...shapeTimes], calendar).series.entries;
+  const trial = splitHistoryAt(original, [...presenceBoundaries, ...shapeTimes], calendar, 'directDomainRecord').series.entries;
   // 仮の採番も、記録の番号と重ならないようにする。重なると、照合とキーが壊れる。仮の番号はキーに
   // 入れない。
   const mint = deterministicMint(root);
@@ -332,6 +332,7 @@ function carveDirectDomains(
       original,
       [...presenceBoundaries, ...shapeTimesThatChangeCarve(context, original, presenceBoundaries, shapeTimes)],
       calendar,
+      'directDomainRecord',
     );
     const entries = [...split.series.entries];
     const cuts: TimeInterval[] = [];

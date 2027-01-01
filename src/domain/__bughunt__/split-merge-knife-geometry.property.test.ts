@@ -1203,7 +1203,7 @@ describe('seed=21002 — anchor series stateful (guarded edits): 昇順・非重
               series,
               timePointYear(cmd.year),
               () => createAnchor(asAnchorId(`bh2-an-${nextCounter()}`), emptySnap),
-              cal,
+              cal, 'userEdit',
             );
             assertSeriesInvariants(series);
             continue;
@@ -1267,7 +1267,7 @@ describe('seed=21002 — anchor series stateful (guarded edits): 昇順・非重
               insertedId = a.id;
               return a;
             },
-            cal,
+            cal, 'userEdit',
           );
           expect(after.entries.some((e) => (e.start as { year: number }).year === freshYear)).toBe(true);
 

@@ -305,6 +305,7 @@ function writeCarve(
     snapshot.reshape,
     vertices,
     calendar,
+    'userEdit',
   );
   if (reshaped === undefined) return root;
   let histories: FeatureHistory[] = reshaped;
@@ -339,7 +340,7 @@ function writeCarve(
 
   // 3. 手順 0b で付け替えなかった組を、T に効いている全部の記録で付け替える。しないと、
   //    元の番号を引く隣との共有が切れる。
-  histories = applyVertexRemapToHistories(histories, remapAtAnchorOnly, vertices, anchorTime, calendar);
+  histories = applyVertexRemapToHistories(histories, remapAtAnchorOnly, vertices, anchorTime, calendar, 'carveSeamAdded');
 
   // 4. 手順 0 で入れなかった切り口（`atAnchorOnly`）を、T に効いている隣の錨へ入れる。
   histories = insertSeamsAtAnchor(histories, atAnchorOnly, snapshot, anchorTime, calendar, root.snapMarks);
@@ -981,6 +982,7 @@ function insertSeamsIntoNeighbour(
       return anchorFor(features, store, history.featureId, anchorTime);
     },
     calendar,
+    'carveSeamAdded',
   );
   return { featureId: history.featureId, series: updatedSeries };
 }

@@ -733,7 +733,7 @@ describe('time-anchor + history undo/redo — seed 24003 in-place replace + laws
             initial,
             baseTime,
             () => makeAnchor(seed, `-rep-${seed}`),
-            cal,
+            cal, 'userEdit',
           );
 
           expect(next.entries.length).toBe(initial.entries.length);
@@ -810,9 +810,9 @@ describe('time-anchor + history undo/redo — seed 24003 in-place replace + laws
           }
 
           const make = () => makeAnchor(seed, `-idem-${seed}`);
-          const r1 = applyPastEdit(initial, target.start, make, cal);
+          const r1 = applyPastEdit(initial, target.start, make, cal, 'userEdit');
           expectAllInvariants(r1);
-          const r2 = applyPastEdit(r1, target.start, make, cal);
+          const r2 = applyPastEdit(r1, target.start, make, cal, 'userEdit');
           expectAllInvariants(r2);
           expect(viewSeries(r2)).toEqual(viewSeries(r1));
         },
@@ -1036,7 +1036,7 @@ describe('time-anchor + history undo/redo — seed 24004 multi-feature + inverse
             initial,
             at,
             () => createAnchor(insertedId, makeSnapshot(seed)),
-            cal,
+            cal, 'userEdit',
           );
           const present = inserted.entries.some((e) => e.anchor.id === insertedId);
           if (!present) {

@@ -33,6 +33,7 @@ import {
   normalizeSeries,
   resolveAt,
   withEntrySnapshot,
+  withWriteMark,
   endTime,
 } from '../domain/anchor-series';
 import type {
@@ -179,12 +180,13 @@ function runSetEndWithRestoreChoice(
   if (extended === null) return result;
   const later = laterDifferentParentOf(entries, index, intent.featureId, extended, calendar);
   if (later === null) return result;
-  const split = splitSeriesAt(result.series, intent.featureId, extended.start, calendar);
+  // 延ばした期間の所属はユーザーが選んだので、その年の記録は歴史の錨にする。
+  const split = splitSeriesAt(result.series, intent.featureId, extended.start, calendar, 'userEdit');
   const rewritten = split.entries.map((entry) => {
     if (compareTime(entry.start, extended.start, calendar) !== 0) return entry;
     if (!entry.anchor.snapshot.features.some((f) => f.id === intent.featureId)) return entry;
     return withEntrySnapshot(
-      entry,
+      withWriteMark(entry, 'userEdit'),
       createAnchorSnapshot(
         entry.anchor.snapshot.features.map((f) => {
           if (!isAreaFeature(f) || f.id !== intent.featureId) return f;

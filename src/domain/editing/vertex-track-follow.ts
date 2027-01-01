@@ -734,7 +734,7 @@ function followVertexTracksIn(
     const desired = alignSnapshotToTracks(base, tracks, year, calendar, true) ?? base;
     const at = resolveAt(out, year, calendar);
     if (at.kind !== 'present' || at.entry.anchor.snapshot === desired || snapshotsEqual(at.entry.anchor.snapshot, desired)) continue;
-    out = applyPastEdit(out, year, () => anchorFor(desired.features, desired.vertices, featureId, year), calendar);
+    out = applyPastEdit(out, year, () => anchorFor(desired.features, desired.vertices, featureId, year), calendar, 'vertexTrackFollowed');
   }
   return out;
 }

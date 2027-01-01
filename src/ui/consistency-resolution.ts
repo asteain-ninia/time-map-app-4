@@ -182,7 +182,7 @@ function withShapeBeforeTrim(
     return live !== undefined && !samePointAcrossSeam(live.coordinate, v.coordinate);
   })) return undefined;
   const histories = reshapeInOwnHistory(
-    work.histories, adjust.id, time, withShapeOf(raw), bodies, calendar,
+    work.histories, adjust.id, time, withShapeOf(raw), bodies, calendar, 'overlapTrimmed',
   );
   return histories === undefined ? undefined : { ...work, histories };
 }
@@ -448,7 +448,7 @@ export function applyResolutionAt(
       // 残す面どうしの共有辺にできた切り口は、次の引き算で削る面の輪から消えても、両側で共有する。
       // 途中の形は辺を探すためだけに使い、追従させない。
       if (sharedBorders.has(priority.id)) {
-        const interim = reshapeInOwnHistory(bordered.histories, adjustId, time, withShapeOf(adjust), built.vertices, calendar);
+        const interim = reshapeInOwnHistory(bordered.histories, adjustId, time, withShapeOf(adjust), built.vertices, calendar, 'overlapTrimmed');
         if (interim === undefined) return undefined;
         bordered = yield* shareTrimmedCorners(bordered, { ...bordered, histories: interim }, adjustId, priority.id, time);
       }
@@ -458,7 +458,7 @@ export function applyResolutionAt(
     const bodies = referencedVertexBodies(trimmed, vertices);
     // 削る面自身の歴史の、その年の錨だけを書き換える（無ければ挿入する）。より古い年の形は
     // 変えない。その年に面が存在しなければ却下する。
-    const histories = reshapeInOwnHistory(bordered.histories, adjustId, time, withShapeOf(trimmed), bodies, calendar);
+    const histories = reshapeInOwnHistory(bordered.histories, adjustId, time, withShapeOf(trimmed), bodies, calendar, 'overlapTrimmed');
     if (histories === undefined) return undefined;
     // 東西の端をつないだ断片は、元の輪の切れ目を通らない。全部引いて確かめた並びを、追従による
     // 移動の比較の元にする。途中で一周の輪や 2 つの輪になってからつながることもあるので、直前の形で
@@ -2114,7 +2114,7 @@ function splitAtStops(state: DomainRoot, adjustId: FeatureId, times: readonly Ti
     if (found === undefined) continue;
     const end = stopOf(found.history.featureId, time);
     if (end === null) continue;
-    const split = splitSeriesAt(found.history.series, found.history.featureId, end, calendar);
+    const split = splitSeriesAt(found.history.series, found.history.featureId, end, calendar, 'overlapTrimmed');
     if (split === found.history.series) continue;
     const history: FeatureHistory = { featureId: found.history.featureId, series: split };
     work = { ...work, histories: work.histories.map((h, i) => (i === found.index ? history : h)) };

@@ -353,7 +353,7 @@ describe('問 2 の段 Q2-12b: 州が居なくなった前の側の年の土地�
     // B の 1500 年の集約地物の歴史の錨を 1700 年で割った、同じ中身の 2 本を持つ記録（前の操作が残した形）。
     const root: DomainRoot = {
       ...moved,
-      histories: moved.histories.map((h) => (h.featureId === fid('B') ? { featureId: h.featureId, series: splitSeriesAt(h.series, h.featureId, Y(1700), calendar) } : h)),
+      histories: moved.histories.map((h) => (h.featureId === fid('B') ? { featureId: h.featureId, series: splitSeriesAt(h.series, h.featureId, Y(1700), calendar, 'userEdit') } : h)),
     };
     expect(anchorYears(root, 'B')).toEqual([0, 1500, 1700]);
     const started = createLiveIntervalBinding(accessOf(root)).start(buildDeleteAnchorIntent(fid('B'), anchorIdOf(root, 'B', 1500)));
@@ -813,7 +813,7 @@ describe('すぐ前と中身が同じになった歴史の錨を消す（所有�
     const root = createAnchorHere(country(), 'P', 1200);
     const before = root.histories[0]!.series;
     expect(absorbRepeatedAnchors(before, fid('P'), calendar, before)).toBe(before);
-    const split = splitSeriesAt(before, fid('P'), Y(1300), calendar);
+    const split = splitSeriesAt(before, fid('P'), Y(1300), calendar, 'userEdit');
     expect(split.entries).toHaveLength(3);
     expect(absorbRepeatedAnchors(split, fid('P'), calendar, before)).toEqual(before);
   });

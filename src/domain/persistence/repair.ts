@@ -8,6 +8,7 @@ import {
   resolveAt,
   withUniqueAnchorId,
   copyAnchorEntry,
+  splitOffEntry,
   withEntrySnapshot,
   type AnchorEntry,
 } from '../anchor-series';
@@ -482,7 +483,11 @@ function reconcileVertexCoordinates(project: DomainProject, calendar: Calendar):
                 [...history.series.entries, ...out],
                 createAnchor(deriveAnchorId(history.featureId, piece.time), snapshot),
               );
-        out.push(copyAnchorEntry(entry, anchor, i === 0 ? entry.start : piece.time, next === undefined ? entry.end : next.time));
+        const end = next === undefined ? entry.end : next.time;
+        // 元の年の片は元の印のまま。割ってできた片の印は、理由の表で決める。
+        out.push(i === 0
+          ? copyAnchorEntry(entry, anchor, entry.start, end)
+          : splitOffEntry('coordinateRepaired', entry, anchor, piece.time, end));
       });
     }
     if (!touched) return history;

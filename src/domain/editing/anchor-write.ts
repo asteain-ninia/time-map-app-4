@@ -13,6 +13,7 @@ import {
   type AnchorSeries,
   type Resolution,
 } from '../anchor-series';
+import type { WriteReason } from '../anchor-write-reason';
 import { compare as compareTime } from '../time/normalized';
 import type { Calendar } from '../time/calendar';
 import type { TimePoint } from '../time/time-point';
@@ -63,6 +64,8 @@ export function withHistories(
  * `at` に地物が存在しなければ undefined。存在するかの検査（`checkTimeOverExisting`）より前に
  * 試しの確定を作るので、存在しない地物の提案もここへ来る。例外にすると、「その年には
  * 存在しない」の断りが「内部エラー」に変わる。
+ *
+ * `reason` は書き込む理由（ユーザーが形を変える地物か、アプリが削る面か）。
  */
 export function reshapeInOwnHistory(
   histories: readonly FeatureHistory[],
@@ -71,6 +74,7 @@ export function reshapeInOwnHistory(
   reshape: (feature: Feature) => Feature,
   pool: readonly Vertex[],
   calendar: Calendar,
+  reason: WriteReason,
 ): FeatureHistory[] | undefined {
   const found = findHistoryIn(histories, featureId);
   const before = found === undefined ? undefined : recordInSeriesAt(found.history.series, featureId, at, calendar)?.feature;
@@ -89,6 +93,7 @@ export function reshapeInOwnHistory(
       return anchorFor(features, vertices, featureId, at);
     },
     calendar,
+    reason,
   );
   return histories.map((h, i) => (i === found.index ? { featureId, series } : h));
 }
@@ -113,7 +118,7 @@ export function remapVertexStore(
 
 /**
  * 地物を、`anchorTime` に効いている錨の記録に書く。錨に無ければ足す。`extraVertices` は、
- * 新しい形が引く頂点。
+ * 新しい形が引く頂点。`reason` は書き込む理由。
  */
 export function rewriteFeatureSnapshotAtTime(
   histories: readonly FeatureHistory[],
@@ -122,6 +127,7 @@ export function rewriteFeatureSnapshotAtTime(
   extraVertices: readonly Vertex[],
   anchorTime: TimePoint,
   calendar: Calendar,
+  reason: WriteReason,
 ): readonly FeatureHistory[] {
   const found = findHistoryIn(histories, featureId);
   if (found === undefined) return histories;
@@ -140,6 +146,7 @@ export function rewriteFeatureSnapshotAtTime(
       return anchorFor(features, store, history.featureId, anchorTime);
     },
     calendar,
+    reason,
   );
   return histories.map((h, i) =>
     i === index ? { featureId: history.featureId, series: updatedSeries } : h,
