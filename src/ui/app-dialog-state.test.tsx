@@ -1547,19 +1547,29 @@ describe('B405: 点を打っている間の、編集メニューの「元に戻�
     await app.flush();
   };
 
-  it('追加: 履歴が空でも項目が有効で、点が 1 つ戻る（確定操作は取り消されない）', async () => {
+  it('追加: 確定操作がある状態でも項目が有効で、点が 1 つ戻るだけで確定操作は取り消されない', async () => {
     const app = await mount(quietWorld());
     await startEditing(app, 1150, 'a');
+    // 取り消せる確定操作を 1 件作ってから点を打つ。
+    const before = serialize(app.store.getState().domain);
+    await app.key('k', { ctrlKey: true, code: 'KeyK' });
+    const committed = serialize(app.store.getState().domain);
+    expect(committed).not.toEqual(before);
+    expect(app.text('app-can-undo')).toBe('1');
     await app.click('tool-add.area');
     await app.tap('add-input-layer', 30, 15);
     await app.tap('add-input-layer', 35, 15);
     expect(app.text('add-vertex-count')).toBe('2');
-    expect(app.text('app-can-undo')).toBe('0');
+    expect(app.text('app-can-undo')).toBe('1');
     await undoFromMenu(app);
     expect(app.text('add-vertex-count')).toBe('1');
+    expect(serialize(app.store.getState().domain)).toEqual(committed);
+    expect(app.text('app-can-undo')).toBe('1');
     expect(app.text('app-can-redo')).toBe('0');
     await undoFromMenu(app);
     expect(app.text('add-vertex-count')).toBe('0');
+    expect(serialize(app.store.getState().domain)).toEqual(committed);
+    expect(app.text('app-can-undo')).toBe('1');
     expect(app.text('app-can-redo')).toBe('0');
   });
 
