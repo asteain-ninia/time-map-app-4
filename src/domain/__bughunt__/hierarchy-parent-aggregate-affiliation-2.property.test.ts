@@ -63,7 +63,6 @@ describe(`affiliation — picker ⇔ confirm single-source (seed=${SEED3})`, () 
         if (target === undefined) return;
 
         for (const cand of st.features.map((f) => f.id)) {
-          // The single-source predicate verdict (what the picker used).
           const verdict = isLegalNewParent(forest, target, cand);
 
           const idState = createIdGeneratorState(0, st.idCounter);
@@ -75,7 +74,6 @@ describe(`affiliation — picker ⇔ confirm single-source (seed=${SEED3})`, () 
           );
 
           if (verdict.ok) {
-            // (a) listed: must not be rejected for a CANDIDATE-predicate reason.
             if (result.status !== 'proposal') {
               expect(
                 CANDIDATE_REJECTS.has(result.kind),
@@ -88,7 +86,6 @@ describe(`affiliation — picker ⇔ confirm single-source (seed=${SEED3})`, () 
             );
             }
           } else {
-            // (b) hidden: must NOT commit (the back-door is closed).
             expect(
               result.status,
               `hidden candidate ${cand} committed (back-door)`,
@@ -101,21 +98,8 @@ describe(`affiliation — picker ⇔ confirm single-source (seed=${SEED3})`, () 
   });
 });
 
-// ===========================================================================
-// §10. TEMPORAL RESOLUTION: resolveAt order-coherence + applyPastEdit identity.
-//
-// resolveAt and applyPastEdit are NOT exercised by §1..§8. Here a parallel
-// anchor series rides committed affiliation states, and we assert:
-//   (a) resolveAt at each entry's OWN start returns that very entry (start is
-//       inclusive; INV-1 ascending guarantees uniqueness) — unless the entry's
-//       own bounded end makes it instantly absent, which our snapshots never set;
-//   (b) resolveAt strictly BEFORE the first start is `absent` (existence not yet
-//       begun);
-//   (c) applyPastEdit at an EXISTING start REPLACES (count unchanged) and a
-//       second identical applyPastEdit is idempotent in count;
-//   (d) applyPastEdit at a NEW (later) start INSERTS exactly one anchor and the
-//       new start resolves to the freshly-inserted anchor.
-// ===========================================================================
+// resolveAt / applyPastEdit: snapshots never set a bounded end, so an entry is
+// present at its own start.
 
 describe(`affiliation — resolveAt coherence + applyPastEdit identity (seed=${SEED3})`, () => {
   it('resolveAt agrees with ascending order; applyPastEdit replace/insert behave', () => {
@@ -141,7 +125,6 @@ describe(`affiliation — resolveAt coherence + applyPastEdit identity (seed=${S
           const series = normalizeSeries(entries, CAL);
           assertAscendingUnique(series);
 
-          // (a) each entry's own start resolves to that entry.
           for (const e of series.entries) {
             const r = resolveAt(series, e.start, CAL);
             expect(r.kind, `resolveAt absent at own start ${e.start.year}`).toBe('present');
@@ -150,12 +133,10 @@ describe(`affiliation — resolveAt coherence + applyPastEdit identity (seed=${S
             }
           }
 
-          // (b) before the first start: absent.
           const firstStart = series.entries[0]!.start.year;
           const before = resolveAt(series, timePointYear(firstStart - 1), CAL);
           expect(before.kind, 'resolveAt before first start not absent').toBe('absent');
 
-          // (c) applyPastEdit at an EXISTING start: replace, count unchanged + idempotent.
           const targetEntry = series.entries[0]!;
           const replSnap = createAnchorSnapshot(st.features, st.store);
           const makeRepl = () => createAnchor(targetEntry.anchor.id, replSnap);
@@ -169,7 +150,6 @@ describe(`affiliation — resolveAt coherence + applyPastEdit identity (seed=${S
             afterReplace.entries.length,
           );
 
-          // (d) applyPastEdit at a NEW (strictly later) start: insert exactly one.
           const lastStart = series.entries[series.entries.length - 1]!.start.year;
           const newStart = timePointYear(lastStart + 100);
           const newAnchorId = asAnchorId(`a-new-${idx}`);
@@ -198,17 +178,8 @@ describe(`affiliation — resolveAt coherence + applyPastEdit identity (seed=${S
   });
 });
 
-// ===========================================================================
-// §11. MULTI-TARGET FEDERATE ∘ DE-FEDERATE inverse (連邦化∘逆 round-trip).
-//
-// Federate >=2 existing top-level roots under a NEW common top (create→NewTop),
-// then de-federate every original target back to `none`. After the round-trip:
-//   - every original target is top-level again (parentId === undefined);
-//   - the federation root auto-disappears once it loses all sub-regions (FR-35
-//     sweep+prune); it must NOT linger as an empty aggregate;
-//   - the surviving feature set is structurally valid throughout.
-// §1..§8 federate but never de-federate, so this closes a NEW inverse pair.
-// ===========================================================================
+// Federate roots under a new common top, then de-federate every original target
+// back to `none`; the federation root disappears once it loses all sub-regions.
 
 describe(`affiliation — federate ∘ de-federate inverse (seed=${SEED3})`, () => {
   it('federating N roots then de-federating each to none restores all to top-level', () => {
@@ -219,8 +190,7 @@ describe(`affiliation — federate ∘ de-federate inverse (seed=${SEED3})`, () 
           store: store(initial),
           idCounter: 900,
         };
-        // Pick two DISTINCT top-level roots (aggregates) with compatible periods
-        // so the federation's existence guard never rejects the setup.
+        // Compatible periods keep the federation's existence guard from rejecting the setup.
         const roots = st.features.filter((f) => f.parentId === undefined);
         if (roots.length < 2) return;
         const a = roots[aWhich % roots.length]!;
@@ -241,7 +211,6 @@ describe(`affiliation — federate ∘ de-federate inverse (seed=${SEED3})`, () 
         ];
         if (targetLeaves.length < 2) return;
 
-        // op: federate a + b under a fresh NewTop.
         const fed = applyAffCmd(st, {
           t: 'federate',
           aWhich: st.features.indexOf(a),
@@ -253,13 +222,11 @@ describe(`affiliation — federate ∘ de-federate inverse (seed=${SEED3})`, () 
         assertFeatureSetInvariants(st.features, st.store);
         expect(fed.proposal.createdIds.length, 'federate minted no root').toBeGreaterThan(0);
         const fedRoot = fed.proposal.createdIds[fed.proposal.createdIds.length - 1]!;
-        // Every original leaf now sits (transitively) under the federation root.
         for (const lid of targetLeaves) {
           const lf = st.features.find((f) => f.id === lid);
           expect(lf, `leaf ${lid} vanished after federate`).toBeDefined();
         }
 
-        // 逆op: de-federate every original leaf back to `none` (top-level).
         for (const lid of targetLeaves) {
           const idx = st.features.findIndex((f) => f.id === lid);
           if (idx < 0) continue;
@@ -269,13 +236,11 @@ describe(`affiliation — federate ∘ de-federate inverse (seed=${SEED3})`, () 
           assertFeatureSetInvariants(st.features, st.store);
         }
 
-        // After the round-trip: every original leaf is top-level again.
         for (const lid of targetLeaves) {
           const lf = st.features.find((f) => f.id === lid);
           expect(lf, `leaf ${lid} missing after de-federate`).toBeDefined();
           expect(lf?.parentId, `leaf ${lid} still parented after de-federate`).toBe(undefined);
         }
-        // The federation root must have auto-disappeared (it lost all sub-regions).
         const rootStillThere = st.features.some((f) => f.id === fedRoot);
         expect(rootStillThere, 'federation root lingered as empty aggregate').toBe(false);
       }),
@@ -284,15 +249,8 @@ describe(`affiliation — federate ∘ de-federate inverse (seed=${SEED3})`, () 
   });
 });
 
-// ===========================================================================
-// §12. PICKER ⊇ COMMIT over the heterogeneous-period model.
-//
-// On the het model (per-leaf independent periods), drive a real `existing`
-// command for a random leaf/parent pair and assert: whenever it COMMITS, the
-// chosen parent was a LISTED candidate (the picker would never have hidden a
-// parent the commit accepts). A commit through a hidden parent is a back-door
-// single-source violation distinct from §9 (different model + commit-first).
-// ===========================================================================
+// Het model: per-leaf independent periods. Commit-first: a committed parent
+// must have been a listed candidate.
 
 describe(`affiliation — committed parent was always a listed candidate (seed=${SEED3})`, () => {
   it('het model: every committed existing-parent was a picker candidate', () => {
@@ -335,10 +293,6 @@ describe(`affiliation — committed parent was always a listed candidate (seed=$
   });
 });
 
-// ===========================================================================
-// §13. DEEP (3-level) stateful drive + subtree integrity.
-// ===========================================================================
-
 describe(`affiliation — deep 3-level invariants + subtree integrity (seed=${SEED4})`, () => {
   it('every invariant after every committed command; aggregate targets re-parent whole subtree', () => {
     fc.assert(
@@ -354,8 +308,6 @@ describe(`affiliation — deep 3-level invariants + subtree integrity (seed=${SE
           assertFeatureSetInvariants(st.features, st.store);
 
           for (const cmd of cmds) {
-            // Capture the would-be target's descendant leaves BEFORE the command so
-            // we can assert subtree integrity after an aggregate-target re-parent.
             const allIds = st.features.map((f) => f.id);
             let targetLeavesBefore: Set<FeatureId> | undefined;
             let targetId: FeatureId | undefined;
@@ -381,16 +333,13 @@ describe(`affiliation — deep 3-level invariants + subtree integrity (seed=${SE
               expect(present.has(id), `deleted ${id} still present`).toBe(false);
             }
 
-            // Subtree integrity: when an aggregate target with leaves was
-            // re-parented, EVERY leaf that was under it survives and is reachable
-            // (FR-48: the aggregate moves with all its sub-regions; no leaf is
-            // dropped or duplicated), so the full leaf SET is conserved.
+            // Subtree integrity: an aggregate moves with all its sub-regions, so every
+            // leaf under it before the command survives.
             if (
               targetId !== undefined &&
               targetLeavesBefore !== undefined &&
               targetLeavesBefore.size > 0 &&
-              // only meaningful when the target was a genuine aggregate (≥1 leaf
-              // that is not itself the target).
+              // Only when a leaf is not the target itself.
               !(targetLeavesBefore.size === 1 && targetLeavesBefore.has(targetId))
             ) {
               for (const lid of targetLeavesBefore) {
@@ -431,7 +380,6 @@ describe(`affiliation — full undo-stack rewind == identity (seed=${SEED4})`, (
             const preState = st.features;
             const command = affiliationSwapCommand(preState, applied.proposal);
             const exec = command.execute(preState);
-            // execute must reproduce the proposal's nextFeatures exactly.
             expect(
               featuresEqual(exec.state, committedFeatures(applied.proposal)),
               'execute != committedFeatures(proposal)',
@@ -442,11 +390,9 @@ describe(`affiliation — full undo-stack rewind == identity (seed=${SEED4})`, (
 
           if (stack.length === 0) return; // nothing committed: trivially identity.
 
-          // Rewind: pop in reverse. Each undo must land on that frame's preState.
           let cur: readonly Feature[] = stack[stack.length - 1]!.postState;
           for (let i = stack.length - 1; i >= 0; i -= 1) {
             const frame = stack[i]!;
-            // The current state must equal this frame's postState before undo.
             expect(
               featuresEqual(cur, frame.postState),
               `pre-undo state drift at frame ${i}`,
@@ -459,12 +405,10 @@ describe(`affiliation — full undo-stack rewind == identity (seed=${SEED4})`, (
             cur = undone.state;
           }
 
-          // After rewinding the whole stack we are byte-identical to the original.
           expect(featuresEqual(cur, original), 'full rewind != original baseline').toBe(true);
           expect(cur.length).toBe(original.length);
 
-          // And redoing the whole stack forward reproduces the final committed set
-          // WITHOUT re-minting ids (教訓 5.20).
+          // Redo reproduces the final committed set without re-minting ids.
           const finalPost = stack[stack.length - 1]!.postState;
           let fwd: readonly Feature[] = cur;
           for (const frame of stack) {
@@ -478,16 +422,7 @@ describe(`affiliation — full undo-stack rewind == identity (seed=${SEED4})`, (
   });
 });
 
-// ===========================================================================
-// §15. DE-NEST-TO-TOP: `none` on an INTERMEDIATE aggregate, then back.
-//
-// Take a sub-aggregate (has a grandparent AND owns leaves). Re-affiliate it to
-// `none`. 移すのは選んだ集約地物そのもの（FR-48）なので、集約地物が最上位になり、その下位領域は集約地物の下に残る。
-// The key contracts:
-//   - after `none`, the sub-aggregate survives and is top-level;
-//   - every direct child is still parented under it, and no descendant leaf vanishes;
-//   - the committed forest is valid (派生集約=子の和 included).
-// ===========================================================================
+// 移すのは選んだ集約地物そのものなので、最上位になり、その下位領域は集約地物の下に残る。
 
 describe(`affiliation — de-nest intermediate aggregate to top-level (seed=${SEED4})`, () => {
   it('none on a sub-aggregate makes it top-level with its children still under it', () => {
@@ -499,7 +434,6 @@ describe(`affiliation — de-nest intermediate aggregate to top-level (seed=${SE
           idCounter: 8000,
         };
         const forest0 = buildForest(st.features);
-        // sub-aggregates: have a parent (grandparent) AND have children (leaves).
         const subAggs = st.features.filter(
           (f) =>
             f.parentId !== undefined &&
@@ -530,15 +464,8 @@ describe(`affiliation — de-nest intermediate aggregate to top-level (seed=${SE
   });
 });
 
-// ===========================================================================
-// §16. CYCLE-ATTEMPT GUARD: re-parenting a feature under its own descendant.
-//
-// For any feature X with at least one descendant D, an `existing` command that
-// makes D the new parent of X would create a cycle. The guard (教訓 5.22 /
-// isLegalNewParent) MUST reject this — it must never produce a proposal. We try
-// EVERY (ancestor, descendant) pair and assert no commit; when it rejects with a
-// machine-readable kind it must be the Cycle reason, never a silent acceptance.
-// ===========================================================================
+// Re-parenting X under its descendant D would create a cycle; the guard
+// (isLegalNewParent) must reject it with the Cycle reason.
 
 describe(`affiliation — cycle attempts are always rejected (seed=${SEED4})`, () => {
   it('re-parenting a feature under any of its descendants never commits', () => {
@@ -549,7 +476,6 @@ describe(`affiliation — cycle attempts are always rejected (seed=${SEED4})`, (
           store: store(initial),
           idCounter: 9000,
         };
-        // Pick an ancestor X that actually has descendants.
         const withDesc = st.features.filter(
           (f) => descendantIds(st.features, f.id).size > 0,
         );
@@ -566,7 +492,6 @@ describe(`affiliation — cycle attempts are always rejected (seed=${SEED4})`, (
           { idState, now: makeNow(1), vertexStore: st.store },
         );
 
-        // The cycle-forming command must NEVER commit.
         expect(
           result.status,
           `cycle commit: re-parented ${x.id} under its descendant ${d}`,
@@ -580,15 +505,8 @@ describe(`affiliation — cycle attempts are always rejected (seed=${SEED4})`, (
   });
 });
 
-// ===========================================================================
-// §17. save∘load JSON identity over the 3-level committed set.
-//
-// Distinct from §8 (shallow het model): here a 3-level model with nested
-// aggregates is driven, then JSON round-tripped. direct children ORDER, derived areas,
-// and derived DEPTHS must all survive the round-trip byte-for-byte / value-for-
-// value. Nested aggregates exercise the round-trip of an aggregate whose own
-// children are aggregates (the depth-2 case §8 cannot reach).
-// ===========================================================================
+// 3-level model: nested aggregates exercise an aggregate whose own children
+// are aggregates.
 
 describe(`affiliation — deep save∘load identity (depths) (seed=${SEED4})`, () => {
   it('JSON round-trip preserves features, derived areas AND depths', () => {
@@ -614,9 +532,7 @@ describe(`affiliation — deep save∘load identity (depths) (seed=${SEED4})`, (
           const d0 = derivedDepths(f0);
           const d1 = derivedDepths(f1);
           for (const f of st.features) {
-            // derived depth preserved.
             expect(d1.get(f.id), `depth drift on ${f.id}`).toBe(d0.get(f.id));
-            // derived area preserved.
             const a = resolveFeatureArea(f0, st.store, f.id);
             const b = resolveFeatureArea(f1, st.store, f.id);
             expect(a.status).toBe(b.status);
