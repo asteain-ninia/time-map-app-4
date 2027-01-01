@@ -1,5 +1,5 @@
 // time-anchor-history-undo-redo の検査 1/3。全体の説明と共有の生成器は time-anchor-history-undo-redo.arbitraries.ts。
-// ファイル単位でしか並列に分配されないので割ってある（開発ガイド §1.12）。
+// ファイル単位でしか並列に分配されないので割ってある。
 
 import { describe, it } from 'vitest';
 
@@ -77,16 +77,14 @@ describe('time-anchor + history undo/redo — invariants under random edit strea
         anchorSeriesArb(cal),
         fc.array(actionArb, { maxLength: 24 }),
         (initial, actions) => {
-          // Sanity: the generator itself must produce a valid series.
           assertStepInvariants(initial);
 
           let history: History<AnchorSeries> = createHistory(initial, 50);
-          // A reference stack of the states we expect undo to walk back through.
           for (const action of actions) {
             if (action.t === 'edit' && action.op) {
               const before = history.state;
               const after = applyEdit(before, action.op);
-              if (after === undefined) continue; // rejected / no-op
+              if (after === undefined) continue;
               history = execute(
                 history,
                 makeSeriesCommand(action.op.kind, before, after),
@@ -109,17 +107,14 @@ describe('time-anchor + history undo/redo — invariants under random edit strea
       fc.property(anchorSeriesArb(cal), editOpArb, (initial, op) => {
         const history0 = createHistory(initial, 50);
         const after = applyEdit(history0.state, op);
-        if (after === undefined) return; // nothing to test for a rejected/no-op
+        if (after === undefined) return;
         const executed = execute(
           history0,
           makeSeriesCommand(op.kind, history0.state, after),
         ).history;
-        // post-execute state must equal the computed `after`.
         expect(viewSeries(executed.state)).toEqual(viewSeries(after));
         const undone = undo(executed).history;
-        // undo ∘ execute == identity
         expect(viewSeries(undone.state)).toEqual(viewSeries(initial));
-        // redo restores the post-execute state exactly.
         const redone = redo(undone).history;
         expect(viewSeries(redone.state)).toEqual(viewSeries(after));
       }),
@@ -173,11 +168,8 @@ describe('time-anchor + history undo/redo — invariants under random edit strea
   });
 
   it('op ∘ inverse-op == identity: setEnd(end) then setEnd(null) round-trips through normalize', () => {
-    // A targeted metamorphic law on the temporal axis: setting then clearing an
-    // end is a round-trip ONLY when the set is accepted and the normalized
-    // result preserves the original (no overrun-shortening side effect). We
-    // verify against the SINGLE source of truth (validateSeries) and structural
-    // equality of the cleared form vs the original entry's open-ended form.
+    // 終端を付けると、より新しい錨に合わせて短くされることがある。付けた終端を外せば、
+    // 元の開いた形に戻ることを見る。
     fc.assert(
       fc.property(
         anchorSeriesArb(cal),
@@ -185,19 +177,16 @@ describe('time-anchor + history undo/redo — invariants under random edit strea
         fc.integer({ min: -600, max: 600 }),
         (initial, targetN, endYear) => {
           const target = initial.entries[targetN % initial.entries.length]!;
-          // Establish a clean open-ended baseline for the target first.
           const cleared = setEnd(initial, target.anchor.id, null, cal);
           if (!cleared.ok) return;
           const base = cleared.series;
           const set = setEnd(base, target.anchor.id, timePointYear(endYear), cal);
-          if (!set.ok) return; // rejected end is out of scope for this law
+          if (!set.ok) return;
           expectAllInvariants(set.series);
           const recleared = setEnd(set.series, target.anchor.id, null, cal);
           expect(recleared.ok).toBe(true);
           if (recleared.ok) {
             expectAllInvariants(recleared.series);
-            // Clearing the end must yield a series structurally equal to the
-            // open-ended baseline (the set+clear pair is reversible).
             expect(viewSeries(recleared.series)).toEqual(viewSeries(base));
           }
         },
@@ -250,27 +239,18 @@ describe('time-anchor + history undo/redo — seed 4002 expansion', () => {
           const id = target.anchor.id;
 
           const moved = changeStart(initial, id, timePointYear(newYear), cal);
-          if (!moved.ok) return; // rejected move is out of scope
+          if (!moved.ok) return;
           expectAllInvariants(moved.series);
 
-          // Move the SAME anchor back to its original start.
           const back = changeStart(moved.series, id, originalStart, cal);
           if (!back.ok) return;
           expectAllInvariants(back.series);
 
-          // changeStart auto-reorganizes via normalization (§5.6 「短縮」):
-          // moving the target THROUGH a bounded neighbor permanently shortens
-          // that neighbor's end, and a keep-last collision can drop an entry.
-          // Both are destructive and NOT undone by moving the target back, so
-          // the round-trip is an identity ONLY when the forward move left every
-          // OTHER entry (by id → start/end) byte-identical. We verify that
-          // precondition directly against the forward result rather than via a
-          // coarse count check (a count-preserving move can still shorten a
-          // neighbor — see the 4002 counterexample that motivated this guard).
+          // changeStart で隣の錨を越えて動かすと、その錨の終端が短くなったり記録が落ちたりして、
+          // 戻しても元に戻らない。そのため、対象以外が全て同じ場合にだけ、戻した結果が元と
+          // 等しいことを見る。数だけでは、数が同じまま隣が短くなる場合を見逃す。
           const othersUnchanged = nonTargetEntriesEqual(initial, moved.series, id);
           if (othersUnchanged) {
-            // Target untouched elsewhere ⇒ moving it back must restore the
-            // exact original series (full reversibility on the temporal axis).
             expect(readSeries(back.series)).toEqual(readSeries(initial));
           }
         },
@@ -322,13 +302,10 @@ describe('time-anchor + history undo/redo — seed 4002 expansion', () => {
               makeSeriesCommand(op.kind, before, after),
             ).history;
             const postExecute = executed.state;
-            // undo then redo must reproduce the exact post-execute state, and
-            // the intermediate undo must reproduce the exact pre-execute state.
             const undone = undo(executed).history;
             expect(viewSeries(undone.state)).toEqual(viewSeries(before));
             const redone = redo(undone).history;
             expect(viewSeries(redone.state)).toEqual(viewSeries(postExecute));
-            // continue the stream from the redone (== post-execute) history.
             history = redone;
             assertStepInvariants(history.state);
           }
@@ -362,7 +339,7 @@ describe('time-anchor + history undo/redo — seed 24002 bounded-limit + model',
     fc.assert(
       fc.property(
         anchorSeriesArb(cal),
-        fc.integer({ min: 1, max: 4 }), // SMALL limit so trimming is common
+        fc.integer({ min: 1, max: 4 }), // 小さい上限にして、より古い取り消し単位が落ちる場面を多くする
         fc.array(boundedActionArb, { maxLength: 40 }),
         (initial, limit, actions) => {
           assertStepInvariants(initial);
@@ -373,7 +350,6 @@ describe('time-anchor + history undo/redo — seed 24002 bounded-limit + model',
             redo: [],
             limit: Math.max(1, Math.floor(limit)),
           };
-          // The clamped limit the production history actually uses.
           expectHistoryMatchesModel(history, model);
 
           for (const action of actions) {
@@ -396,9 +372,7 @@ describe('time-anchor + history undo/redo — seed 24002 bounded-limit + model',
               history = withLimit(history, action.limit);
               model = modelWithLimit(model, action.limit);
             }
-            // Production history and reference model must agree at every step…
             expectHistoryMatchesModel(history, model);
-            // …and the reachable series must satisfy the whole contract.
             assertStepInvariants(history.state);
           }
         },
@@ -408,11 +382,8 @@ describe('time-anchor + history undo/redo — seed 24002 bounded-limit + model',
   });
 
   it('FR-74: after overflowing the limit, undoing the WHOLE retained stack lands on the oldest retained pre-state', () => {
-    // When more edits are executed than the limit allows, the oldest undo units
-    // are dropped, so "undo everything possible" must NOT return to the original
-    // root — it must return to the `before` state of the OLDEST RETAINED edit.
-    // The reference model computes that target independently; a trim bug (wrong
-    // end trimmed, off-by-one) would make the two disagree.
+    // 上限を越えると、より古い取り消し単位から落ちる。残った分を全て取り消しても元には戻らず、
+    // 残った中で最も古い編集の直前の状態に戻る。モデルと比べ、落とす側や数のずれを見る。
     fc.assert(
       fc.property(
         anchorSeriesArb(cal),
@@ -434,21 +405,17 @@ describe('time-anchor + history undo/redo — seed 24002 bounded-limit + model',
             model = modelExecute(model, viewSeries(before), viewSeries(after));
           }
           const retained = model.undo.length;
-          // Drain the entire retained undo stack.
           for (let i = 0; i < retained; i += 1) {
             history = undo(history).history;
             model = modelUndo(model);
           }
           expectHistoryMatchesModel(history, model);
           assertStepInvariants(history.state);
-          // After draining, the model's current is the `before` of the oldest
-          // retained edit (or the root if nothing was ever pushed).
           const expectedFloor =
             model.undo.length === 0 && retained === 0
               ? viewSeries(initial)
               : model.current;
           expect(viewSeries(history.state)).toEqual(expectedFloor);
-          // A further undo is a no-op (stack is empty).
           const extra = undo(history).history;
           expect(viewSeries(extra.state)).toEqual(viewSeries(history.state));
           expect(extra.undoStack.length).toBe(history.undoStack.length);
@@ -459,17 +426,11 @@ describe('time-anchor + history undo/redo — seed 24002 bounded-limit + model',
   });
 
   it('composite command of an edit-chain is ONE indivisible undo unit (FR-73/FR-94)', () => {
-    // Bundle a chain of accepted edits into a single composite. Executing it must
-    // move the series to the post-chain state in ONE history entry; undo must
-    // jump back to the pre-composite series in ONE step (never an intermediate
-    // sub-edit), and redo must restore the post-chain series in ONE step.
     fc.assert(
       fc.property(
         anchorSeriesArb(cal),
         fc.array(editOpArb, { minLength: 1, maxLength: 6 }),
         (initial, ops) => {
-          // Build the chain of sub-commands by folding the edits, skipping
-          // rejected / no-op ones so every sub-command is a real change.
           const subCommands: Command<AnchorSeries>[] = [];
           let cursor = initial;
           for (const op of ops) {
@@ -478,26 +439,23 @@ describe('time-anchor + history undo/redo — seed 24002 bounded-limit + model',
             subCommands.push(makeSeriesCommand(op.kind, cursor, after));
             cursor = after;
           }
-          if (subCommands.length === 0) return; // nothing to bundle
+          if (subCommands.length === 0) return;
           const postChain = cursor;
 
           const composite = createCompositeCommand('bughunt/edit-chain', subCommands);
           let history = createHistory(initial, 10);
 
           history = execute(history, composite).history;
-          // ONE undo unit for the whole chain.
           expect(history.undoStack.length).toBe(1);
           expect(viewSeries(history.state)).toEqual(viewSeries(postChain));
           assertStepInvariants(history.state);
 
-          // Undo: ONE step back to the exact pre-composite series.
           const undone = undo(history).history;
           expect(undone.undoStack.length).toBe(0);
           expect(undone.redoStack.length).toBe(1);
           expect(viewSeries(undone.state)).toEqual(viewSeries(initial));
           assertStepInvariants(undone.state);
 
-          // Redo: ONE step forward to the exact post-chain series.
           const redone = redo(undone).history;
           expect(viewSeries(redone.state)).toEqual(viewSeries(postChain));
           assertStepInvariants(redone.state);
@@ -657,13 +615,10 @@ describe('time-anchor + history undo/redo — seed 24001 mixed-granularity expan
             const after = applyMixedEdit(s, op);
             if (after !== undefined) s = after;
           }
-          // Series invariants hold on the reachable state…
           expectAllInvariants(s);
-          // …and resolveAt is selection-valid at every probe (incl. off-anchor).
           for (const probe of probes) {
             expectProbeSelectionValid(s, probe);
           }
-          // Plus the standard at-start selection-validity.
           expectSelectionValid(s);
         },
       ),
@@ -700,7 +655,6 @@ describe('time-anchor + history undo/redo — seed 24001 mixed-granularity expan
         (initial, opA, opB) => {
           let history: History<AnchorSeries> = createHistory(initial, 50);
 
-          // First edit (A): need a real change to have something to undo.
           const afterA = applyMixedEdit(history.state, opA);
           if (afterA === undefined) return;
           history = execute(
@@ -709,18 +663,14 @@ describe('time-anchor + history undo/redo — seed 24001 mixed-granularity expan
           ).history;
           const stateAfterA = history.state;
 
-          // Undo A → back to root, A now sits on the redo stack.
           history = undo(history).history;
           expect(viewSeries(history.state)).toEqual(viewSeries(initial));
           expect(history.redoStack.length).toBe(1);
 
-          // Diverge: execute a DIFFERENT edit (B) from the root. Per FR-74 this
-          // must clear the redo stack entirely so the undone A can never be
-          // replayed onto the B branch.
+          // 取り消したあと別の編集をすると、やり直しの分は捨てられ、取り消した編集を
+          // 新しい側へ再生できない。
           const afterB = applyMixedEdit(history.state, opB);
           if (afterB === undefined) {
-            // B was a no-op/rejected from root; redo of A must still be possible
-            // and must restore exactly the post-A state (history still coherent).
             const redoneA = redo(history).history;
             expect(viewSeries(redoneA.state)).toEqual(viewSeries(stateAfterA));
             assertStepInvariants(redoneA.state);
@@ -731,17 +681,14 @@ describe('time-anchor + history undo/redo — seed 24001 mixed-granularity expan
             makeSeriesCommand(opB.kind, history.state, afterB),
           ).history;
 
-          // Redo stack dropped; state is the B branch and every invariant holds.
           expect(history.redoStack.length).toBe(0);
           expect(viewSeries(history.state)).toEqual(viewSeries(afterB));
           assertStepInvariants(history.state);
 
-          // A redo() now is a no-op (nothing to redo) — the stale A is gone.
           const afterRedoAttempt = redo(history).history;
           expect(viewSeries(afterRedoAttempt.state)).toEqual(viewSeries(afterB));
           assertStepInvariants(afterRedoAttempt.state);
 
-          // Undo of B returns to the root (single-step branch is coherent).
           const undoneB = undo(history).history;
           expect(viewSeries(undoneB.state)).toEqual(viewSeries(initial));
           assertStepInvariants(undoneB.state);
@@ -780,7 +727,7 @@ describe('time-anchor + history undo/redo — seed 24003 in-place replace + laws
         (initial, targetN, seed) => {
           assertStepInvariants(initial);
           const target = initial.entries[targetN % initial.entries.length]!;
-          const baseTime = target.start; // EXACT existing start ⇒ REPLACE branch.
+          const baseTime = target.start; // 既にある開始と一致するので置き換えになる
 
           const next = applyPastEdit(
             initial,
@@ -789,12 +736,10 @@ describe('time-anchor + history undo/redo — seed 24003 in-place replace + laws
             cal,
           );
 
-          // The REPLACE branch must preserve the entry COUNT (no insert).
           expect(next.entries.length).toBe(initial.entries.length);
           assertStepInvariants(next);
 
-          // The entry that owns baseTime must keep its start and end; only its
-          // snapshot may differ. Locate it by start (unique under INV-1).
+          // baseTime を持つ記録は開始と終端を保ち、写しだけが変わりうる。開始で探す（開始は重ならない）。
           const newTarget = next.entries.find(
             (e) => compare(e.start, baseTime, cal) === 0,
           );
@@ -811,7 +756,6 @@ describe('time-anchor + history undo/redo — seed 24003 in-place replace + laws
             }
           }
 
-          // Every OTHER entry (by start) is byte-identical (no neighbor touched).
           const otherKey = (s: AnchorSeries) =>
             JSON.stringify(
               s.entries
@@ -825,9 +769,7 @@ describe('time-anchor + history undo/redo — seed 24003 in-place replace + laws
             );
           expect(otherKey(next)).toBe(otherKey(initial));
 
-          // Drive through the dual-stack history: execute, undo (restores the
-          // ORIGINAL snapshot exactly), redo (restores the replacement).
-          if (seriesViewEqual(next, initial)) return; // identical snapshot ⇒ no-op
+          if (seriesViewEqual(next, initial)) return;
           let history = createHistory(initial, 20);
           history = execute(
             history,
@@ -856,7 +798,6 @@ describe('time-anchor + history undo/redo — seed 24003 in-place replace + laws
           const target = initial.entries[targetN % initial.entries.length]!;
           const id = target.anchor.id;
 
-          // setEnd(null) idempotency.
           const c1 = setEnd(initial, id, null, cal);
           expect(c1.ok).toBe(true);
           if (c1.ok) {
@@ -864,14 +805,10 @@ describe('time-anchor + history undo/redo — seed 24003 in-place replace + laws
             const c2 = setEnd(c1.series, id, null, cal);
             expect(c2.ok).toBe(true);
             if (c2.ok) {
-              // Clearing an already-open end must be a structural no-op.
               expect(viewSeries(c2.series)).toEqual(viewSeries(c1.series));
             }
           }
 
-          // In-place pastEdit idempotency: replacing the snapshot at an existing
-          // start with the SAME factory twice yields the same series the first
-          // replace produced (a second identical replace is a no-op).
           const make = () => makeAnchor(seed, `-idem-${seed}`);
           const r1 = applyPastEdit(initial, target.start, make, cal);
           expectAllInvariants(r1);
@@ -887,7 +824,7 @@ describe('time-anchor + history undo/redo — seed 24003 in-place replace + laws
   it('no-resurrection: deleting an id then deleting it again rejects with anchorNotFound (seed 24003)', () => {
     fc.assert(
       fc.property(anchorSeriesArb(cal), fc.nat(), (initial, targetN) => {
-        // Need >= 2 entries so the first delete is allowed (INV-5 guard).
+        // 最初の削除を許すため、記録が2件以上要る。
         if (initial.entries.length < 2) return;
         const target = initial.entries[targetN % initial.entries.length]!;
         const id = target.anchor.id;
@@ -896,17 +833,14 @@ describe('time-anchor + history undo/redo — seed 24003 in-place replace + laws
         expect(first.ok).toBe(true);
         if (!first.ok) return;
         expectAllInvariants(first.series);
-        // The id must be GONE — no entry resolves to it.
         expect(first.series.entries.some((e) => e.anchor.id === id)).toBe(false);
 
-        // Deleting the same id again must be a clean rejection, never a silent
-        // misroute onto a different entry.
+        // 同じ id をもう一度消すと断られ、別の記録を消さない。
         const second = deleteAnchor(first.series, id, cal);
         expect(second.ok).toBe(false);
         if (!second.ok) {
           expect(second.reason.code).toBe('anchorNotFound');
         }
-        // The series is unchanged by the rejected second delete.
         expectAllInvariants(first.series);
       }),
       { seed: SEED_24003, numRuns: NUM_RUNS_24003 },
@@ -920,8 +854,7 @@ describe('time-anchor + history undo/redo — seed 24003 in-place replace + laws
         fc.nat(),
         fc.nat(),
         (initial, aN, bN) => {
-          // Need >= 3 entries so BOTH deletes are individually allowed (each
-          // delete keeps >= 1; with 3 entries deleting any 2 keeps >= 1).
+        // 2件消しても1件残るよう、最初に3件以上要る。
           if (initial.entries.length < 3) return;
           const n = initial.entries.length;
           const i = aN % n;
@@ -943,8 +876,6 @@ describe('time-anchor + history undo/redo — seed 24003 in-place replace + laws
 
           expectAllInvariants(ab2.series);
           expectAllInvariants(ba2.series);
-          // Delete is order-independent on the time axis: the two orders must
-          // produce the structurally-identical series.
           expect(viewSeries(ab2.series)).toEqual(viewSeries(ba2.series));
         },
       ),
@@ -971,7 +902,6 @@ describe('time-anchor + history undo/redo — seed 24003 in-place replace + laws
             assertStepInvariants(history.state);
           }
 
-          // Undo everything pushed ⇒ back to root.
           while (canUndo(history)) {
             history = undo(history).history;
           }
@@ -1030,7 +960,7 @@ describe('time-anchor + history undo/redo — seed 24004 multi-feature + inverse
               const before = history.state;
               const target = action.which === 'a' ? before.a : before.b;
               const edited = applyEdit(target, action.op);
-              if (edited === undefined) continue; // rejected / no-op
+              if (edited === undefined) continue;
               const after: SeriesPair =
                 action.which === 'a'
                   ? { a: edited, b: before.b }
@@ -1044,8 +974,6 @@ describe('time-anchor + history undo/redo — seed 24004 multi-feature + inverse
             } else {
               history = redo(history).history;
             }
-            // Both halves must independently satisfy the whole contract, and an
-            // edit to one feature must never have mutated the other.
             assertPairInvariants(history.state);
           }
         },
@@ -1072,14 +1000,12 @@ describe('time-anchor + history undo/redo — seed 24004 multi-feature + inverse
           let history: History<SeriesPair> = createHistory(initial, 50);
           history = execute(history, makePairCommand(`${which}:${op.kind}`, initial, after)).history;
 
-          // Post-execute: edited half advanced, OTHER half byte-identical.
           expect(viewPair(history.state)).toEqual(viewPair(after));
           const otherBefore = which === 'a' ? viewSeries(initial.b) : viewSeries(initial.a);
           const otherAfter =
             which === 'a' ? viewSeries(history.state.b) : viewSeries(history.state.a);
-          expect(otherAfter).toEqual(otherBefore); // no cross-feature bleed
+          expect(otherAfter).toEqual(otherBefore);
 
-          // undo restores BOTH halves exactly; redo re-advances both.
           const undone = undo(history).history;
           expect(viewPair(undone.state)).toEqual(viewPair(initial));
           const redone = redo(undone).history;
@@ -1099,8 +1025,7 @@ describe('time-anchor + history undo/redo — seed 24004 multi-feature + inverse
         (initial, year, seed) => {
           assertStepInvariants(initial);
           const at = timePointYear(year);
-          // Only the INSERT branch is in scope: skip when an entry already starts
-          // exactly at `at` (that is the REPLACE branch, covered by seed 24003).
+          // 既にある開始と一致する場合は置き換えになるので、ここでは入れない。
           const collides = initial.entries.some(
             (e) => compare(e.start, at, cal) === 0,
           );
@@ -1113,28 +1038,19 @@ describe('time-anchor + history undo/redo — seed 24004 multi-feature + inverse
             () => createAnchor(insertedId, makeSnapshot(seed)),
             cal,
           );
-          // Insert must have actually added the new id (no silent dedup loss).
           const present = inserted.entries.some((e) => e.anchor.id === insertedId);
           if (!present) {
-            // The only way an insert "vanishes" is a degenerate-drop in
-            // normalize (the inserted open-ended entry can never be degenerate),
-            // so this must not happen — assert it explicitly rather than skipping.
+            // 入れた id が無い場合を黙って飛ばさず、失敗として出す。開いた終端で入れた記録は、
+            // normalize で落とされる形にはならないはずである。
             expect(present).toBe(true);
             return;
           }
           expect(inserted.entries.length).toBe(initial.entries.length + 1);
           assertStepInvariants(inserted);
 
-          // §5.6「短縮」caveat (the SAME destructive auto-reorganization the 4002
-          // changeStart round-trip guards against): inserting at `at` between a
-          // bounded predecessor whose end OVERRUNS `at` and the next start
-          // permanently SHORTENS that predecessor's end to `at` (INV-2). Deleting
-          // the inserted anchor afterwards re-opens a gap but does NOT restore the
-          // shortened end, so insert∘delete is an identity ONLY when the insert
-          // left every PRE-EXISTING entry (by id → start/end) byte-identical. We
-          // verify that precondition directly against the forward result; when it
-          // does not hold, the shortening is correct (documented) behavior and the
-          // round-trip is legitimately not an identity — out of scope for this law.
+          // より古い錨の終端が at より新しい場合、at へ入れるとその終端が at まで短くなる。
+          // 入れた錨を消しても短くなった終端は戻らないため、既にある記録が全て同じ場合にだけ、
+          // 入れて消す往復が元に戻ることを見る。
           const originalKey = JSON.stringify(
             initial.entries.map((e) => ({ id: e.anchor.id, start: e.start, end: e.end })),
           );
@@ -1145,9 +1061,7 @@ describe('time-anchor + history undo/redo — seed 24004 multi-feature + inverse
           );
           const noNeighborShortened = originalKey === preservedKey;
 
-          // Inverse op: delete the exact inserted id. It must succeed (the series
-          // has >= 2 entries now). When no neighbor was shortened, it restores the
-          // original series structurally (op∘inverse-op == identity).
+          // 入れたあとは記録が2件以上あるので、入れた id の削除は通るはず。
           const back = deleteAnchor(inserted, insertedId, cal);
           expect(back.ok).toBe(true);
           if (back.ok) {
@@ -1156,10 +1070,9 @@ describe('time-anchor + history undo/redo — seed 24004 multi-feature + inverse
               expect(viewSeries(back.series)).toEqual(viewSeries(initial));
             }
           }
-          if (!noNeighborShortened) return; // shortening case: not an identity.
+          if (!noNeighborShortened) return;
 
-          // Drive the same insert/delete pair through the dual-stack history as a
-          // composite: ONE undo must jump from post-delete back to the original.
+          // 同じ入れて消す組を、1つの取り消し単位として履歴へ入れる。
           const cInsert = makeSeriesCommand('pastEdit-insert', initial, inserted);
           if (!back.ok) return;
           const cDelete = makeSeriesCommand('delete-inserted', inserted, back.series);
@@ -1169,8 +1082,7 @@ describe('time-anchor + history undo/redo — seed 24004 multi-feature + inverse
           ]);
           let history = createHistory(initial, 10);
           history = execute(history, composite).history;
-          // The net effect of insert+delete is identity, so the post-composite
-          // state equals the original — but it is still ONE undo unit.
+          // 入れて消すと元と同じ状態だが、取り消し単位は1つである。
           expect(history.undoStack.length).toBe(1);
           expect(viewSeries(history.state)).toEqual(viewSeries(initial));
           const undone = undo(history).history;
@@ -1189,7 +1101,6 @@ describe('time-anchor + history undo/redo — seed 24004 multi-feature + inverse
         fc.array(editOpArb, { minLength: 1, maxLength: 14 }),
         fc.array(fc.boolean(), { minLength: 1, maxLength: 40 }), // walk: true=redo,false=undo
         (initial, ops, walk) => {
-          // Build a straight line of states by executing the accepted edits.
           let history: History<AnchorSeries> = createHistory(initial, 200);
           const line: unknown[] = [viewSeries(initial)]; // line[k] = state at pointer k
           for (const op of ops) {
@@ -1199,12 +1110,11 @@ describe('time-anchor + history undo/redo — seed 24004 multi-feature + inverse
             history = execute(history, makeSeriesCommand(op.kind, before, after)).history;
             line.push(viewSeries(after));
           }
-          const top = line.length - 1; // current pointer == top of the line
-          if (top === 0) return; // nothing to walk
+          const top = line.length - 1;
+          if (top === 0) return;
 
-          // The current pointer equals undoStack depth; track it as we walk and
-          // assert the production state matches the recorded line state at every
-          // step. undo decrements (floored at 0), redo increments (capped at top).
+          // 現在の位置は取り消しの深さと等しい。取り消しで1つ減り（0で止まる）、
+          // やり直しで1つ増える（top で止まる）。
           let pointer = history.undoStack.length;
           expect(pointer).toBe(top);
           for (const goRedo of walk) {
@@ -1215,12 +1125,8 @@ describe('time-anchor + history undo/redo — seed 24004 multi-feature + inverse
               history = undo(history).history;
               pointer = Math.max(0, pointer - 1);
             }
-            // Production pointer (undo depth) and the model pointer must agree…
             expect(history.undoStack.length).toBe(pointer);
-            // …and the observable state must equal the independently-recorded
-            // state that occupies that pointer position on the line.
             expect(viewSeries(history.state)).toEqual(line[pointer]);
-            // The redo stack depth is the distance from the top.
             expect(history.redoStack.length).toBe(top - pointer);
             assertStepInvariants(history.state);
           }
@@ -1238,7 +1144,6 @@ describe('time-anchor + history undo/redo — seed 24004 multi-feature + inverse
         fc.integer({ min: 1, max: 8 }), // undos to populate a redo stack
         fc.array(fc.integer({ min: 1, max: 50 }), { minLength: 1, maxLength: 6 }), // limit walk
         (initial, ops, undoN, limitWalk) => {
-          // Start with a generous limit so the initial edits never trim.
           let history = createHistory(initial, 100);
           let model: Model = {
             current: viewSeries(initial),
@@ -1253,7 +1158,6 @@ describe('time-anchor + history undo/redo — seed 24004 multi-feature + inverse
             history = execute(history, makeSeriesCommand(op.kind, before, after)).history;
             model = modelExecute(model, viewSeries(before), viewSeries(after));
           }
-          // Populate a redo stack by undoing a few accepted edits.
           const pushed = history.undoStack.length;
           const undos = Math.min(pushed, undoN);
           for (let i = 0; i < undos; i += 1) {
@@ -1263,24 +1167,18 @@ describe('time-anchor + history undo/redo — seed 24004 multi-feature + inverse
           expectHistoryMatchesModel(history, model);
           const redoDepthBefore = history.redoStack.length;
 
-          // Now walk the limit up and down. Each withLimit must: trim only the
-          // OLDEST undo entries when the new limit is below the current undo
-          // depth, leave the undo stack alone when the limit grows, and NEVER
-          // touch the redo stack or the observable state.
+          // 上限を変えるときは、新しい上限が取り消しの深さより小さい場合に、より古い
+          // 取り消し単位だけを落とす。やり直しの分と現在の状態には触れない。
           for (const lim of limitWalk) {
             const stateBefore = viewSeries(history.state);
             history = withLimit(history, lim);
             model = modelWithLimit(model, lim);
             expectHistoryMatchesModel(history, model);
-            // withLimit never changes the current state…
             expect(viewSeries(history.state)).toEqual(stateBefore);
-            // …and never drops a redo entry (a limit change is not a new edit).
             expect(history.redoStack.length).toBe(redoDepthBefore);
             assertStepInvariants(history.state);
           }
 
-          // After all the limit churn, the retained undo stack must still undo
-          // coherently down to its (possibly trimmed) floor without throwing.
           const retained = history.undoStack.length;
           for (let i = 0; i < retained; i += 1) {
             history = undo(history).history;
@@ -1288,7 +1186,6 @@ describe('time-anchor + history undo/redo — seed 24004 multi-feature + inverse
             expectHistoryMatchesModel(history, model);
             assertStepInvariants(history.state);
           }
-          // A further undo is a no-op on the empty stack.
           const extra = undo(history).history;
           expect(extra.undoStack.length).toBe(0);
           expect(viewSeries(extra.state)).toEqual(viewSeries(history.state));
