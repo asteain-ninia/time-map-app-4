@@ -1,6 +1,3 @@
-import { useHistoryToolInput } from '../shell/history-tool-draft';
-import { DRAFT_DISCARD_STRINGS } from '../shell/strings';
-import { TOOL_ID } from '../shell/tools';
 // 所属変更のダイアログ。既存の上位領域に移す・新しい上位領域を作る・最上位にする、の 3 つから選ぶ。
 // 割譲や独立などの操作名は、説明文に添える。
 
@@ -48,6 +45,9 @@ import {
   useDirectDomainName,
 } from './DirectDomainNameField';
 import { describeOptionBarTarget } from '../shell/ToolOptionBar';
+import { useHistoryToolInput } from '../shell/history-tool-draft';
+import { DRAFT_DISCARD_STRINGS } from '../shell/strings';
+import { TOOL_ID } from '../shell/tools';
 import { formatThisTime, formatTimePoint } from '../timeline/time-display';
 
 import type { ReparentEmptiedNotice } from './carry-notice';
