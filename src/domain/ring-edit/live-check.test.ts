@@ -246,7 +246,10 @@ describe('描いている途中の知らせと確定（乱数）', () => {
       }),
       { numRuns: 3000 },
     );
-    for (const key of ['ok', 'closing', 'settled']) expect(seen.get(key), key).toBeGreaterThan(20);
+    // closing（閉じる線だけが反する形）は3000試行で平均約28件しか出ないので、
+    // ok・settled と同じ下限にせず、種をずらしても割れにくい所に置く。
+    for (const key of ['ok', 'settled']) expect(seen.get(key), key).toBeGreaterThan(20);
+    expect(seen.get('closing'), 'closing').toBeGreaterThan(10);
     const kinds = Object.values(RING_VIOLATION).filter((kind) => seen.has(kind));
     expect(kinds.length).toBeGreaterThanOrEqual(4);
   });
