@@ -571,7 +571,17 @@ describe('deleteRingAndReorganize: hole deletion', () => {
     const h1 = createHoleRing(rid('h1'), squareVertexIds('h'), rid('t1'));
     const t2 = createTerritoryRing(rid('t2'), squareVertexIds('e'), rid('h1'));
     const h2 = createHoleRing(rid('h2'), squareVertexIds('g'), rid('t2'));
-    const after = deleteRingAndReorganize(createShape([t1, h1, t2, h2]), rid('h1'));
+    const t3 = createTerritoryRing(rid('t3'), squareVertexIds('f'), rid('h2'));
+    const after = deleteRingAndReorganize(createShape([t1, h1, t2, h2, t3]), rid('h1'));
+    // h2 is lifted under t1 and t3 stays under h2, so both checks below run:
+    // a hole with a parent, and a territory with a parent.
+    expect(after.rings.map((r) => r.id).sort()).toEqual(['h2', 't1', 't3']);
+    expect(after.rings.filter((r) => r.kind === 'hole')).toHaveLength(1);
+    expect(
+      after.rings.filter((r) => r.kind === 'territory' && r.parentRingId !== undefined),
+    ).toHaveLength(1);
+    expect(after.rings.find((r) => r.id === 'h2')?.parentRingId).toBe('t1');
+    expect(after.rings.find((r) => r.id === 't3')?.parentRingId).toBe('h2');
     const ids = new Set(after.rings.map((r) => r.id));
     for (const r of after.rings) {
       if (r.kind === 'territory' && r.parentRingId !== undefined) {
