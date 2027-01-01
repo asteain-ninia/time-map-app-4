@@ -1,26 +1,9 @@
 // U23 — CROSS-LAYER INTEGRATION test (受け入れ基準 1 / 6 / 7).
-//
-// The other U23 tests cover the domain core and the hook in isolation. THIS test
-// is the layer-crossing verification: it mounts the
-// REAL shell chrome (AppShell + Toolbar) together with the REAL AddToolController
-// over ONE session store, and drives the whole add flow through the actual UI —
-// toolbar tool selection, the map-input layer, the complete button, the property
-// form, Escape / Ctrl+Z, and mode / tool switches — asserting that:
-//   - 受け入れ基準 1: selecting 点/線/面 → clicking → completing → the property
-//     form → save records the proposal at the current timeline time (the COMPLETE
-//     and SAVE triggers are wired and fire — 教訓 5.7);
-//   - 受け入れ基準 7: the property-form SAVE actually invokes the injected U13
-//     process-start adapter (a logic method existing but never called from the UI
-//     is caught here);
-//   - 受け入れ基準 6: the transient session is discarded on EVERY exit path —
-//     cancel→re-start, save(commit)→re-start, tool switch, mode switch — and the
-//     provisional render batch is pushed to the render sink and cleared on discard
-//     (render接続 + 教訓 5.2 全経路で破棄).
-//
-// This runs in jsdom (no Electron, no GUI): the renderer transform + draw sink are
-// faked so the test is deterministic and non-interactive, while the WIRING under
-// test is the production component graph, not a stand-in.
-
+// 実物の AppShell + Toolbar + AddToolController を 1 つの session store で組み、UI から
+// 点/線/面の選択→クリック→確定→素性入力→保存まで通す（COMPLETE/SAVE の接続、教訓 5.7。
+// SAVE が注入した U13 adapter を呼ぶことも見る）。
+// 一時 session は全ての出口（cancel・save・道具/モード切替）で捨て、仮表示の束も
+// render sink へ出して消す（教訓 5.2）。jsdom で、変換と draw sink だけ差し替える。
 
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
@@ -81,14 +64,11 @@ const committed: ProcessResult<S> = {
   command: noopCommand,
 };
 
-// Identity screen→world so a click at (lon*1, lat*1) lands at that world point.
 const screenToWorld: ScreenToWorld = (clientX, clientY) => ({ lon: clientX, lat: clientY });
 
 /**
- * The host commit handler. `onCommitted` is required: the controller never writes the store
- * itself, so the host funnel cannot be bypassed. This test host does the minimal commit
- * reflection: replay the command for its CommandResult, swap in the
- * committed state, promote the new feature.
+ * controller は store を書かないので、確定はホストのこの口を通る。command を再生して
+ * CommandResult を得て、確定した state と新しい地物を反映する。
  */
 function hostCommit(store: StoreApi<SessionStore<S>>) {
   return (result: ProcessResult<S>, newFeatureId: ReturnType<typeof asFeatureId>): void => {
@@ -106,7 +86,6 @@ interface Harness {
   readonly startProcess: ReturnType<typeof vi.fn>;
   readonly drawCalls: { primitives: readonly unknown[] }[];
   readonly proposals: AddProposal[];
-  /** 確定のたびにホストへ渡る「確定したものの素性」（共有した頂点の数）。 */
   readonly committedInfo: ({ readonly sharedVertexCount: number } | undefined)[];
 }
 
@@ -115,7 +94,6 @@ function mountApp(
   extra: {
     readonly onDraftDiscarded?: (count: number) => void;
     readonly onDraftLost?: (what: string) => void;
-    /** 作図中かどうかの報告を受ける口。 */
     readonly onDrawingChange?: (drawing: boolean) => void;
     readonly onPendingNavigationLost?: AddToolControllerProps<S>['onPendingNavigationLost'];
     readonly onFocusSelection?: () => void;
@@ -155,8 +133,7 @@ function mountApp(
   let v = 0;
   let r = 0;
 
-  // 道具のバー（確定・やめる・1 つ戻す・吸着 ▾）は **オプションバー**に、確定後の素性入力は
-  // **素性欄の位置**にある。実アプリと同じコンテナを用意し、接続を含めてテストする。
+  // 実アプリと同じく、道具のバーはオプションバー、素性入力は素性欄の位置に置く。
   const optionBar = new OptionBarStore();
   const addDraft = new AddDraftStore();
 
@@ -199,10 +176,9 @@ function mountApp(
 }
 
 /**
- * 描画フレームを手動で進めるための差し替え（D9 の検査用）。実際の`requestAnimationFrame` は待ち
- * 時間が読めないので、予約をためて {@link runFrames} で 1 回だけ実行する。レイアウトを持たない
- * 環境で寸法を測るのとは違い、これは「呼び出し回数」を数えるだけなので常に成功することはない（教訓
- * 5.49）。
+ * D9 用に描画フレームを手動で進める。実際の `requestAnimationFrame` は待ち時間が
+ * 読めないので予約をため、{@link runFrames} で実行する。数えるのは呼び出し回数で、
+ * 寸法測定と違い常に成功しない（教訓 5.49）。
  */
 let frameQueue: FrameRequestCallback[] = [];
 function installFrameStub(): void {
@@ -240,15 +216,11 @@ function pressEscape(): void {
   });
 }
 
-/**
- * 現在のツールの状態（`data-phase`）。ツールの要素が消えていれば初期状態なので
- * {@link ADD_PHASE.Idle} を返す。どちらの場合も作図は終わっている。
- */
+/** 現在の局面（`data-phase`）。要素が無ければ {@link ADD_PHASE.Idle}。 */
 function currentPhase(): string {
   return screen.queryByTestId('add-tool')?.getAttribute('data-phase') ?? ADD_PHASE.Idle;
 }
 
-/** 確認の板が出ているか。 */
 function confirmShown(): boolean {
   return screen.queryByTestId('add-draft-discard-confirm') !== null;
 }
@@ -266,12 +238,10 @@ function focusedInputWith(attrs: { type?: string; pristine?: boolean } = {}): HT
 describe('U23 integration: toolbar → add flow → save (受け入れ基準 1 / 7, 教訓 5.7)', () => {
   it('point: select tool → click → complete → form → save records the proposal at current time', () => {
     const h = mountApp();
-    // Selecting the point tool in the REAL toolbar starts a session (wiring).
     selectTool('tool-add.point');
     expect(screen.getByTestId('add-tool')).toBeInTheDocument();
 
     clickMap(10, 20);
-    // COMPLETE trigger is enabled at 1 vertex for a point.
     act(() => fireEvent.click(screen.getByTestId('add-complete')));
     expect(screen.getByTestId('add-property-form')).toBeInTheDocument();
 
@@ -285,7 +255,7 @@ describe('U23 integration: toolbar → add flow → save (受け入れ基準 1 /
     mountApp();
     selectTool('tool-add.point');
     clickMap(10, 20);
-    // Regression: the point tool fell into the line branch and showed 「線を確定」.
+    // 点が線の枝に入ると「線を確定」と出る。
     expect(screen.getByTestId('add-complete')).toHaveTextContent('点を確定');
   });
 
@@ -293,7 +263,6 @@ describe('U23 integration: toolbar → add flow → save (受け入れ基準 1 /
     const h = mountApp();
     selectTool('tool-add.line');
     clickMap(0, 0);
-    // One vertex: complete is disabled (cannot confirm a line yet).
     expect(screen.getByTestId('add-complete')).toBeDisabled();
     clickMap(5, 5);
     expect(screen.getByTestId('add-complete')).toBeEnabled();
@@ -310,7 +279,6 @@ describe('U23 integration: toolbar → add flow → save (受け入れ基準 1 /
     clickMap(4, 0);
     clickMap(2, 3);
     act(() => fireEvent.click(screen.getByTestId('add-complete')));
-    // The face property form shows the parent selector.
     expect(screen.getByTestId('add-parent')).toBeInTheDocument();
     act(() => fireEvent.click(screen.getByTestId('add-save')));
     expect(h.startProcess).toHaveBeenCalledTimes(1);
@@ -326,16 +294,12 @@ describe('U23 integration: 全経路で破棄 (受け入れ基準 6, 教訓 5.2)
     clickMap(0, 0);
     clickMap(4, 0);
     expect(screen.getByTestId('add-vertex-count')).toHaveTextContent('2');
-    // Cancel clears the placed vertices (受け入れ基準 6 / 教訓 5.2). The面 tool is
-    // still selected, so the controller re-arms a FRESH empty session — re-start
-    // begins with zero vertices.
     act(() => fireEvent.click(screen.getByTestId('add-cancel')));
     expect(screen.getByTestId('add-vertex-count')).toHaveTextContent('0');
   });
 
   it('tool switch (面 → 線): 確定できない量の打ちかけは、聞かずに捨てる', () => {
-    // 確定できる点数まで打っていたら 1 度聞く。聞かずに捨てるのは、確定に届いていない量のときだけである
-    // （面は 3 点で確定できる）。
+    // 確定できる点数（面は 3 点）まで打てば聞き、届かなければ聞かずに捨てる。
     mountApp();
     selectTool('tool-add.area');
     clickMap(0, 0);
@@ -355,11 +319,9 @@ describe('U23 integration: 全経路で破棄 (受け入れ基準 6, 教訓 5.2)
     clickMap(2, 3);
     expect(screen.getByTestId('add-vertex-count')).toHaveTextContent('3');
     selectTool('tool-add.line');
-    // まだ捨てていない ―― 板が出て、打った 3 点はそのまま。
     expect(confirmShown()).toBe(true);
     expect(screen.getByTestId('add-vertex-count')).toHaveTextContent('3');
-    // ［破棄する］で初めて消える。捨てたあとは **待機**（ツールは線を選んだまま、頂点 0 個）
-    // なので、次の 1 点で線の作図が始まる（D3 と同じ状態）。
+    // 捨てた後は待機（線を選んだまま頂点 0 個）で、次の 1 点から作図が始まる（D3）。
     act(() => fireEvent.click(screen.getByTestId('add-draft-discard-yes')));
     expect(screen.getByTestId('add-vertex-count')).toHaveTextContent('0');
     clickMap(9, 9);
@@ -386,8 +348,6 @@ describe('U23 integration: 全経路で破棄 (受け入れ基準 6, 教訓 5.2)
     // Ctrl+Z removes the last vertex (FR-78).
     act(() => fireEvent.keyDown(window, { key: 'z', ctrlKey: true }));
     expect(screen.getByTestId('add-vertex-count')).toHaveTextContent('1');
-    // Escape cancels the whole add (教訓 5.2): placed vertices cleared. The tool is
-    // still active so a fresh empty session re-arms (zero vertices).
     act(() => fireEvent.keyDown(window, { key: 'Escape' }));
     expect(screen.getByTestId('add-vertex-count')).toHaveTextContent('0');
   });
@@ -400,11 +360,10 @@ describe('U23 integration: render接続 (FR-78 仮表示)', () => {
     clickMap(0, 0);
     clickMap(4, 0);
     clickMap(2, 3);
-    // The latest draw call carries primitives for the placed vertices.
     const last = h.drawCalls[h.drawCalls.length - 1];
     expect(last).toBeDefined();
     expect(last?.primitives.length).toBeGreaterThan(0);
-    // Cancelling discards the session → an empty batch is pushed (教訓 5.18 empty frame).
+    // cancel では空の束を出す（教訓 5.18）。
     act(() => fireEvent.click(screen.getByTestId('add-cancel')));
     const afterCancel = h.drawCalls[h.drawCalls.length - 1];
     expect(afterCancel?.primitives.length).toBe(0);
@@ -426,7 +385,6 @@ describe('U23 integration: U13 rejection surfaces a Japanese message (FR-115)', 
     expect(h.startProcess).toHaveBeenCalledTimes(1);
     const rejection = screen.getByTestId('add-rejected');
     expect(within(rejection).getByRole('alert')).toHaveTextContent('時間が不正です。');
-    // Nothing committed: the domain reference is unchanged.
     expect(h.store.getState().domain).toEqual({ tag: 'initial' });
   });
 
@@ -455,7 +413,6 @@ describe('U23 integration: U13 rejection surfaces a Japanese message (FR-115)', 
     expect(screen.getByTestId('add-message')).toHaveTextContent('時間が不正です。');
     expect(lost).not.toHaveBeenCalled();
 
-    // 点を足して確定し直すと、前に打った内容が入っていて、今度は保存できる。
     clickMap(0, 10);
     act(() => fireEvent.click(screen.getByTestId('add-complete')));
     expect(screen.getByTestId('add-name')).toHaveValue('断られた面');
@@ -486,15 +443,9 @@ describe('U23 integration: U13 rejection surfaces a Japanese message (FR-115)', 
   });
 });
 
-// Ctrl+Z must NOT double-fire during add drawing. Mounts the REAL
-// production graph (AppShell wiring useShortcuts + the AddToolController) over ONE
-// store, with the host derivation (suspended = addDrawing) the App uses, plus a live
-// EditUndo handler on the SAME registry the shell dispatches. The empirically-verified
-// listener order is: useShortcuts (mounted at shell level) registers BEFORE the
-// controller's drawing-only keydown listener, so without suspension the global
-// EditUndo fires FIRST on Ctrl+Z and the tool's vertex-undo ALSO fires — one Ctrl+Z
-// would roll back a committed feature AND remove a vertex. The suspension makes the
-// global path stand down while drawing, so only the tool's vertex-undo runs.
+// 作図中の Ctrl+Z で大域の EditUndo と頂点の取り消しが両方走らないこと。実物の
+// AppShell（useShortcuts）+ AddToolController を 1 store で組み、suspended=addDrawing
+// の配線も実物どおりにする。useShortcuts が先に登録されるので、止めなければ大域が先に走る。
 describe('U23 bughunt3 (H2): Ctrl+Z does NOT double-fire while drawing', () => {
   function mountWithGlobalUndo(): {
     store: StoreApi<SessionStore<S>>;
@@ -512,9 +463,7 @@ describe('U23 bughunt3 (H2): Ctrl+Z does NOT double-fire while drawing', () => {
     let v = 0;
     let r = 0;
 
-    // Mirror the App.tsx host wiring: hold the drawing flag, thread it as `suspended`
-    // into AppShell, and feed the controller's onDrawingChange back into it. This is
-    // the exact production mechanism under test (no stand-in for the suspension).
+    // App.tsx と同じ配線: addDrawing を suspended へ渡し、onDrawingChange で戻す。
     function Host(): JSX.Element {
       const [addDrawing, setAddDrawing] = useState(false);
       return (
@@ -551,8 +500,6 @@ describe('U23 bughunt3 (H2): Ctrl+Z does NOT double-fire while drawing', () => {
     clickMap(4, 0);
     expect(screen.getByTestId('add-vertex-count')).toHaveTextContent('2');
 
-    // ONE Ctrl+Z while drawing: the tool removes the last vertex (2 → 1) and the
-    // GLOBAL EditUndo (which would roll back a committed domain op) is suspended.
     act(() => fireEvent.keyDown(window, { key: 'z', ctrlKey: true }));
     expect(screen.getByTestId('add-vertex-count')).toHaveTextContent('1');
     expect(globalUndo).not.toHaveBeenCalled();
@@ -562,19 +509,15 @@ describe('U23 bughunt3 (H2): Ctrl+Z does NOT double-fire while drawing', () => {
     const { store, globalUndo } = mountWithGlobalUndo();
     selectTool('tool-add.area');
     clickMap(0, 0);
-    // Leaving 追加モード ends the session → suspension lifts; the global undo is live.
     act(() => store.getState().setMode(EDIT_MODE.Edit));
     act(() => fireEvent.keyDown(window, { key: 'z', ctrlKey: true }));
     expect(globalUndo).toHaveBeenCalledTimes(1);
   });
 });
 
-// The controller's OWN window keydown listener (Escape /
-// Ctrl+Z, live while drawing) MUST honour the SAME focus guard the global dispatcher
-// does (教訓 5.13 single predicate). The timeline year field (YearMonthDayInput) and
-// sidebar inputs are live at all times even while the add tool draws; a Ctrl+Z / Escape
-// with a text input focused must edit the TEXT natively, NOT undo a draft vertex (#3)
-// or cancel the whole add (#6). A non-editable focus still cancels / undoes.
+// 作図中の Escape / Ctrl+Z は大域と同じ focus guard に従う（教訓 5.13）。入力欄に
+// 焦点があるときは文字の編集を優先し、頂点の取り消しや作図の取消にしない。
+// 編集できない要素に焦点があるときは道具の鍵が効く。
 describe('U23 バグハント第11波 (#3/#6): focus guard on the drawing keydown listener', () => {
   function focusedInput(type = 'text'): HTMLInputElement {
     const input = document.createElement('input');
@@ -604,18 +547,15 @@ describe('U23 バグハント第11波 (#3/#6): focus guard on the drawing keydow
     act(() => {
       input.dispatchEvent(ev);
     });
-    // The vertex count is untouched (native per-field undo, not draft-vertex undo)…
     expect(screen.getByTestId('add-vertex-count')).toHaveTextContent('2');
-    // …and the event was NOT prevented, so the browser's own text undo runs.
+    // preventDefault しないので、欄の文字の取り消しが走る。
     expect(ev.defaultPrevented).toBe(false);
     input.remove();
   });
 
   it('点を打っている局面では、関係の無い欄の中の Escape を道具が受けない（B401）', () => {
-    // 名前を入力する場面の Escape はツールが受け取る（A2。下の素性入力の節）。一方、点を
-    // 配置している場面で右の欄や一覧の絞り込み欄に入って Escape を押したときは、その欄から抜ける
-    // 操作であり、描きかけを捨てる操作ではない。分割・穴あけと同じく、追加も受け取らない
-    // （受け取ると、入力途中の内容がある欄では余計な確認が出て、ない欄では通知なしに消える）。
+    // 素性入力の Escape は道具が受ける（A2）が、作図中に無関係な欄で押した Escape は
+    // 欄から抜ける操作なので受けない。受けると確認が出るか、通知なしに描きかけが消える。
     mountApp();
     drawTwoVertices();
     for (const input of [focusedInputWith({ type: 'text' }), focusedInputWith({ type: 'text', pristine: true })]) {
@@ -651,7 +591,6 @@ describe('U23 バグハント第11波 (#3/#6): focus guard on the drawing keydow
   it('Escape / Ctrl+Z from a NON-editable focus still cancels / undoes (no regression)', () => {
     mountApp();
     drawTwoVertices();
-    // A non-editable element (button) focused: the tool keys keep working.
     const button = document.createElement('button');
     document.body.appendChild(button);
     button.focus();
@@ -662,8 +601,6 @@ describe('U23 バグハント第11波 (#3/#6): focus guard on the drawing keydow
     button.remove();
   });
 });
-
-// --- オプションバーへの押し込みと「新規の姿」--------------------------------
 
 describe('U23 integration: 道具の帯（設計書 §C.4 / 増分 3）', () => {
   it('道具を構えると、道具名・対象・次の一手・確定が帯に出る', () => {
@@ -684,7 +621,7 @@ describe('U23 integration: 道具の帯（設計書 §C.4 / 増分 3）', () => 
     expect(screen.getByTestId('option-bar-target')).toHaveTextContent('頂点 2 個（未確定）');
   });
 
-  // B594: 点を置いた後は確定の方法を言う。案内した 2 つの方法が、どちらも本当に効くことまで見る。
+  // B594: 案内した 2 方法（ボタン・Enter）がどちらも効くことまで見る。
   it.each(['ボタン', 'Enter'] as const)('点は、置く前は配置を、置いた後は確定を案内し、%s で確定できる', (how) => {
     mountApp();
     selectTool('tool-add.point');
@@ -792,9 +729,6 @@ describe('U23 integration: 確定したことを状態行へ伝える（増分 3
   });
 });
 
-// --- 局面に応じた帯（C2 / C3）と、保存後の待機（D3）と、
-//     カーソル移動のまとめ（D9）----------------------------------------------
-
 describe('U23 手直し: 局面に応じた帯（C2 / C3）', () => {
   it('素性を入力している間は、対象欄が「確定済み」・次の一手が「名前を入れて…」になる', () => {
     mountApp();
@@ -802,10 +736,8 @@ describe('U23 手直し: 局面に応じた帯（C2 / C3）', () => {
     clickMap(0, 0);
     clickMap(5, 0);
     clickMap(5, 5);
-    // 確定前は「未確定」で、次の一手は作図の案内。
     expect(screen.getByTestId('option-bar-target')).toHaveTextContent('頂点 3 個（未確定）');
     act(() => fireEvent.click(screen.getByTestId('add-complete')));
-    // 確定後は局面が変わる（もう頂点は打てないし、確定は済んでいる）。
     expect(screen.getByTestId('option-bar-target')).toHaveTextContent('頂点 3 個（確定済み）');
     expect(screen.getByTestId('option-bar-next-step')).toHaveTextContent(
       '名前を入力して［保存］を押してください',
@@ -821,7 +753,6 @@ describe('U23 手直し: 局面に応じた帯（C2 / C3）', () => {
     act(() => fireEvent.click(screen.getByTestId('add-complete')));
     const cancel = screen.getByTestId('add-cancel');
     expect(cancel).toBeInTheDocument();
-    // ［確定］は消える（もう確定は済んでいる）。
     expect(screen.queryByTestId('add-complete')).toBeNull();
     act(() => fireEvent.click(cancel));
     expect(screen.queryByTestId('add-property-form')).toBeNull();
@@ -852,9 +783,8 @@ describe('U23 手直し D3: 保存のあとは待機に戻る（GPT #9）', () =
     clickMap(1, 1);
     act(() => fireEvent.click(screen.getByTestId('add-complete')));
     act(() => fireEvent.click(screen.getByTestId('add-save')));
-    // 保存後は下書きが 0 個で待機している。
     expect(screen.getByTestId('add-vertex-count')).toHaveTextContent('0');
-    // 1 点目を打つと作図が始まり、その点が落ちない（写しを先に更新している）。
+    // 1 点目が落ちない（写しを先に更新している）。
     clickMap(9, 9);
     expect(screen.getByTestId('add-vertex-count')).toHaveTextContent('1');
   });
@@ -879,9 +809,7 @@ describe('U23 手直し D9: カーソル移動は 1 フレームに 1 回へま�
         fireEvent.pointerMove(layer, { clientX: 10 + i, clientY: 10 });
       }
     });
-    // フレームが来るまでは 1 件も解いていない。
     expect(resolved.length).toBe(before);
-    // 予約されたフレームを 1 回だけ流す。
     act(() => {
       runFrames();
     });
@@ -892,9 +820,8 @@ describe('U23 手直し D9: カーソル移動は 1 フレームに 1 回へま�
 });
 
 describe('確定したあとは、カーソルを追う仮の頂点と辺を地図に残さない', () => {
-  // ポインタが地図から出た場所（確定のボタンは地図の外にある）。置いた頂点とは重ならない
-  // 座標にして、描画の束にこの座標が含まれるかどうかで、カーソルを追うプレビューが残っているかを
-  // 確認する。
+  // EXIT は置いた頂点と重ならない座標。描画の束に含まれるかで、カーソルを追う
+  // プレビューが残っているかを見る（確定ボタンは地図の外にある）。
   const EXIT = { clientX: 97, clientY: -13 };
   const mentionsExit = (primitives: readonly unknown[]): boolean =>
     JSON.stringify(primitives).includes('"lon":97');
@@ -1028,8 +955,7 @@ describe('確定したあとは、カーソルを追う仮の頂点と辺を地�
 });
 
 describe('B338: 描いている途中でポインタが地図を出たら、カーソルを追う仮の頂点と辺を消し、戻ればまた出す（問 23）', () => {
-  // 地図の中のカーソルの位置。置いた頂点と重ならない座標にして、描画の束にこの座標が含まれるかどうかで
-  // プレビューを確認する。
+  // CURSOR は置いた頂点と重ならない座標で、束に含まれるかでプレビューを見る。
   const CURSOR = { clientX: 61, clientY: 7 };
   const mentionsCursor = (primitives: readonly unknown[]): boolean =>
     JSON.stringify(primitives).includes('"lon":61');
@@ -1106,14 +1032,11 @@ describe('U23 手直し D1: 打ちかけの下書きを黙って消さない', (
     act(() => {
       fireEvent.keyDown(window, { key: 'Escape' });
     });
-    // まだ捨てていない（確認が出ている）。
     expect(screen.getByTestId('add-draft-discard-confirm')).toBeInTheDocument();
     expect(screen.getByTestId('add-vertex-count')).toHaveTextContent('3');
-    // ［続ける］で下書きは残る。
     act(() => fireEvent.click(screen.getByTestId('add-draft-discard-no')));
     expect(screen.queryByTestId('add-draft-discard-confirm')).toBeNull();
     expect(screen.getByTestId('add-vertex-count')).toHaveTextContent('3');
-    // ［破棄する］で初めて消える。
     act(() => {
       fireEvent.keyDown(window, { key: 'Escape' });
     });
@@ -1122,9 +1045,8 @@ describe('U23 手直し D1: 打ちかけの下書きを黙って消さない', (
   });
 
   it('自分の Escape で出した板は、もう一度の Escape で「捨てる」（A2）', () => {
-    // 2 回目の Escape を「このままにする」に当てると、Escape を押すたびに板が開いては閉じるだけで、いつまでも素の
-    // 状態に戻れない（§D.4 の「連打すれば必ず素へ戻る」が破れる）。利用者自身が「やめる」と言ったために
-    // 出ている板なので、2 回目の Escape は「はい、捨てる」である。
+    // 2 回目を「このままにする」に当てると板が開閉するだけで素へ戻れない（§D.4）。
+    // 自分の Escape で出した板なので、2 回目は「捨てる」。
     mountApp();
     selectTool('tool-add.area');
     clickMap(0, 0);
@@ -1156,8 +1078,7 @@ describe('U23 手直し D1: 打ちかけの下書きを黙って消さない', (
     selectTool('tool-add.area');
     clickMap(0, 0);
     clickMap(5, 0);
-    // 確定できる点数（面は 3 点）まで打っていたら、道具を持ち替えても 1 度聞く。「聞かずに捨てて報せる」のは
-    // 確定に届いていない量のときである。
+    // 確定できる点数（面は 3 点）に届かなければ、聞かずに捨てて報せる。
     selectTool('tool-add.point'); // 別の道具へ切り替える
     expect(discarded).toEqual([2]);
   });
@@ -1186,10 +1107,8 @@ describe('U23 手直し: 置く動作は、予約されたカーソル移動よ�
   });
 });
 
-// --- D1: 年が動く / 一覧で選び直す（設計書 §D.2）-----------------------------
-//
-// どちらも作図の外側で起きる遷移で、打ちかけの下書きはその年・その選択のもとで打たれて
-// いる。閾値は **確定できる点数** ―― それ以上なら聞き、それ未満なら報せて片付ける。
+// D1: 年の移動と一覧での選び直し（設計書 §D.2）。どちらも作図の外の遷移で、
+// 閾値は確定できる点数――以上なら聞き、未満なら報せて片付ける。
 
 describe('U23 手直し 2 回目 D1: 年が動いたときの下書き', () => {
   it('同じ年の中で月や日だけが動いても確認する（B43。吸着した相手はその月に居ないかもしれない）', () => {
@@ -1221,8 +1140,7 @@ describe('U23 手直し 2 回目 D1: 年が動いたときの下書き', () => {
   });
 
   it('**板に答えるまで年は動かない**（2026-09-07 の手直し。教訓 5.71）', () => {
-    // 年が変わったあとに確認すると、板の後ろでは **もう新しい年の地図**が見えてしまう
-    // （「続ける」で戻るので、画面が一度誤った状態を表示してから訂正する形になる）。
+    // 先に年を動かすと、板の後ろに新しい年の地図が見え、「続ける」で訂正する形になる。
     // だから板に答えるまで年は動かさない。
     const h = mountApp();
     selectTool('tool-add.area');
@@ -1233,9 +1151,7 @@ describe('U23 手直し 2 回目 D1: 年が動いたときの下書き', () => {
       h.store.getState().setCurrentTime(timePointYearMonthDay(1800, 1, 1), 'numericJump');
     });
     expect(screen.getByTestId('add-draft-discard-confirm')).toBeInTheDocument();
-    // **板が出ているあいだの年は 1500 のまま。**
     expect(h.store.getState().currentTime.year).toBe(1500);
-    // 「捨てる」と答えて初めて、頼まれた年へ動く。
     act(() => fireEvent.click(screen.getByTestId('add-draft-discard-yes')));
     expect(screen.getByTestId('add-vertex-count')).toHaveTextContent('0');
     expect(h.store.getState().currentTime.year).toBe(1800);
@@ -1253,8 +1169,7 @@ describe('U23 手直し 2 回目 D1: 年が動いたときの下書き', () => {
       });
       expect(screen.getByTestId('add-draft-discard-confirm').textContent).toContain('表示中の年を変更する');
       act(() => fireEvent.click(screen.getByTestId('add-draft-discard-no')));
-      // 下書きを残し、年も元へ戻す（打った頂点は元の年のもの）。年を戻したことを「新しい年の
-      // 変化」と読むと確認が開き直し、年が 1500 と 1800 を往復して「捨てる」以外に抜け道が無くなる。
+      // 年を戻すことを「新しい年の変化」と読むと確認が開き直し、年が往復する。
       expect(screen.queryByTestId('add-draft-discard-confirm')).toBeNull();
       expect(h.store.getState().currentTime.year).toBe(1500);
     }
@@ -1299,9 +1214,8 @@ describe('U23 手直し 2 回目 D1: 一覧で別の地物を選んだときの�
   it('「続ける」で選択を戻したとき、板は閉じたままで選択も往復しない', () => {
     const h = mountApp();
     selectTool('tool-add.area');
-    // **道具を構えたあとに別の地物を選んでおく**（道具を構えると選択は外れるので、
-    // 先に選んでも消える。選択が null → A のときは「選択を外しただけ」の枝を通って
-    // しまい、往復が起きない ―― 往復は「戻した先も実在する選択」のときに出る）。
+    // 道具を構えると選択は外れるので、別の地物は構えた後に選ぶ。null → A では
+    // 「外しただけ」の枝を通り、往復（戻した先も実在する選択）が出ない。
     act(() => {
       h.store.getState().setActiveFeature(asFeatureId('f-first'));
     });
@@ -1406,20 +1320,11 @@ describe('U23 手直し 2 回目 D1: 一覧で別の地物を選んだときの�
   });
 });
 
-// ============================================================================
-// A2 / A3: 素性入力の局面でも Escape が効く／道具の持ち替えと鍵で黙って捨てない
-// ============================================================================
-//
-// A2・A3（設計書 §D.4・§D.7）。
-//
-// **A2**: Escape のリスナーは `Drawing` の局面だけでなく、形を確定して名前を打つ
-// 局面（`PropertyForm`）にも要る。大域の側は焦点が入力欄にあると `focus-guard` が
-// 降りるので、道具が受けないと **押しても何も起きない** ―― §D.4 の「連打すれば必ず
-// 素の状態に戻る」が、いちばん抜けにくい局面で破れる。
-//
-// **A3**: 道具を持ち替える・鍵を閉じる、のどちらでも、確定できる点数まで打った下書きを
-// **黙って消してはならない**。年や一覧の選択と同じ扱い（＝作図の外側で起きた遷移なので
-// 1 度聞く）にする。「このままにする」を選べば道具（と鍵）を元へ戻す。
+// A2 / A3（設計書 §D.4・§D.7）
+// A2: 素性入力（PropertyForm）でも Escape を道具が受ける。大域は入力欄に焦点があると
+// focus-guard で降りるので、受けなければ押しても何も起きず §D.4 が破れる。
+// A3: 道具の持ち替え・鍵を閉じるでも、確定できる下書きを黙って消さない。1 度聞き、
+// 「このままにする」なら道具（と鍵）を戻す。
 
 /** 面を 3 点まで打つ（＝確定できる量の打ちかけ）。 */
 function drawCompletableFace(): void {
@@ -1430,7 +1335,6 @@ function drawCompletableFace(): void {
   expect(screen.getByTestId('add-vertex-count')).toHaveTextContent('3');
 }
 
-/** 形を確定して素性入力の局面へ進む。 */
 function completeIntoPropertyForm(): void {
   act(() => fireEvent.click(screen.getByTestId('add-complete')));
   expect(screen.getByTestId('add-property-form')).toBeInTheDocument();
@@ -1444,8 +1348,7 @@ function blurActive(): void {
 
 describe('U23 手直し A2: 素性を入力している局面でも Escape が効く', () => {
   it('欄の外から押した Escape は、その場で「やめる」（板は出ない）', () => {
-    // 形は確定済みで、欄には何も入力していない場面。ここで形の確認をもう一度出すと、欄を
-    // 空にしただけの利用者が抜けられなくなる（設計書 §D.4 の階段は 1 段ずつ）。
+    // 空の欄で形の確認をもう一度出すと抜けられなくなる（設計書 §D.4 の階段は 1 段ずつ）。
     mountApp();
     drawCompletableFace();
     completeIntoPropertyForm();
@@ -1459,16 +1362,14 @@ describe('U23 手直し A2: 素性を入力している局面でも Escape が�
     mountApp();
     drawCompletableFace();
     completeIntoPropertyForm();
-    // **何も起きない、にはならない**のがここの要点である。名前欄は空のまま
-    // （`data-pristine="true"` を名乗る）なので、聞かずにそのまま「やめる」。
+    // 名前欄が空（`data-pristine="true"`）なら聞かずにやめる。何も起きない、にはしない。
     pressEscape();
     expect(confirmShown()).toBe(false);
     expect(currentPhase()).toBe(ADD_PHASE.Idle);
   });
 
   it('名前を打ちかけたまま Escape を押すと 1 度聞く（打った文字を黙って失わない）', () => {
-    // `data-pristine` が `"false"` になる ―― 欄が自分で「打ちかけがある」と名乗る。
-    // 判定は素性欄と同じ 1 本の述語を読む（教訓 5.13）。
+    // `data-pristine` が `"false"` になるのが打ちかけの申告で、判定は素性欄と同じ述語（教訓 5.13）。
     mountApp();
     drawCompletableFace();
     completeIntoPropertyForm();
@@ -1585,9 +1486,8 @@ describe('U23 手直し A2: 素性を入力している局面でも Escape が�
   });
 
   it('年が動いて出た板は、従来どおり Escape ＝「このままにする」（年も戻る）', () => {
-    // 外で起きたことを取り消すのが Escape の意味なので、こちらは「捨てる」にしない。自分の Escape
-    // で出した板（A2 の検査）とは扱いが違う。同じにすると、どちらかが必ず壊れる（片方は永久に戻れない
-    // ／片方は入力途中の内容が消える）。
+    // 外で起きたことを取り消す Escape なので「捨てる」にしない。自分の Escape の板と
+    // 同じにすると、片方は戻れず、片方は入力途中の内容が消える。
     const h = mountApp();
     drawCompletableFace();
     act(() => {
@@ -1609,8 +1509,7 @@ describe('U23 手直し A3: 道具の持ち替えと鍵でも、黙って捨て�
     expect(confirmShown()).toBe(true);
     act(() => fireEvent.click(screen.getByTestId('add-draft-discard-no')));
     expect(confirmShown()).toBe(false);
-    // 入力途中の内容は残り、ツールも元（面）へ戻っている。戻さないと「続ける」を選んだのに描き
-    // 続けられない。
+    // ツールを戻さないと「続ける」を選んでも描き続けられない。
     expect(screen.getByTestId('add-vertex-count')).toHaveTextContent('3');
     expect(h.store.getState().activeTool).toBe(TOOL_ID.AddArea);
   });
@@ -1627,9 +1526,7 @@ describe('U23 手直し A3: 道具の持ち替えと鍵でも、黙って捨て�
   });
 
   it('板が出ているあいだ、道具の打鍵は Escape 以外どれも下書きに届かない', () => {
-    // 板の裏で下書きが変わると、「いまは使えない。確認に答えてから」という状態行の文と食い違い、［続ける］を
-    // 選んでも減った点は戻らない。
-    //
+    // 板の裏で下書きが変わると状態行の文と食い違い、［続ける］でも点は戻らない。
     // **わざと壊すなら**: `confirmBlocksToolKey` の確認を keydown の入口から外す。
     mountApp();
     drawCompletableFace();
@@ -1647,13 +1544,11 @@ describe('U23 手直し A3: 道具の持ち替えと鍵でも、黙って捨て�
       act(() => {
         fireEvent.keyDown(window, key);
       });
-      // 下書きは 1 点も減らず、形も確定しない（素性欄の「新規の姿」は開かない）。
       expect(screen.getByTestId('add-vertex-count')).toHaveTextContent('3');
       expect(screen.queryByTestId('add-name')).toBeNull();
       expect(confirmShown()).toBe(true);
     }
 
-    // ［続ける］で戻ったら、打った 3 点がそのまま残っている。
     act(() => fireEvent.click(screen.getByTestId('add-draft-discard-no')));
     expect(confirmShown()).toBe(false);
     expect(screen.getByTestId('add-vertex-count')).toHaveTextContent('3');
@@ -1684,9 +1579,8 @@ describe('U23 手直し A3: 道具の持ち替えと鍵でも、黙って捨て�
   });
 
   it('鍵を閉じようとしても、答えるまで「読むだけ」にならない（K-6 の抜け道を塞ぐ）', () => {
-    // 答えるまで鍵を閉じない（板を出す瞬間に鍵を開き直す）。先に閉じると「読むだけなのに下書きが生きている」
-    // 状態ができ、そこから確認なしで view へ抜けられる。板は背面を覆う本物のモーダル
-    // なので、地図クリックは板の裏へ届かない（実寸は E2E が見る＝教訓 5.49）。
+    // 先に鍵を閉じると、下書きが生きている「読むだけ」から確認なしで抜けられるので
+    // 答えるまで閉じない。板は本物のモーダルで、実寸は E2E が見る（教訓 5.49）。
     const h = mountApp();
     drawCompletableFace();
     act(() => {
@@ -1695,18 +1589,15 @@ describe('U23 手直し A3: 道具の持ち替えと鍵でも、黙って捨て�
     expect(confirmShown()).toBe(true);
     expect(h.store.getState().mode).toBe(EDIT_MODE.Add); // まだ「読むだけ」ではない
     expect(screen.getByTestId('add-draft-discard-confirm-backdrop')).toBeInTheDocument();
-    // ［破棄する］と答えて初めて鍵が閉じる。
     act(() => fireEvent.click(screen.getByTestId('add-draft-discard-yes')));
     expect(h.store.getState().mode).toBe(EDIT_MODE.View);
     expect(screen.queryByTestId('add-input-layer')).toBeNull();
   });
 
   it('編集の道具へ移った板の裏でも、下書きは生きていて入力層も残る', () => {
-    // **入力層を外すのは鍵を閉じたときだけ**である。
-    // 「道具を構えているか」で外すと、板が出ているあいだ `activeKind` が一時的に null に
-    // なるので **確認に答えるまで地図が死ぬ**（面の道具が押されているのに入力層が
-    // どこにも無い状態になる）。板は `role="alertdialog"` の本物の
-    // モーダルとして数えているので、打鍵は板のものである。
+    // **入力層を外すのは鍵を閉じたときだけ**である。「道具を構えているか」で外すと、
+    // 板の間 `activeKind` が一時的に null になり、答えるまで地図が死ぬ。
+    // 打鍵は `role="alertdialog"` の板のものである。
     mountApp();
     drawCompletableFace();
     act(() => fireEvent.click(screen.getByTestId('tool-edit.knife')));
@@ -1766,7 +1657,6 @@ describe('U23 手直し A3: 道具の持ち替えと鍵でも、黙って捨て�
     act(() => {
       h.store.getState().setMode(EDIT_MODE.View);
     });
-    // 聞かずに捨てる＝板は出ず、打ちかけも残っていない（道具ごと降りている）。
     expect(confirmShown()).toBe(false);
     expect(screen.queryByTestId('add-tool')).toBeNull();
     expect(h.store.getState().mode).toBe(EDIT_MODE.View);
@@ -1878,7 +1768,6 @@ describe('B4 progress: mounted add property form', () => {
     expect(h.store.getState().activeTool).toBe('add.point');
     expect(lost).toHaveBeenCalledTimes(1);
     expect(lost).toHaveBeenCalledWith(kind);
-    // 利用者がもう一度頼んだ操作は、保存後の空の下書きでそのまま通る。
     if (kind === 'tool') selectTool('tool-edit.select');
     else act(() => h.store.getState().setCurrentTime(timePointYearMonthDay(1800,1,1),'numericJump'));
     expect(kind === 'tool' ? h.store.getState().activeTool : h.store.getState().currentTime.year)
