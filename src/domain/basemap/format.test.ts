@@ -67,6 +67,18 @@ describe('format adequacy (aspect 2:1)', () => {
 });
 
 describe('correctability + corrected dimensions', () => {
+  it.each([
+    [5, 2, 6], [99, 30, 100], [199, 75, 200], [16383, 5000, 16383],
+  ])('B1485: 幅が奇数の %i×%i を補正しても絵が欠けず、もう一度補正する必要がない', (w, h, width) => {
+    const decision = decideBasemapReplacement(validateImageDescriptor(desc(w, h)));
+    expect(decision.outcome).toBe(BASEMAP_OUTCOME.CorrectedAndAdopted);
+    if (decision.outcome !== BASEMAP_OUTCOME.CorrectedAndAdopted) return;
+    const { widthPx, heightPx } = decision.dimensions;
+    expect(widthPx).toBe(width);
+    expect(heightPx).toBeGreaterThanOrEqual(h);
+    expect(decideBasemapReplacement(validateImageDescriptor(decision.dimensions)).outcome).toBe(BASEMAP_OUTCOME.Adopted);
+  });
+
   it('a moderately-off aspect is correctable', () => {
     expect(decideBasemapReplacement(validateImageDescriptor(desc(3000, 1800)))).toMatchObject({
       outcome: BASEMAP_OUTCOME.CorrectedAndAdopted,

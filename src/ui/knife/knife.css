@@ -64,14 +64,14 @@
   margin: 0 0 12px;
   padding: 6px 8px;
   border-left: 3px solid #ff8f00;
-  background: #fff8e1;
+  background: var(--c-warning-weak);
   font-size: 13px;
 }
 /* 確定を断った理由。画面を巻き取っても見えるよう、ボタンと同じ下端の帯に置く。 */
 .knife-dialog__refusal {
   flex: 1 1 100%;
   margin: 0;
-  color: #a33;
+  color: var(--c-danger-text);
   font-size: 13px;
 }
 .knife-preview__tag {
@@ -103,7 +103,7 @@
 }
 .knife-choice--selected {
   border-color: #ffc107;
-  background: #fff8e1;
+  background: var(--c-warning-weak);
   font-weight: 600;
 }
 /* 飛び地の行き先。多くても下のボタンが見えるよう、一覧の中だけをスクロールする。 */
@@ -139,7 +139,7 @@
 }
 .knife-dialog__confirm {
   background: var(--c-accent);
-  color: #fff;
+  color: var(--c-on-solid);
   border-color: var(--c-accent);
 }
 

@@ -37,7 +37,7 @@ import { featuresAt, verticesAt } from '../live-lookup';
 import { featureShapesAt } from '../discovery/marked-shapes';
 import { project as projectOf } from '../fixtures-project';
 import { createSharedIdMint } from '../tool-bootstraps';
-import { PROCESS_STATUS, type ProcessResult } from '../../domain/consistency/index';
+import { PROCESS_STATUS, REJECTION_KIND, type ProcessResult } from '../../domain/consistency/index';
 
 import type { DrawPrimitive } from '../../render/map-renderer';
 import { DEFAULT_MERGE_TARGET_STYLE } from '../../render/reaffiliation-batch';
@@ -177,6 +177,7 @@ const wideFeatureAtPoint: FeatureAtPoint = (p) => {
 function mountMerge(
   project: DomainRoot = twoAdjacentLeaves(),
   featureAtPoint: FeatureAtPoint = adjacentFeatureAtPoint,
+  refuseProcess?: () => boolean,
 ): Harness {
   const store = createSessionStore<DomainRoot>({
     initialDomain: project,
@@ -247,7 +248,9 @@ function mountMerge(
         neighbourBorders={() => () => true}
         store={store}
         describeAbsent={(_d, _t, id) => (id === asFeatureId('gone') ? { name: '消えた面' } : null)}
-        startProcess={live.startProcess}
+        startProcess={(proposal) => refuseProcess?.() === true
+          ? { status: PROCESS_STATUS.Rejected, kind: REJECTION_KIND.ConstraintViolation, message: 'U13の断り' }
+          : live.startProcess(proposal)}
         ids={ids}
         resolveFeatures={resolveFeatures}
         resolveStore={resolveStore}
@@ -526,6 +529,28 @@ describe('MergeToolController — キャンセルはツール選択も解除し�
     expect(screen.queryByTestId('merge-tool')).not.toBeInTheDocument();
   });
 
+  it('B1321: U13からの断りでも選択を戻し、再確定できる', () => {
+    let refuse = true;
+    const h = mountMerge(undefined, undefined, () => refuse);
+    activateMerge(h.store);
+    clickInput(1, 1);
+    clickInput(3, 1);
+    fireEvent.click(screen.getByTestId('merge-confirm'));
+    fireEvent.click(screen.getByTestId('merge-property-new'));
+    fireEvent.change(screen.getByTestId('merge-property-new-name'), { target: { value: '新しい面' } });
+    const before = h.store.getState().domain;
+    fireEvent.click(screen.getByTestId('merge-options-confirm'));
+    expect(h.store.getState().domain).toBe(before);
+    expect(screen.getByTestId('merge-message')).toHaveTextContent('U13の断り');
+    expect(screen.queryByTestId('merge-options-dialog')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('merge-confirm'));
+    expect(screen.getByTestId('merge-property-new-name')).toHaveValue('新しい面');
+    refuse = false;
+    fireEvent.click(screen.getByTestId('merge-options-confirm'));
+    expect(effectiveCount(h.store)).toBe(1);
+    expect(h.store.getState().domain).not.toBe(before);
+    expect(screen.queryByTestId('merge-options-dialog')).not.toBeInTheDocument();
+  });
   it('FR-52 ダイアログの取消 (cancelChoose) はツールを解除しない (対象選択へ戻るだけ)', () => {
     // cancelChoose は「セッションを畳む」ではなく「選択へ戻る」なので cancel とは別経路。
     const h = mountMerge();

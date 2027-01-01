@@ -12,7 +12,9 @@ import { PROPERTY_STRINGS } from './messages';
 export interface BulkKindLabelDialogProps {
   /** 相手の件数（見出しに出す）。 */
   readonly count: number;
-  /** 確定（種別ラベル。空文字は「種別を外す」）。 */
+  /** 右欄の破棄確認から戻ったときの、入力していた文字。 */
+  readonly initialKindLabel?: string;
+  /** 確定（入力した文字。空欄は「種別を外す」）。 */
   readonly onConfirm: (kindLabel: string) => void;
   readonly onCancel: () => void;
   /** 確定を遅らせる関数。検査では、すぐに実行するものを渡す。 */
@@ -26,7 +28,7 @@ export function BulkKindLabelDialog(props: BulkKindLabelDialogProps): JSX.Elemen
   const dialogRef = useRef<HTMLDivElement | null>(null);
   // 出ている間は知らせておく。
   useModalRegistration(onModalChange, true);
-  const [kindLabel, setKindLabel] = useState('');
+  const [kindLabel, setKindLabel] = useState(props.initialKindLabel ?? '');
   const deferred = useDeferredCommit(
     props.commitScheduler === undefined ? undefined : { schedule: props.commitScheduler },
   );
@@ -46,7 +48,7 @@ export function BulkKindLabelDialog(props: BulkKindLabelDialogProps): JSX.Elemen
 
   const confirm = useCallback(() => {
     deferred.run(() => {
-      if (!cancelledRef.current) onConfirm(kindLabel.trim());
+      if (!cancelledRef.current) onConfirm(kindLabel);
     });
   }, [deferred, onConfirm, kindLabel]);
 

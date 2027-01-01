@@ -7,6 +7,7 @@
 // 3 より前で失敗したら、一時ファイルを消し、元のファイルには触らない。失敗は例外でなく、
 // 戻り値で返す。大きなファイルや遅いドライブでアプリが止まらないよう、全部非同期で行う。
 
+import { createHash, randomUUID } from 'node:crypto';
 import {
   lstat as fsLstat,
   open as fsOpen,
@@ -28,7 +29,7 @@ export type AtomicWriteResult =
  * `open` の戻り値で、そのまま次の操作に渡す。
  */
 export interface FsOps {
-  /** `path` を書き込み用に開き、内部構造を隠したファイル記述子ハンドルを返す。 */
+  /** 一時ファイルを新しく作る。同名のファイルがあれば EEXIST で失敗する。 */
   open: (path: string) => Promise<unknown>;
   /**
    * 全部のバイトを書く。書き切れなければ、必ず reject する。一部だけで成功にすると、
@@ -49,7 +50,7 @@ export interface FsOps {
 
 /** 本番の操作（`node:fs/promises`）。 */
 export const nodeFsOps: FsOps = {
-  open: (path) => fsOpen(path, 'w'),
+  open: (path) => fsOpen(path, 'wx'),
   write: async (handle, data) => {
     // OS は、1 回の呼び出しで一部しか書かないことがある（書いた量は `bytesWritten`）。
     // 全部書けるまで繰り返す。
@@ -112,7 +113,16 @@ export async function renameWhenFree(
  * 重ならないようにする。
  */
 export function tempPathFor(targetPath: string, token: string): string {
-  return `${targetPath}.${token}.tmp`;
+  const name = basename(targetPath);
+  const directory = targetPath.slice(0, targetPath.length - name.length);
+  return `${directory}${tempPrefix(name)}${token}.tmp`;
+}
+
+function tempPrefix(name: string): string {
+  // UUID と区切りと拡張子が収まらないときも、保存先ごとに書きかけを区別する。
+  const length = process.platform === 'win32' ? name.length : Buffer.byteLength(name);
+  if (length + 41 <= 255) return name + '.';
+  return `.gimoza-${createHash('sha256').update(name).digest('hex')}-`;
 }
 
 // 一時ファイルの番号は、小文字の UUID v4。それ以外の名前は、利用者のファイルかもしれないので
@@ -134,7 +144,7 @@ export interface StaleTempFsOps {
 export async function cleanupStaleTemps(fs: StaleTempFsOps, targetPath: string, now: number): Promise<void> {
   if (!Number.isFinite(now)) return;
   const dir = dirname(targetPath);
-  const prefix = basename(targetPath) + '.';
+  const prefix = tempPrefix(basename(targetPath));
   const cutoff = now - ONE_DAY_MS;
   let names: readonly string[];
   try {
@@ -175,11 +185,23 @@ export async function atomicWrite(
   data: Uint8Array,
   token: string,
 ): Promise<AtomicWriteResult> {
-  const tempPath = tempPathFor(targetPath, token);
-  writing.set(token, (writing.get(token) ?? 0) + 1);
+  let tempPath = tempPathFor(targetPath, token);
   let handle: unknown;
   try {
     handle = await fs.open(tempPath);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException | null)?.code !== 'EEXIST') return { ok: false, error };
+    // 既存のファイルには触れず、別の番号で一度だけ試す。
+    token = randomUUID();
+    tempPath = tempPathFor(targetPath, token);
+    try {
+      handle = await fs.open(tempPath);
+    } catch (retryError) {
+      return { ok: false, error: retryError };
+    }
+  }
+  writing.set(token, (writing.get(token) ?? 0) + 1);
+  try {
     await fs.write(handle, data);
     await fs.fsync(handle); // 名前変更の前に内容を永続化する。
     await fs.close(handle);

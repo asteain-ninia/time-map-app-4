@@ -5,7 +5,7 @@ import { FEATURE_KIND, type Feature, type LeafFeature } from '../feature';
 import { alignMultiPolygon } from '../geo/seam';
 import type { GeoMultiPolygon } from '../geometry/types';
 import type { AreaUnionMemo, ShapeResolutionFailure } from '../hierarchy/resolve-shape';
-import { descendantIds, type Forest } from '../hierarchy/forest';
+import { descendantIds, hasChildren, type Forest } from '../hierarchy/forest';
 import type { FeatureId, VertexId } from '../ids';
 import { getVertex, type Vertex, type VertexStore } from '../vertex';
 import { resolveDrawnArea } from '../world-ring/feature-world-area';
@@ -101,8 +101,8 @@ interface GeometryCacheEntry {
  * {@link resolveDisplayShapes} が、前に求めた形を覚えておくもの。呼び出しをまたいで同じものを
  * 渡す。中身は書き換わるので、別のプロジェクトとは共有しない。
  *
- * 使い回すのは、地物とその下位領域の全部、それらが使う頂点の全部が、
- * 前と同じオブジェクトのときだけである。`forest` と `store` が前回と同じなら、前回確かめた形は
+ * 末端地物は形と頂点、集約地物は自身と下位領域の全地物と頂点が同じときに使い回す。
+ * `forest` と `store` が前回と同じなら、前回確かめた形は
  * 確かめ直さずに使う。深さのスライダーを動かしただけなら、これで済む。
  *
  * 形を作り直すときも、下位領域を合わせる途中の結果のうち、変わらない組は `unions` から使う
@@ -164,6 +164,20 @@ function snapshotInputs(
   return { featureRefs, vertexRefs };
 }
 
+/** 末端地物の描画には名前や色を使わない。頂点の表を作り直さず、輪から直接照合する。 */
+function sameLeafGeometry(entry: GeometryCacheEntry, forest: Forest, store: VertexStore, id: FeatureId): boolean {
+  if (!entry.drawn || entry.featureRefs.size !== 1 || hasChildren(forest, id)) return false;
+  const previous = entry.featureRefs.get(id);
+  const current = forest.byId.get(id);
+  if (previous?.kind !== FEATURE_KIND.Leaf || current?.kind !== FEATURE_KIND.Leaf || previous.shape !== current.shape) return false;
+  for (const ring of current.shape.rings) {
+    for (const vertexId of ring.vertexIds) {
+      if (getVertex(store, vertexId) !== entry.vertexRefs.get(vertexId)) return false;
+    }
+  }
+  return true;
+}
+
 /** 覚えている形がまだ使えるか。地物と頂点が、すべて同じオブジェクトなら使える。 */
 function geometryEntryStillValid(
   entry: GeometryCacheEntry,
@@ -208,7 +222,7 @@ export function resolveDisplayShapes(
       let entry = nextEntries.get(geometrySourceId);
       if (entry === undefined) {
         const prior = cache.entries.get(geometrySourceId);
-        if (prior !== undefined && validated.has(prior)) {
+        if (prior !== undefined && (validated.has(prior) || sameLeafGeometry(prior, forest, store, geometrySourceId))) {
           entry = prior;
         } else {
           const snapshot = snapshotInputs(forest, store, geometrySourceId);

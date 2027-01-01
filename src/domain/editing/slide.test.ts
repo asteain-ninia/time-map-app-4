@@ -180,8 +180,8 @@ describe('constrainSlide — existing contact t=0 (受け入れ基準7, 教訓5.
   });
 });
 
-// 逆向きの収まり: 穴・飛び地の頂点は親の外周を越えない（受け入れ基準6 第4項 / FR-89、
-// U07 の述語で判定）。親は、穴が開いた領地／飛び地が入っている穴である。
+// 逆向きの収まり: 穴・飛び地の頂点は親の外周を越えない（受け入れ基準6 第4項 / FR-89）。
+// 親は、穴が開いた領地／飛び地が入っている穴である。
 
 const PARENT_POLY: GeoPolygon = [[coord(0, 0), coord(10, 0), coord(10, 10), coord(0, 10)]];
 const PARENT_EDGES: BoundaryEdge[] = [
@@ -418,7 +418,7 @@ const STRADDLE_OTHER_CAND: CandidateTerminal = { featureId: 'OTHER', polygon: ST
 
 describe('constrainSlide — a fallback that pins the vertex at start reports NO slide (bughunt2 boundary/collided consistency / 教訓5.18)', () => {
   it('exact CEX: rollback to start commits collided=false and empty boundaries (not a phantom highlight)', () => {
-    // 始点は親の右の辺の上で、OTHER の下の辺のすぐ下。右上へ引くと、OTHER の下の辺に沿って親の外へ滑る。
+    // 始点は親の右の辺の上で、OTHER の下の辺の延長上（下の辺と同じ緯度）。右上へ引くと、OTHER の下の辺に沿って親の外へ滑る。
     // 親の側では右の辺を上へ滑ると OTHER に入るので、どちらも採れず始点に戻る。
     const start = coord(10, 4);
     const r = constrainSlide({

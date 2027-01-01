@@ -13,9 +13,8 @@ import {
   buildDeleteAnchorIntent,
 } from '../property/index';
 import { formatThisTime, formatTimePoint } from '../timeline/time-display';
-import type { FeatureId } from '../../domain/ids';
+import type { BulkKindLabelDraft } from '../useBulkKindLabelCommands';
 import type { PendingFeatureDelete, PendingVertexDelete } from '../useDeleteFlow';
-import type { EditDeleteSelection } from '../vertex-delete';
 import type { StatusMessageStore } from './status-message';
 import type { KeyboardHolders } from './useKeyboardOwnership';
 import { AnchorEditDialog } from '../property/AnchorEditDialog';
@@ -29,7 +28,6 @@ export interface AppConfirmDialogsProps {
   readonly toolModalChange: KeyboardHolders['toolModalChange'];
   readonly pendingVertexDelete: PendingVertexDelete | null;
   readonly setPendingVertexDelete: Dispatch<SetStateAction<PendingVertexDelete | null>>;
-  readonly runDeleteFunnel: (selection: EditDeleteSelection) => void;
   readonly pendingRailAnchorDelete: EndHereHost['pendingRailAnchorDelete'];
   readonly setPendingRailAnchorDelete: EndHereHost['setPendingRailAnchorDelete'];
   readonly anchorIntervalDispatchRef: MutableRefObject<HostAnchorIntervalDispatch | null>;
@@ -37,9 +35,9 @@ export interface AppConfirmDialogsProps {
   readonly anchorEdit: Pick<AnchorEditHost, 'pendingAnchorEdit' | 'closeAnchorEdit'>;
   readonly pendingEndHere: EndHereHost['pendingEndHere'];
   readonly setPendingEndHere: EndHereHost['setPendingEndHere'];
-  readonly bulkKindTargets: readonly FeatureId[] | null;
+  readonly bulkKindDialog: BulkKindLabelDraft | null;
   readonly commitBulkKindLabel: (kindLabel: string) => void;
-  readonly setBulkKindTargets: Dispatch<SetStateAction<readonly FeatureId[] | null>>;
+  readonly closeBulkKindLabel: () => void;
   readonly propertyDraftStatus: PropertyDraftStatusStore;
 }
 
@@ -49,7 +47,6 @@ export function AppConfirmDialogs({
   toolModalChange,
   pendingVertexDelete,
   setPendingVertexDelete,
-  runDeleteFunnel,
   pendingRailAnchorDelete,
   setPendingRailAnchorDelete,
   anchorIntervalDispatchRef,
@@ -57,9 +54,9 @@ export function AppConfirmDialogs({
   anchorEdit,
   pendingEndHere,
   setPendingEndHere,
-  bulkKindTargets,
+  bulkKindDialog,
   commitBulkKindLabel,
-  setBulkKindTargets,
+  closeBulkKindLabel,
   propertyDraftStatus,
 }: AppConfirmDialogsProps): JSX.Element {
   return (
@@ -132,9 +129,8 @@ export function AppConfirmDialogs({
           cancelLabel={PROPERTY_STRINGS.impactCancel}
           note={PROPERTY_STRINGS.impactUndoNote}
           onConfirm={() => {
-            const target = pendingVertexDelete.selection;
             setPendingVertexDelete(null);
-            runDeleteFunnel(target);
+            pendingVertexDelete.approve();
           }}
           onCancel={() => setPendingVertexDelete(null)}
           onModalChange={toolModalChange('vertex-delete-impact')}
@@ -157,6 +153,7 @@ export function AppConfirmDialogs({
           onConfirm={() => {
             const target = pendingRailAnchorDelete;
             setPendingRailAnchorDelete(null);
+            if (target.description.approvalStillCurrent?.() === false) return;
             anchorIntervalDispatchRef.current?.dispatchAnchorInterval(
               buildDeleteAnchorIntent(target.featureId, target.entry.anchor.id),
               { onRefused: (message) => statusMessageStore.failure(message) },
@@ -202,11 +199,12 @@ export function AppConfirmDialogs({
       )}
 
       {/* 種別の一括設定。取り消しは 1 回で済む。 */}
-      {bulkKindTargets !== null && (
+      {bulkKindDialog !== null && (
         <BulkKindLabelDialog
-          count={bulkKindTargets.length}
+          count={bulkKindDialog.targets.length}
+          initialKindLabel={bulkKindDialog.kindLabel}
           onConfirm={commitBulkKindLabel}
-          onCancel={() => setBulkKindTargets(null)}
+          onCancel={closeBulkKindLabel}
           onModalChange={toolModalChange('bulk-kind')}
         />
       )}

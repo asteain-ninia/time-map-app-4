@@ -228,7 +228,7 @@ export function seatSearch(preferred: WorldPoint, pixelBox: NameBox, view: World
 /**
  * 画面の中で、名前の長方形が土地に収まる所を探す。まず、元の位置から画面の端へ寄せた所を試す。
  * 広い土地では、地図を動かしても滑らかに動く。収まらなければ、見えている緯線をいくつか調べる。
- * 細い入り江などは見つけられないことがある。土地の外へは置かない。
+ * 見つからなければ、名前が入る余地のある帯だけをさらに分ける。
  *
  * ふつうの片は、画面のほうを周の数だけずらして比べる。一周する片は、広げた形を使う。
  */
@@ -245,6 +245,7 @@ export function visibleNameSeat(
   const { shift, box, ref, window: { minLon: west, maxLon: east, minLat: south, maxLat: north } } = search;
   let best: WorldPoint | undefined;
   let distance = Infinity;
+  const gaps: Array<() => void> = [];
   const tryPiece = (piece: GeoPolygon, delta: number): void => {
     if ((piece[0]?.length ?? 0) < 3) return;
     const bounds = boundsOf(piece[0]!);
@@ -274,6 +275,36 @@ export function visibleNameSeat(
       const lat = minY + (maxY - minY) * i / 8;
       if (lat !== y) tryLat(lat);
     }
+    if (best !== undefined || minY === maxY) return;
+    // ほかの片や別の周に置けるなら、従来の位置を保つ。
+    gaps.push(() => {
+      const height = box.bottom - box.top;
+      if (!(height > 0)) return;
+      const count = Math.min(1024, Math.max(8, Math.ceil(2 * (maxY - minY) / height)));
+      const bands = Array.from({ length: count }, (_, i) => ({
+        lo: minY + (maxY - minY) * i / count,
+        hi: minY + (maxY - minY) * (i + 1) / count,
+      }));
+      bands.sort((a, b) => Math.abs(a.lo + a.hi - 2 * y) - Math.abs(b.lo + b.hi - 2 * y));
+      // 斜めの細い土地が名前とほぼ同じ幅で続くときも、描画中の探索量を限る。
+      for (let i = 0; i < bands.length && i < count + 256 && best === undefined; i += 1) {
+        const { lo, hi } = bands[i]!;
+        const mid = (lo + hi) / 2;
+        if (mid <= lo || mid >= hi) continue;
+        // どの緯度に置いても字が覆う部分さえ入らなければ、この帯は丸ごと除ける。
+        const bottom = hi - box.bottom;
+        const top = lo - box.top;
+        if (bottom < top) {
+          const center = (bottom + top) / 2;
+          const common = { ...box, bottom: center - bottom, top: center - top };
+          if (closestLon(piece, center, common, { lo: minX, hi: maxX }, desiredX, south, north) === undefined) continue;
+        }
+        tryLat(mid);
+        const low = { lo, hi: mid }, high = { lo: mid, hi };
+        if (desiredY <= mid) bands.push(low, high);
+        else bands.push(high, low);
+      }
+    });
   };
   if (world !== undefined) {
     for (const piece of ringsForView(world, west, east)) tryPiece(piece, 0);
@@ -286,6 +317,10 @@ export function visibleNameSeat(
       if (!Number.isSafeInteger(first) || !Number.isSafeInteger(last) || last - first > 8) continue;
       for (let k = first; k <= last; k += 1) tryPiece(piece, k * LONGITUDE_PERIOD);
     }
+  }
+  for (const searchGap of gaps) {
+    if (best !== undefined) break;
+    searchGap();
   }
   return best === undefined ? undefined : { lon: best.lon + shift, lat: best.lat };
 }

@@ -51,7 +51,7 @@ import { formatTimePoint } from '../timeline/time-display';
 import { type CommandRefusal, COMMAND_REFUSAL, COMMAND_ID, type CommandRegistry } from '../shell/commands';
 import { canEdit } from '../shell/permissions';
 import { compare as compareTimePoints } from '../../domain/time/normalized';
-import { deferredIntentStillCurrent } from '../shell/deferred-intent';
+import { deferredIntentStillCurrent, undoRedoIntentStillCurrent } from '../shell/deferred-intent';
 import { vanishesAt } from './draft-vanish-guard';
 import { activeHeldDrawingTarget, type HeldDrawingTarget } from '../shell/draft-selection';
 import { rejectionOfThrow } from '../rejection-of-throw';
@@ -1047,13 +1047,17 @@ export function useAnchorIntervalDispatch({
       describeIntervalChange: (intents) => intervalChangeOf(store.getState().domain, intents),
       // 歴史の錨を消す前の確認の中身。確定と同じ組み立てを試し、記録はしない。
       describeAnchorDelete: (intent, deletedStart) => {
-        const root = store.getState().domain;
+        const before = store.getState();
+        const root = before.domain;
+        const approvalStillCurrent = (): boolean => undoRedoIntentStillCurrent(
+          before, store.getState(), () => statusMessageStore.failure(PROPERTY_STRINGS.draftDiscardChangedContext), calendar,
+        );
         const result = previewAnchorIntervalForRoot(root, intent);
         if (!result.ok) {
           // 確定で必ず断られるなら、確認を開かずに同じ断りの文を出す
           // （`anchorDeleteRefusalMessage`）。
           const refusal = anchorDeleteRefusalMessage(result.reason);
-          return refusal === undefined ? { cascaded: [], outcome: null } : { cascaded: [], outcome: null, refusal };
+          return refusal === undefined ? { cascaded: [], outcome: null, approvalStillCurrent } : { cascaded: [], outcome: null, refusal };
         }
         const series = root.histories.find((h) => h.featureId === intent.featureId)?.series;
         const index = series?.entries.findIndex((e) => e.anchor.id === intent.anchorId) ?? -1;
@@ -1062,6 +1066,7 @@ export function useAnchorIntervalDispatch({
           ? undefined
           : removedAnchorChangesText(root, intent.featureId, { previous: series.entries[index - 1]!, entry: series.entries[index]! }, calendar);
         return {
+          approvalStillCurrent,
           cascaded: cascadedImpactsOf(
             root,
             cascadedOthers(root, result.finalState, result.cascaded, intent.featureId, calendar, deletedAnchorsOf([intent])),

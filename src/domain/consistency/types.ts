@@ -192,7 +192,7 @@ export interface ConsistencyPorts<S, Snapshot> {
    * 選ぶ前には行わない。先に拒否すると、利用者が解決を選べない。`trialState` は編集案を適用した
    * 直後の状態で、削ってから生じた違反だけを確認するために使う。
    */
-  readonly checkBeforeCommit?: (finalState: S, trialState: S) => readonly unknown[];
+  readonly checkBeforeCommit?: (finalState: S, trialState: S) => readonly unknown[] | Generator<void, readonly unknown[], void>;
 
   /**
    * 確定の後始末。`checkBeforeCommit` の前に呼び、確定する状態を直して返す。長くかかる所では

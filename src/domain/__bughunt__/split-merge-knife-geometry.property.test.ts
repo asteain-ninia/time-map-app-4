@@ -554,7 +554,7 @@ describe('seed=1004 — anchor series ascending / non-duplicate after normalize'
             createAnchorEntry(createAnchor(asAnchorId(`bh4-an-${nextCounter()}`), snap), timePointYear(y), null),
           );
           const series = normalizeSeries(entries, cal);
-          // INV-1..5 は validateSeries が正本。
+          // INV-1〜3・5・6 は validateSeries が正本（INV-4 は途切れを許すもので検査は無い）。
           expect(validateSeries(series, cal).ok).toBe(true);
           const starts = series.entries.map((e) => (e.start as { year: number }).year);
           for (let i = 1; i < starts.length; i += 1) {
@@ -723,7 +723,7 @@ describe('seed=21001 — merge parentCreate / parentExisting build a valid fores
         const ids = mp.nextFeatures.map((x) => x.id);
         expect(new Set(ids).size).toBe(ids.length);
 
-        // 派生集約 = 子の和（declared childIds == 直接の子）で、循環も無い。
+        // 循環が無く、開始年が終了年以下であること。
         const forest = buildForest(mp.nextFeatures);
         for (const fe of mp.nextFeatures) {
           expect(walkToRoot(forest, fe.id).cyclic).toBe(false);
@@ -1168,7 +1168,7 @@ describe('seed=21002 — anchor series stateful (guarded edits): 昇順・非重
     const assertSeriesInvariants = (series: AnchorSeries) => {
       // INV-5 non-empty.
       expect(series.entries.length).toBeGreaterThanOrEqual(1);
-      // validateSeries: the single source of the rule (INV-1..6).
+      // validateSeries: the single source of the rule (INV-1..3, 5, 6; INV-4 permits gaps, unchecked).
       expect(validateSeries(series, cal).ok).toBe(true);
       const starts = series.entries.map((e) => (e.start as { year: number }).year);
       for (let i = 1; i < starts.length; i += 1) {
@@ -1597,7 +1597,7 @@ describe('seed=21003 — LeafOnly merge under an existing aggregate: direct chil
         expect(childIdsIn(mp.nextFeatures, existingAggId)).toEqual([mp.resultFeatureId]);
         expect(mp.survivedTouchedIds).not.toContain(existingAggId);
 
-        // 結果全体で派生集約 = 子の和で、循環が無いこと。
+        // 結果全体で循環が無いこと。
         const forest = buildForest(mp.nextFeatures);
         for (const fe of mp.nextFeatures) {
           expect(walkToRoot(forest, fe.id).cyclic).toBe(false);

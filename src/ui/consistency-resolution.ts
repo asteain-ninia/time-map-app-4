@@ -345,7 +345,7 @@ export function applyResolutionAt(
     stop: TimePoint | null = null,
     /** 重なりの検出が挙げた次の切れ目（どちらかの面の形が次に変わる年）。無ければ null。 */
     nextSlice: TimePoint | null = null,
-  ): TrimSteps {
+  ): Generator<void, DomainRoot | { readonly interior: DomainRoot } | undefined, void> {
     if (nextVertexId === undefined || nextRingId === undefined) return undefined;
     const byId = new Map(existingFeaturesAt(state, time).map((f) => [f.id, f]));
     const original = byId.get(adjustId);
@@ -358,12 +358,20 @@ export function applyResolutionAt(
     let bordered = state;
     const sharedBorders = sharedWithLaterFaces(priorities);
     const pairs: { dragged: VertexId; target: VertexId }[] = [];
-    const grouped = priorities.length < 8 ? undefined : yield* prepareGroupedLandCuts(
-      landOfShape(original.shape, store), priorities.map((priority) => landOfShape(priority.shape, store)),
-    );
+    const subject = priorities.length < 8 ? undefined : landOfShape(original.shape, store);
+    const clips = subject?.kind === 'world' ? priorities.map((priority) => landOfShape(priority.shape, store)) : [];
+    const grouped = clips.length ? yield* prepareGroupedLandCuts(subject, clips) : undefined;
+    const batch = grouped && subject && withheld.size === 0
+      ? yield* buildInteriorHoles(grouped, subject, clips, original, priorities, store, { nextRingId, nextVertexId })
+      : undefined;
+    if (batch) {
+      adjust = withLeafShape(original, batch.shape);
+      vertices = createVertexStore(batch.vertices);
+      for (const priority of priorities) restored.push(...referencedVertexBodies(priority, store));
+    }
     // 途中の輪には最後に残らない辺や角があるので、同じ年の引き算が全部済んでからまとめて
     // 追従させる。
-    for (const priority of priorities) {
+    for (const priority of batch ? [] : priorities) {
       yield;
       const adjustArea = landOfShape(adjust.shape, vertices);
       const priorityArea = landOfShape(priority.shape, store);
@@ -492,7 +500,9 @@ export function applyResolutionAt(
     // 同じ輪の別の頂点の座標へ動くとできる。追従で何も書き換えておらず、削った形にも面積 0 の輪が
     // 無ければ、調べなくてよい（付け替えについては `breaksTrimmedRings` が防ぐ）。
     const builtBodies = new Map(bodies.map((v) => [v.id, v.coordinate]));
-    if (followed === written && zeroAreaRingKeys(trimmed, (id) => builtBodies.get(id)).size === 0) return snapped;
+    if (followed === written && zeroAreaRingKeys(trimmed, (id) => builtBodies.get(id)).size === 0) {
+      return batch && snapped === written ? { interior: written } : snapped;
+    }
     return dropNewlyZeroAreaRings(untrimmed ?? state, state, snapped, adjustId, time);
   };
   // 重なりが見つかった年ごとに削る。削りは次の錨まで効くので、先に、重なりの終わる
@@ -575,12 +585,13 @@ export function applyResolutionAt(
           }
         }
       }
-      let next = yield* trimAt(source, time, adjustId, priorities, track, withheld, sliding, stop, nextSlice);
-      if (source !== beforeGap && (next === undefined || next === source)) {
+      let result = yield* trimAt(source, time, adjustId, priorities, track, withheld, sliding, stop, nextSlice);
+      if (source !== beforeGap && (result === undefined || result === source)) {
         source = work;
-        next = yield* trimAt(work, time, adjustId, priorities, track, withheld, sliding, stop, nextSlice);
+        result = yield* trimAt(work, time, adjustId, priorities, track, withheld, sliding, stop, nextSlice);
       }
-      if (next === undefined) return undefined;
+      if (result === undefined) return undefined;
+      let next = 'interior' in result ? result.interior : result;
       // この削りに追従した、より新しい年の輪が壊れたら、すぐにその年を解決前の形へ戻す。長い辺は
       // 反対回りに読まれるため、残したまま進むと、その年の削りも覆われるかの判定も別の土地を読み
       // 取ることになる。戻した年は、残した面と重なるならこの後で削る。戻せない年は、確定の検査で
@@ -596,6 +607,11 @@ export function applyResolutionAt(
       // 削った面の角が優先した面の辺の途中に乗ったら、優先した面にも同じ頂点を入れて共有する。
       // 年ごとに入れるので、より新しい錨を削るときは、その頂点へ溶接する。
       if (next === work) continue;
+      // 離れた穴だけが増えたので、隣の辺の切り口も直轄領だけに残る頂点もない。
+      if ('interior' in result && source === work && restoredYears.length === 0) {
+        work = next;
+        continue;
+      }
       yield;
       // 削りの切り口が、削る前に隣と共有していた辺の途中にできたら、その隣にも同じ頂点を入れる。
       const keptIds = new Set(priorities.map((f) => f.id));
@@ -765,6 +781,29 @@ function trimmedTogether(
     rows: own,
     changes: sorted.map(([, time]) => time),
   };
+}
+
+/** 外周と穴が互いに離れ、元の頂点を全部使うときは、途中で付け替える角も切り口もない。 */
+function* buildInteriorHoles(
+  grouped: GroupedLandCuts, subject: Land, clips: readonly (Land | undefined)[],
+  original: LeafFeature, priorities: readonly LeafFeature[], store: VertexStore, ids: Parameters<typeof buildLandShape>[1],
+): Generator<void, ReturnType<typeof buildLandShape>, void> {
+  let land = subject;
+  for (const clip of clips) {
+    yield;
+    const cut = clip && grouped.next(land, clip);
+    if (!cut) return undefined;
+    land = cut.land;
+  }
+  const candidates = [original, ...priorities].flatMap((f) => referencedVertexBodies(f, store));
+  const keys = new Set(candidates.map((v) => vertexCoordKey(v.coordinate)));
+  if (keys.size !== candidates.length) return undefined;
+  yield;
+  const built = buildLandShape(land, ids, candidates, priorRingsOf(original.shape, store.byId), endsOf(original.shape, store.byId));
+  if (!built || built.vertices.length !== keys.size ||
+      !built.vertices.every((v) => store.byId.get(v.id) === v)) return undefined;
+  yield;
+  return (yield* shapeKeepsLandSteps(built, land)) ? built : undefined;
 }
 
 /**

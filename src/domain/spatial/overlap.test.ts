@@ -1,5 +1,5 @@
 // U10 受け入れ検査 — 末端の組の排他検出（FR-26 / FR-27）と、その候補を絞る空間索引
-// （NFR 5.1 / 5.2）。各 describe は specs/U10.md の受け入れ基準に対応する。
+// （NFR 5.1 / 5.2）。題名に criterion の付いた describe は specs/U10.md の受け入れ基準に対応する。
 
 import { describe, expect, it, vi } from 'vitest';
 import fc from 'fast-check';
@@ -390,7 +390,7 @@ describe('criterion 3 (input classes): holes / enclaves / seam folds / touches /
         return out;
       });
 
-    // ±180 近くの折り返した継ぎ目（off ≤ w でまたぐ）。ずらした相方を付けると、
+    // ±180 近くの折り返した継ぎ目（0 < off < w でまたぐ。off = 0 は端が接するだけ）。ずらした相方を付けると、
     // 折り返しの向こうで重なる／接する／離れる組ができる。
     const seamFeatures: fc.Arbitrary<GeoMultiPolygon[]> = fc
       .record({
@@ -583,6 +583,8 @@ describe('criterion 3 (geometry): a pair overlapping at two seam turns keeps bot
   it('indexed overlap geometry equals the naive reference when a pair overlaps at two turns', () => {
     // 組の最初の片で止めると 1 片落とす最小の入力。A の [0, 1] の片と B の [0, 1] の片が
     // 継ぎ目 0 で重なり、A の [−90, −89] の片と B の [−115, −89] の片が世界 1 周ずれて重なる。
+    // B の片は最初の片（70 度）に近い側へそろえられ [245, 271] として扱われるため、
+    // 保存した座標だけを見ると同じ周回に見える。
     // 2 つの継ぎ目で、同じ組 (A, B) に 2 片の重なりが出る。
     const a = pieces([-90, 0, -89, 1], [0, 0, 1, 1]);
     const b = pieces([70, 0, 86, 1], [0, 0, 1, 1], [-115, 0, -89, 1]);

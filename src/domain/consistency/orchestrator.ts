@@ -119,7 +119,8 @@ function* commitOrReject<S, Snapshot>(
     : yield* withProgress(ports.settleBeforeCommit(current, resolvedState), { stage: 'final-check' });
   // 後始末も検査も長いことがあるので、間で画面へ譲る。
   yield { stage: 'final-check' };
-  const violations = ports.checkBeforeCommit?.(finalState, trialState) ?? [];
+  const check = ports.checkBeforeCommit?.(finalState, trialState) ?? [];
+  const violations = 'next' in check ? yield* withProgress(check, { stage: 'final-check' }) : check;
   if (violations.length > 0) {
     return reject(REJECTION_KIND.ConstraintViolation, MSG_CONSTRAINT_VIOLATION, violations);
   }

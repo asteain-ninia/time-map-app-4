@@ -96,6 +96,8 @@ export type IntervalCommitHandlers = DraftFollowUp & {
 };
 
 export interface AnchorDeleteDescription {
+  /** 元に戻す・やり直すで影響が古くなったとき、理由を知らせて偽を返す。 */
+  readonly approvalStillCurrent?: () => boolean;
   readonly cascaded: readonly CascadedImpact[];
   readonly outcome: AnchorDeleteOutcome | null;
   /** 消す歴史の錨に、利用者が書いた変化の文（`removed-anchor-changes.ts`）。無ければ省く。 */

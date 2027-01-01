@@ -1,7 +1,4 @@
 // 確定の束ね（`consistency-binding.ts`）を、本物の確定の流れとドメインのルートで通す検査。
-//   - 追加・分割・形の編集の束ねは、重なりが無ければ確定し、あれば重なりの解決で止まる
-//   - ルートは処理を始めた時に読む。確定したコマンドは、ルートを入れ替えて取り消しでも元に戻る
-//   - 全部の年からの削除・存続期間の編集のコマンドも、ここで組み立てて実行する
 
 import { immediateSteps } from '../test-support/immediate-steps';
 import { describe, expect, it, vi } from 'vitest';
@@ -76,7 +73,6 @@ import { mergeOnScreen, splitOnScreen } from '../test-support/screen-proposals';
 
 const color = createColorInfo(true, '#90caf9', '#ffb300', '#0d47a1');
 
-/** A unit square leaf at the given lon/lat offset. */
 function squareLeaf(
   idRaw: string,
   vPrefix: string,
@@ -119,13 +115,10 @@ describe('createLiveAddBinding', () => {
     expect(result.status).toBe(PROCESS_STATUS.Committed);
     if (result.status !== PROCESS_STATUS.Committed) return;
     expect(result.state.histories).toHaveLength(1);
-    // The single composite command replays to the committed state.
     const outcome = result.command.execute(root);
     expect(outcome.state.histories).toHaveLength(1);
-    // Simulate the store write so a subsequent add sees the live root.
     root = result.state;
 
-    // A second non-overlapping add also commits and accumulates.
     const b = squareLeaf('f-2', 'v2', 10, 10);
     const r2 = binding.startProcess(
       createEditProposal(b.feature.id, timePointYear(1000), addSnapshotOf(b.feature, b.vertices)),
@@ -147,9 +140,8 @@ describe('createLiveAddBinding', () => {
     }
   });
 
-  // 重なりの解決の画面は、名前の空の面にも代わりの呼び名（「名前のない地物（1000年に作成）」）を出す。空のままだと
-  // 「優先: 」「／」だけになって区別がつかず、内部の id は利用者の手がかりにならない（設計書 §H.1）。2 件が同じ
-  // 呼び名になりうるのは、画面の色見本（地図の塗りの色）で見分ける。
+  // 名前の空の面にも代わりの呼び名を出す。空だと区別がつかず、内部の id は手がかりにならない（設計書 §H.1）。
+  // 2 件が同じ呼び名になりうるのは、画面の色見本で見分ける。
   it('conflict display names are never blank and never the internal id when the name is EMPTY (FR-62 / N-18)', () => {
     let root = projectOf([]);
     const binding = createLiveAddBinding({
@@ -157,7 +149,6 @@ describe('createLiveAddBinding', () => {
       nextVertexId: () => asVertexId('vx'),
       nextRingId: () => asRingId('rx'),
     });
-    // Two overlapping squares, BOTH with an empty name (unnamed faces default).
     const a = squareLeaf('f-a', 'va', 0, 0, '');
     const first = binding.startProcess(
       createEditProposal(a.feature.id, timePointYear(1000), addSnapshotOf(a.feature, a.vertices)),
@@ -172,7 +163,6 @@ describe('createLiveAddBinding', () => {
     expect(second.status).toBe(PROCESS_STATUS.ConflictsPending);
     if (second.status !== PROCESS_STATUS.ConflictsPending) return;
     const conflict = second.conflicts[0]!;
-    // Neither side renders blank, and neither is the internal id.
     expect(conflict.a.displayName.trim().length).toBeGreaterThan(0);
     expect(conflict.b.displayName.trim().length).toBeGreaterThan(0);
     expect([conflict.a.displayName, conflict.b.displayName]).toEqual([
@@ -183,12 +173,8 @@ describe('createLiveAddBinding', () => {
   });
 
   it('rejects a split whose inheritor is not effective at the anchor time as a TIME violation', () => {
-    // A split whose inheritor history EXISTS but is ABSENT at the (earlier) anchor
-    // time used to drive applySplitProposal into a throw ('inheritor feature not
-    // found') that the live seam surfaced as a generic Internal error. The U09
-    // checkTime gate now verifies the inheritor IS effective at the anchor time and
-    // returns a typed TIME violation, so the user sees a time-domain reason rather
-    // than a generic internal error (Codex U44 error-path true-positive).
+    // 継承先が錨時刻に居なければ、時刻の理由で断る（U09、Codex U44）。試行で例外にすると
+    // 「内部エラー」になってしまう。
     const inheritor = squareLeaf('f-inh', 'vi', 0, 0);
     const root: DomainRoot = applyAddProposal(projectOf([]), {
       featureId: inheritor.feature.id,
@@ -212,7 +198,6 @@ describe('createLiveAddBinding', () => {
       sharedEdgeCuts: [],
       touchedFeatureIds: [inheritor.feature.id, newSide.feature.id],
     };
-    // anchorTime 500 < the inheritor's first anchor (1000) → absent at base time.
     const proposal = createEditProposal(inheritor.feature.id, timePointYear(500), snapshot);
 
     const result = binding.startProcess(proposal);
@@ -224,9 +209,8 @@ describe('createLiveAddBinding', () => {
   });
 
   it('穴あけでも、元の地物がその年に居なければ「内部エラー」でなく時刻の断りになる（B58-4b）', () => {
-    // 確定処理は、時刻チェックより前に試行用の確定結果を作成する。その年に存在しない地物に対する穴あけの
-    // 確定処理が例外を投げると、時刻チェックの拒否が「内部エラー」の拒否に変わってしまう。分割に関する単体
-    // テストと対になる構成。
+    // 確定処理は時刻チェックより前に試行用の確定結果を作る。その年に居ない地物で例外を投げると、
+    // 時刻チェックの拒否が「内部エラー」に変わってしまう。
     const original = squareLeaf('f-orig', 'vo', 0, 0);
     const root: DomainRoot = applyAddProposal(projectOf([]), {
       featureId: original.feature.id,
@@ -268,15 +252,9 @@ describe('createLiveAddBinding', () => {
 });
 
 describe('applyResolutionsWithProgressFor (U35 proposal-bound adapter)', () => {
-  // The conflict-resolution trim (reshapeInOwnHistory) writes the trimmed adjust
-  // feature back carrying the difference's NEW vertices, merged over the effective
-  // snapshot's store. The trim replaces the adjust ring with a smaller one, so its
-  // FORMER ring vertices become unreferenced. Without pruning to what the new snapshot
-  // actually cites, those orphans linger in the write-back store and accrue across
-  // successive conflict-convergence rounds (the wide f-n is trimmed against TWO
-  // priorities in one apply → two rewrite passes). This asserts the resulting f-n
-  // history snapshot carries NO orphan vertex — every stored id is cited by a feature
-  // in that same snapshot.
+  // 削りで置き換えた輪の元の頂点は、参照されなくなる。新しいスナップショットが引く頂点だけに
+  // 絞らないと、参照されない頂点が書き戻しに残ってラウンドごとに溜まる（f-n は 1 回の適用で
+  // 2 つの優先地物に対して削られる）。
   it('the conflict-resolution trim leaves no orphan (unreferenced) vertices after multi-round trim', () => {
     const calendar = getCalendar('gregorian');
     let root = projectOf([]);
@@ -287,8 +265,7 @@ describe('applyResolutionsWithProgressFor (U35 proposal-bound adapter)', () => {
       nextRingId: () => asRingId(`rr-${(n += 1)}`),
     });
 
-    // Two disjoint priorities f-a [0,2]² and f-b [10,12]², then a wide adjust f-n
-    // x∈[1,11] overlapping BOTH — trimmed against each in one apply (two rewrites).
+    // f-n は f-a・f-b の両方と重なり、1 回の適用で 2 回削られる。
     const a = squareLeaf('f-a', 'va', 0, 0);
     const ra = binding.startProcess(
       createEditProposal(a.feature.id, timePointYear(1000), addSnapshotOf(a.feature, a.vertices)),
@@ -330,8 +307,6 @@ describe('applyResolutionsWithProgressFor (U35 proposal-bound adapter)', () => {
     if (committed.status !== PROCESS_STATUS.Committed) return;
     root = committed.command.execute(root).state;
 
-    // Inspect f-n's history snapshot store at the resolution time: NO stored vertex may
-    // be an orphan (uncited by any feature in the same snapshot).
     const history = root.histories.find((h) => h.featureId === nFeature.id)!;
     const at = resolveAt(history.series, timePointYear(1000), calendar);
     expect(at.kind).toBe('present');
@@ -341,7 +316,6 @@ describe('applyResolutionsWithProgressFor (U35 proposal-bound adapter)', () => {
     for (const f of snap.features) for (const v of referencedVertexIds(f)) cited.add(v as string);
     const orphans = [...snap.vertices.byId.keys()].map(String).filter((id) => !cited.has(id));
     expect(orphans).toEqual([]);
-    // Sanity: the trimmed f-n still cites vertices that all resolve in its own store.
     for (const id of cited) expect(snap.vertices.byId.has(asVertexId(id))).toBe(true);
   });
 
@@ -365,16 +339,9 @@ describe('applyResolutionsWithProgressFor (U35 proposal-bound adapter)', () => {
   });
 
   it('ACCUMULATES policies across successive apply calls (re-競合 stopping property)', () => {
-    // Stopping property: U13 re-runs the WHOLE pipeline from the live
-    // baseline on every apply, so a SECOND apply that carries only the new round's
-    // policy would forget the first round's choice if it did not accumulate —
-    // re-detecting the original conflict and oscillating forever. The
-    // proposal-bound adapter must remember
-    // each chosen policy by conflict id and pass the CUMULATIVE set every call.
-    //
-    // Seed two non-overlapping leaves f-a [0,2]² and f-b [10,12]²; then propose a
-    // wide new leaf f-n that overlaps BOTH → two simultaneous conflicts. Supplying
-    // ONE policy at a time across two apply calls must converge to Committed.
+    // U13 は適用のたびに生きている基準から全体をやり直すので、新しいラウンドの選び方だけを
+    // 渡すと前回の選び方を忘れて元の重なりが再び出て、終わらなくなる。束ねは選び方を重なりの
+    // id ごとに覚えて、毎回累積を渡す。
     let root = projectOf([]);
     let n = 0;
     const binding = createLiveAddBinding({
@@ -394,7 +361,6 @@ describe('applyResolutionsWithProgressFor (U35 proposal-bound adapter)', () => {
     );
     if (rb.status === PROCESS_STATUS.Committed) root = rb.state;
 
-    // A wide new leaf spanning x∈[1,11], y∈[0,2] overlaps BOTH f-a and f-b.
     const nVerts = [
       [1, 0],
       [11, 0],
@@ -422,21 +388,15 @@ describe('applyResolutionsWithProgressFor (U35 proposal-bound adapter)', () => {
     const apply = applyToEnd(binding, proposal);
     const [c1, c2] = pending.conflicts;
 
-    // f-n is always the adjust side; the OTHER participant keeps priority.
     const policyFor = (conflict: (typeof pending.conflicts)[number]) => {
       const priorityFeatureId =
         conflict.a.featureId === nFeature.id ? conflict.b.featureId : conflict.a.featureId;
       return { conflictId: conflict.id, priorityFeatureId, adjustFeatureId: nFeature.id };
     };
 
-    // Round 1: resolve ONLY the first conflict. Still pending (the OTHER conflict
-    // has no policy yet).
     const round1 = apply([policyFor(c1!)]);
     expect(round1.status).toBe(PROCESS_STATUS.ConflictsPending);
 
-    // Round 2: send ONLY the second conflict's policy. Without accumulation the
-    // first conflict would re-appear and this would stay pending forever; WITH
-    // accumulation the adapter re-sends round 1's policy too, so it commits.
     const round2 = apply([policyFor(c2!)]);
     expect(round2.status).toBe(PROCESS_STATUS.Committed);
   });
@@ -464,7 +424,6 @@ describe('createLiveKnifeBinding — a clean axis-aligned split commits without 
       },
     });
 
-    // A clean vertical cut at x=4 (outside→outside) bisects the square.
     const line = createOpenKnifeLine([createCoordinate(4, -5), createCoordinate(4, 15)]);
     const result = prepareSplit(feature, store, line).result;
     expect(result).toBeDefined();
@@ -485,8 +444,7 @@ describe('createLiveKnifeBinding — a clean axis-aligned split commits without 
       nextRingId: () => asRingId('krx'),
     });
     const outcome = binding.startProcess(edit);
-    // The two halves share the cut edge (zero-area contact), so U10 detects NO
-    // positive-area overlap → the split commits directly (FR-26 / 教訓 5.30).
+    // 2 つの半分は切断辺を共有するだけ（面積 0 の接触）なので、重なりは無く直接確定する（FR-26 / 教訓 5.30）。
     expect(outcome.status).toBe(PROCESS_STATUS.Committed);
     if (outcome.status === PROCESS_STATUS.Committed) {
       root = outcome.state;
@@ -499,7 +457,6 @@ describe('createLiveKnifeBinding — a clean axis-aligned split commits without 
 
 describe('makeCommand finding5 — split created set includes the new feature', () => {
   it('a committing split records BOTH the inheritor (survived) and the new feature (created)', () => {
-    // Seed the inheritor leaf at year 1000.
     const inheritor = squareLeaf('f-inh', 'vi', 0, 0); // [0,2]×[0,2]
     let root: DomainRoot = applyAddProposal(projectOf([]), {
       featureId: inheritor.feature.id,
@@ -513,8 +470,7 @@ describe('makeCommand finding5 — split created set includes the new feature', 
       nextRingId: () => asRingId('krx'),
     });
 
-    // Inheritor keeps a sub-square; the non-inherited new feature is a DISJOINT
-    // square so U10 finds no residual overlap and the split commits cleanly.
+    // 新しい地物は離れているので、残る重なりが無く分割がそのまま確定する。
     const inheritorSub = squareLeaf('ignored-a', 'isa', 0, 0); // [0,2]×[0,2] (subset shape carrier)
     const newSide = squareLeaf('f-new', 'vn', 10, 10); // disjoint [10,12]×[10,12]
     const snapshot: SplitEditProposal = {
@@ -532,13 +488,10 @@ describe('makeCommand finding5 — split created set includes the new feature', 
     if (result.status !== PROCESS_STATUS.Committed) return;
 
     const cmdResult = result.command.execute(root).result;
-    // finding5: the new non-inherited feature is in `created` even though the
-    // orchestrator's touched set keys only on proposal.featureId (the inheritor).
+    // finding5: 触れた集合は提案の地物（継承先）だけを鍵にするが、新しい地物も `created` に入る。
     expect(cmdResult.created.has(newSide.feature.id)).toBe(true);
-    // The inheritor pre-existed, so it survived (not created).
     expect(cmdResult.survived.has(inheritor.feature.id)).toBe(true);
     expect(cmdResult.created.has(inheritor.feature.id)).toBe(false);
-    // The undo (backward) deletes the created new feature.
     const undoResult = result.command.undo(result.state).result;
     expect(undoResult.deleted.has(newSide.feature.id)).toBe(true);
 
@@ -546,21 +499,15 @@ describe('makeCommand finding5 — split created set includes the new feature', 
   });
 });
 
-// 整合レビュー穴2 (ring-edit deletion ghost の根治): the SHARED makeCommand must fill the
-// forward result's `deleted` set from the baseline↔final history-id delta, not only
-// `created`. A ring-edit last-territory delete goes through the SAME edit binding +
-// confirmRingEdit chain as an add/move; before the fix makeCommand reported no `deleted`,
-// so reresolveAfterStructureChange Step 1 could never drop the removed leaf from the
-// selection and it lingered as a ghost activeFeature. The undo (backward) result is
-// symmetric — what forward deleted is created again — so the restored leaf can be
-// re-promoted. Driven through the REAL createLiveEditBinding chain (not a mock).
+// 整合レビュー穴2: makeCommand は `deleted` を基準と最終の記録 id の差から埋める。埋めないと
+// 選択の再解決（reresolveAfterStructureChange Step 1）が消えた地物を落とせず、幽霊として残る。
+// 取り消しは対称で、消えたものが再び作られたものになる。本物の createLiveEditBinding で通す。
 describe('makeCommand — deleted set is filled from the history delta (ring-edit deletion ghost 根治)', () => {
   it('a committed feature deletion reports the removed feature in `deleted` (Step 1 can drop the ghost)', async () => {
     const { snapshotForDeletedFeature } = await import('../domain/ring-edit/index');
     const { confirmRingEdit } = await import('../test-support/confirm-release');
     const { RELEASE_OUTCOME } = await import('../domain/editing/index');
 
-    // Seed a single-territory leaf at year 1000 (the live root the binding reads).
     const seed = squareLeaf('f-del', 'vd', 0, 0);
     const root: DomainRoot = applyAddProposal(projectOf([]), {
       featureId: seed.feature.id,
@@ -569,7 +516,6 @@ describe('makeCommand — deleted set is filled from the history delta (ring-edi
     });
     expect(root.histories).toHaveLength(1);
 
-    // The SAME live edit binding + confirm entry the ring-edit bootstrap assembles.
     const binding = createLiveEditBinding({ getRoot: () => root });
     const outcome = confirmRingEdit<DomainRoot>({
       snapshot: snapshotForDeletedFeature(seed.feature.id),
@@ -583,25 +529,20 @@ describe('makeCommand — deleted set is filled from the history delta (ring-edi
     if (outcome.result.status !== PROCESS_STATUS.Committed) return;
 
     const forward = outcome.result.command.execute(root).result;
-    // THE root-fix proof: the removed leaf is in `deleted` so selection re-resolution
-    // (reresolveAfterStructureChange Step 1) drops the ghost activeFeature.
     expect(forward.deleted.has(seed.feature.id)).toBe(true);
     expect(forward.created.has(seed.feature.id)).toBe(false);
     expect(forward.survived.has(seed.feature.id)).toBe(false);
     expect(forward.touched.has(seed.feature.id)).toBe(true);
-    // 確定後の記録から消え、元の記録は書き換わらない。
     expect(outcome.result.state.histories).toHaveLength(0);
     expect(root.histories).toHaveLength(1);
 
-    // Symmetric backward: undo brings the leaf back → reported as created so it can
-    // be re-promoted (教訓 5.23).
+    // 取り消しで地物が戻るので、作られたものとして報告して再び選べるようにする（教訓 5.23）。
     const backward = outcome.result.command.undo(outcome.result.state).result;
     expect(backward.created.has(seed.feature.id)).toBe(true);
     expect(backward.deleted.has(seed.feature.id)).toBe(false);
 
-    // Prove Step 1 of the shared selection re-resolution actually drops the ghost when
-    // the deleted feature is the active selection (no preference — a last-territory
-    // delete has no next target, exactly as onRingEditCommitted passes it).
+    // 消えた地物が選ばれていた場合に、Step 1 が実際に落とすこと。次の対象が無いので
+    // 優先の指定は渡さない（onRingEditCommitted と同じ）。
     const { reresolveAfterStructureChange } = await import('../domain/selection/index');
     const { EMPTY_SELECTION, withActiveFeature } = await import('../domain/selection/state');
     const selected = withActiveFeature(EMPTY_SELECTION, seed.feature.id);
@@ -609,12 +550,9 @@ describe('makeCommand — deleted set is filled from the history delta (ring-edi
     expect(reresolved.activeFeature).toBeNull();
   });
 
-  // The SAME shared makeCommand runs for MERGE. A leaf-only
-  // N→1 merge folds the N targets away (they leave the histories) and mints a NEW result
-  // feature. The new `deleted` set now reports the N targets — this MUST NOT break merge
-  // selection: the merge commit promotes its resultFeatureId via the caller's preference
-  // (reresolve Step 2), which runs AFTER the deleted-prune (Step 1). Prove the end state
-  // is activeFeature === resultFeatureId even when a merged-away target was selected.
+  // 合併でも同じ makeCommand が走り、畳まれた対象は `deleted` に出る。合併先の地物は
+  // 呼び出し側の優先指定（Step 2）で選ばれ、Step 1 の除去より後に効くので、畳まれた対象が
+  // 選ばれていても合併先が選ばれた状態で終わる。
   it('merge (N→1) reports the folded targets as deleted yet the result stays selected (Step 2 preference wins)', async () => {
     const { toMergeEditProposal, MERGE_STATUS } = await import(
       '../domain/merge/index'
@@ -625,9 +563,8 @@ describe('makeCommand — deleted set is filled from the history delta (ring-edi
     const { EMPTY_SELECTION, withActiveFeature } = await import('../domain/selection/state');
     const { featuresAt: featuresAtLive, verticesAt: verticesAtLive } = await import('./live-lookup');
 
-    // Two edge-adjacent leaves a [0,2]×[0,2] and b [2,4]×[0,2] at year 1000. Built with
-    // a valid existence period (1000,1000) so the merge precondition「対象時間に存在」
-    // passes (squareLeaf's endYear=0 would be rejected as not-present-at-time).
+    // 存在期間を (1000,1000) にする。squareLeaf の endYear=0 だと「対象時間に存在」の前提で
+    // 断られてしまう。
     const rectLeaf = (idRaw: string, vPrefix: string, ox: number): { feature: LeafFeature; vertices: Vertex[] } => {
       const corners = [
         [ox, 0],
@@ -693,16 +630,11 @@ describe('makeCommand — deleted set is filled from the history delta (ring-edi
     if (outcome.status !== PROCESS_STATUS.Committed) return;
 
     const forward = outcome.command.execute(root).result;
-    // The two folded targets are gone from the histories → reported deleted.
     expect(forward.deleted.has(a.feature.id)).toBe(true);
     expect(forward.deleted.has(bFeature.id)).toBe(true);
-    // The new result feature is created (and disjoint from the deleted set — invariant).
     expect(forward.created.has(resultFeatureId)).toBe(true);
     expect(forward.deleted.has(resultFeatureId)).toBe(false);
 
-    // With a merged-away target selected, reresolution (Step 1 prune + Step 2 promote)
-    // lands the merged RESULT selected — the merge preference wins, no ghost, no
-    // breakage from the new `deleted` set.
     const selected = withActiveFeature(EMPTY_SELECTION, a.feature.id);
     const reresolved = reresolveAfterStructureChange(selected, forward, {
       featureId: resultFeatureId,
@@ -789,9 +721,8 @@ describe('createDeleteFeatureCommandForRoot (bughunt2 — U31 全錨削除 over 
     }
   });
 
-  // 所有者の裁定「直す」: 集約地物 P を削除しても、P から外の集約地物 Q へ移動した子 a
-  // の移動先 Q は削除されない（下位領域の有無を Q の歴史の錨だけで判定すると、Q まで
-  // 削除してしまう）。取り消し処理は構築時のルートをそのまま戻す（全体差し替えのコマンド）。
+  // 所有者の裁定「直す」: 集約地物 P を削除しても、P から外の集約地物 Q へ移動した子 a の
+  // 移動先 Q は削除されない（Q の歴史の錨だけで判定すると Q まで削除してしまう）。
   it('keeps the destination aggregate of a moved child alive, and undo restores the root identity', () => {
     const a = leafTile('a', 0, 0, 10, 10, 'Q');
     const b = leafTile('b', 10, 0, 10, 10, 'P', [a]);
@@ -846,10 +777,8 @@ describe('createDeleteFeatureCommandForRoot (bughunt2 — U31 全錨削除 over 
   });
 });
 
-// 存続期間の編集は、コマンドを組み立てて実行すると、地物の現れる年・消える年を実際に動かす。地図と地物一覧が使う
-// `featuresAt` で見る。
+// 存続期間の編集は、地物の現れる年・消える年を実際に動かす。地図と地物一覧が使う `featuresAt` で見る。
 describe('存続期間の編集の組み立て (HB3-12 — 存続期間編集 over DomainRoot)', () => {
-  // A feature added at year 1000 is present from 1000 onward (open-ended).
   function seededAt1000(): { root: DomainRoot; featureId: ReturnType<typeof asFeatureId>; anchorId: ReturnType<typeof deriveAnchorId> } {
     const seed = squareLeaf('f-existence', 've', 0, 0);
     const root = applyAddProposal(projectOf([]), {
@@ -877,7 +806,6 @@ describe('存続期間の編集の組み立て (HB3-12 — 存続期間編集 ov
 
   it('changeStart moves WHEN the feature appears (absent before the new start, present after)', () => {
     const { root, featureId, anchorId } = seededAt1000();
-    // Baseline: present at 1000, present at 1500 (open-ended from 1000).
     expect(featuresAt(root, timePointYear(1000)).some((f) => f.id === featureId)).toBe(true);
     expect(featuresAt(root, timePointYear(1500)).some((f) => f.id === featureId)).toBe(true);
 
@@ -889,11 +817,9 @@ describe('存続期間の編集の組み立て (HB3-12 — 存続期間編集 ov
     if (!result.ok) return;
     const after = result.finalState;
 
-    // THE PROOF: the feature no longer exists before 1500, but does from 1500 onward.
     expect(featuresAt(after, timePointYear(1000)).some((f) => f.id === featureId)).toBe(false);
     expect(featuresAt(after, timePointYear(1499)).some((f) => f.id === featureId)).toBe(false);
     expect(featuresAt(after, timePointYear(1500)).some((f) => f.id === featureId)).toBe(true);
-    // Purity: the original root is unmutated.
     expect(featuresAt(root, timePointYear(1000)).some((f) => f.id === featureId)).toBe(true);
   });
 
@@ -920,10 +846,8 @@ describe('存続期間の編集の組み立て (HB3-12 — 存続期間編集 ov
     const { result } = startInterval(root, buildChangeStartIntent(featureId, anchorId, timePointYear(1500)));
     if (result.status !== PROCESS_STATUS.Committed) throw new Error(`確定しない: ${result.status}`);
     const after = result.command.execute(root);
-    // The feature SURVIVES (identity unchanged — only its interval moved).
     expect(after.result.survived.has(featureId)).toBe(true);
     const undone = result.command.undo(after.state);
-    // The original interval is back: present at 1000 again.
     expect(featuresAt(undone.state, timePointYear(1000)).some((f) => f.id === featureId)).toBe(true);
   });
 
@@ -936,13 +860,11 @@ describe('存続期間の編集の組み立て (HB3-12 — 存続期間編集 ov
     expect(result.ok).toBe(false);
     if (result.ok) return;
     expect(result.reason.code).toBe('wouldBeEmpty');
-    // The feature is still present (no command was built; the caller pushes nothing).
     expect(featuresAt(root, timePointYear(1000)).some((f) => f.id === featureId)).toBe(true);
   });
 
   it('rejects a start at/after the anchor own end with U09 startNotBeforeEnd', () => {
     const { root, featureId, anchorId } = seededAt1000();
-    // First bound the anchor: end at 1800. Then try to move start past it.
     const bounded = previewAnchorIntervalForRoot(
       root,
       buildSetEndIntent(featureId, anchorId, timePointYear(1800)),
@@ -1074,17 +996,10 @@ describe('存続期間の編集の組み立て (HB3-12 — 存続期間編集 ov
   });
 });
 
-// ---------------------------------------------------------------------------
-// F1: the UI-layer root reconstructions (consistency-resolution.ts /
-// delete-feature-command.ts) MUST preserve DomainProject.uiSettings (FR-109/110) —
-// the same class anchor-write.ts's withHistories already spreads for. Two
-// sites rebuilt the root as a `{ histories, settings, baseMap }` literal,
-// silently DROPPING uiSettings:
-//   - the U06 difference write-back on conflict resolution
-//   - createDeleteFeatureCommandForRoot (:966, 全錨削除)
-// On a loaded project carrying a persisted palette (ocean), a later auto-recolor
-// then painted with the default palette and a save wrote "ocean 設定 + default 色"
-// to disk.
+// F1: ルートを作り直す所は DomainProject.uiSettings を保つ（FR-109/110）。
+// `{ histories, settings, baseMap }` の形で作り直すと uiSettings が落ち、後の自動配色が
+// 既定のパレットで塗って、保存で設定と色が食い違う。対象は重なり解決の書き戻しと
+// createDeleteFeatureCommandForRoot（全錨削除）。
 const UI_OCEAN: UiSettings = {
   project: {
     ...DEFAULT_PROJECT_SETTINGS,
@@ -1110,7 +1025,6 @@ describe('F1 — consistency-binding root reconstructions preserve uiSettings (F
     );
     expect(first.status).toBe(PROCESS_STATUS.Committed);
     if (first.status === PROCESS_STATUS.Committed) root = first.state;
-    // The add preserved uiSettings (guarded by apply-proposal's own test).
     expect(root.uiSettings.project.customPalette).toEqual(['#112244', '#334466']);
 
     const b = squareLeaf('f-b', 'vb', 1, 1); // overlaps f-a → conflict + difference trim
@@ -1129,12 +1043,9 @@ describe('F1 — consistency-binding root reconstructions preserve uiSettings (F
     ]);
     expect(committed.status).toBe(PROCESS_STATUS.Committed);
     if (committed.status !== PROCESS_STATUS.Committed) return;
-    // The difference write-back must carry uiSettings through (dropping it via
-    // the `{ histories, settings, baseMap }` literal would lose the palette).
     const finalState = committed.command.execute(root).state;
     expect(finalState.uiSettings).toBeDefined();
     expect(finalState.uiSettings.project.customPalette).toEqual(['#112244', '#334466']);
-    // 削られた f-b は消えずに作られ、優先側の f-a は残る。
     const { result } = committed.command.execute(root);
     expect(result.created.has(b.feature.id)).toBe(true);
     expect(result.survived.has(a.feature.id)).toBe(true);
@@ -1151,34 +1062,19 @@ describe('F1 — consistency-binding root reconstructions preserve uiSettings (F
 
     const cmd = createDeleteFeatureCommandForRoot(root, a.feature.id);
     expect(cmd).not.toBeNull();
-    // The whole-state-swap finalState must not drop uiSettings.
     const out = cmd!.execute(root);
     expect(out.state.uiSettings).toBeDefined();
     expect(out.state.uiSettings.project.customPalette).toEqual(['#112244', '#334466']);
-    // Symmetric: undo restores the original root (uiSettings intact).
     expect(cmd!.undo(out.state).state.uiSettings.project.customPalette).toEqual(['#112244', '#334466']);
   });
 });
 
-// ===========================================================================
-// HB3-10 — 競合解決後の共有頂点溶接 (conflict-resolution vertex weld)
-// ===========================================================================
-//
-// REQUIREMENT (ユーザー裁定): after a spatial conflict is resolved, the ADJUST
-// feature's trimmed boundary is rebuilt from the U06 `difference` output. Those
-// output coordinates that coincide (on the U06 quantization grid — the ONE shared
-// tolerance; no new epsilon is invented) with an existing vertex of the PRIORITY
-// feature must REFERENCE that feature's VertexId (a real共有頂点 — FR-30 琥珀 /
-// FR-31 連動移動) instead of minting a fresh independent vertex that merely happens
-// to sit at the same place. Before this change `shapeFromMultiPolygon` re-minted
-// EVERY boundary coordinate unconditionally, so the resolved boundary was two
-// coincident-but-unlinked vertex runs: dragging one side tore the boundary open.
-//
-// The weld sources are, in priority order, the PRIORITY leaf's vertices and the
-// ADJUST leaf's OWN vertices — never a third feature (that would manufacture
-// sharing the user never asked for). Including the adjust's own vertices keeps a
-// multi-round convergence from re-minting (and thereby destroying) the previous
-// round's weld and the adjust's pre-existing shares (FR-95 継続規則の解決への拡張).
+// HB3-10 — 競合解決後の共有頂点溶接。ユーザー裁定: 削った境界の座標が優先地物の頂点と
+// 一致したら（量子化グリッド上で。共有の許容誤差は 1 つで、新しい epsilon は作らない）、
+// その VertexId を参照する（FR-30 琥珀 / FR-31 連動移動）。独立な頂点を新しく作ると、
+// 片側を引いたときに境界が裂ける。溶接元は優先地物の頂点と、削る地物自身の頂点。
+// 自身の頂点を含めると、多ラウンドの収束で前ラウンドの溶接や既存の共有を壊さない
+// （FR-95 継続規則の解決への拡張）。
 describe('HB3-10 共有頂点溶接 — 競合解決の調整後境界が優先地物の頂点を共有参照する', () => {
   const T = timePointYear(1000);
   const gregorian = getCalendar('gregorian');
@@ -1214,7 +1110,6 @@ describe('HB3-10 共有頂点溶接 — 競合解決の調整後境界が優先�
     return { feature, vertices };
   }
 
-  /** A live add binding over a mutable root cell, with the id ports injected. */
   function makeBinding(getRoot: () => DomainRoot) {
     let n = 0;
     return createLiveAddBinding({
@@ -1224,14 +1119,12 @@ describe('HB3-10 共有頂点溶接 — 競合解決の調整後境界が優先�
     });
   }
 
-  /** Every VertexId a leaf's rings cite at `time` (as raw strings). */
   function leafVertexIdsAt(root: DomainRoot, time: TimePoint, id: string): string[] {
     const f = featureByIdAt(root, time, asFeatureId(id));
     if (f === undefined || f.kind !== 'leaf') return [];
     return referencedVertexIds(f).map(String);
   }
 
-  /** The vertex bodies stored in `featureId`'s OWN history snapshot at `time`. */
   function ownSnapshotStore(root: DomainRoot, featureId: string, time: TimePoint) {
     const history = root.histories.find((h) => String(h.featureId) === featureId);
     if (history === undefined) return undefined;
@@ -1254,8 +1147,7 @@ describe('HB3-10 共有頂点溶接 — 競合解決の調整後境界が優先�
     expect(seeded.status).toBe(PROCESS_STATUS.Committed);
     if (seeded.status === PROCESS_STATUS.Committed) root = seeded.state;
 
-    // Adjust f-b = [1,3]×[0,2] — overlaps f-a on [1,2]×[0,2]. The difference is
-    // [2,3]×[0,2], whose left corners are EXACTLY f-a's (2,0) and (2,2).
+    // 削る f-b = [1,3]×[0,2]。差は [2,3]×[0,2] で、左の角は f-a の (2,0) と (2,2)。
     const b = rectLeaf('f-b', 'vb', 1, 0, 3, 2);
     const proposal = createEditProposal(b.feature.id, T, addSnapshotOf(b.feature, b.vertices));
     const pending = binding.startProcess(proposal);
@@ -1263,10 +1155,8 @@ describe('HB3-10 共有頂点溶接 — 競合解決の調整後境界が優先�
     if (pending.status !== PROCESS_STATUS.ConflictsPending) return;
 
     const conflict = pending.conflicts[0]!;
-    // An INDEPENDENT structural snapshot (a distinct object graph, NOT the reference
-    // the command captures) of the pre-resolution root, so the FR-94 undo assertion
-    // below is a genuine DEEP comparison and not the tautology of comparing the
-    // command's own captured baseline to itself (LOW-3).
+    // 解決前のルートの独立な写し。コマンドが掴む参照そのものだと、FR-94 の取り消しの
+    // 深い比較が自分自身との比較になってしまう（LOW-3）。
     const baseline = structuredClone(root);
     const committed = applyToEnd(binding, proposal)([
       { conflictId: conflict.id, priorityFeatureId: a.feature.id, adjustFeatureId: b.feature.id },
@@ -1285,19 +1175,15 @@ describe('HB3-10 共有頂点溶接 — 競合解決の調整後境界が優先�
       expect(result.touched).toEqual(new Set([a.feature.id, b.feature.id]));
     }
 
-
-    // (1) The trimmed adjust cites the PRIORITY's own vertex ids at the shared edge.
     const bIds = leafVertexIdsAt(root, T, 'f-b');
     expect(bIds).toContain('va-1');
     expect(bIds).toContain('va-2');
-    // The priority itself is untouched (all four of its own ids still cited).
     expect(leafVertexIdsAt(root, T, 'f-a').sort()).toEqual(['va-0', 'va-1', 'va-2', 'va-3']);
 
     // (2) FR-30 の琥珀表示・FR-31 連動移動の根拠となる導出が「共有」と判定する。
     expect(sortedSharedIds(root, T)).toEqual(['va-1', 'va-2']);
 
-    // (3) No dangling reference: f-b's OWN snapshot store carries the welded bodies,
-    // byte-identical to the priority's (教訓5.31 / FR-106(a) は per-snapshot 判定).
+    // (3) f-b 自身のスナップショットが溶接した頂点の実体を持つ（教訓5.31 / FR-106(a) は per-snapshot 判定）。
     const bStore = ownSnapshotStore(root, 'f-b', T)!;
     expect(bStore.byId.get(asVertexId('va-1'))).toEqual(
       createVertex(asVertexId('va-1'), { lon: 2, lat: 0 }),
@@ -1306,12 +1192,9 @@ describe('HB3-10 共有頂点溶接 — 競合解決の調整後境界が優先�
       createVertex(asVertexId('va-2'), { lon: 2, lat: 2 }),
     );
 
-    // (4) FR-106: the welded project stays load-clean (0 findings).
     expect(checkConsistency(root, gregorian).inconsistencies).toEqual([]);
 
-    // (5) FR-94: ONE indivisible undo unit whose undo restores the pre-resolution
-    // project — deep-compared against the INDEPENDENT `baseline` snapshot, so a broken
-    // round-trip (or an in-place mutation of the baseline) would fail here (LOW-3).
+    // (5) FR-94: 取り消しで解決前へ戻る（独立な `baseline` と比べる、LOW-3）。
     expect(undone.state).toEqual(baseline);
   });
 
@@ -1319,8 +1202,7 @@ describe('HB3-10 共有頂点溶接 — 競合解決の調整後境界が優先�
     let root = projectOf([]);
     const binding = makeBinding(() => root);
 
-    // Priority f-a = [0,2]². Adjust f-c = [1,3]×[0.5,1.5] — a THIN band whose
-    // difference [2,3]×[0.5,1.5] touches f-a's right EDGE but at NO f-a vertex.
+    // 優先 f-a = [0,2]²。削る f-c = [1,3]×[0.5,1.5] の差は f-a の右辺に接するが、頂点には当たらない。
     const a = squareLeaf('f-a', 'va', 0, 0);
     const seeded = binding.startProcess(
       createEditProposal(a.feature.id, T, addSnapshotOf(a.feature, a.vertices)),
@@ -1343,11 +1225,9 @@ describe('HB3-10 共有頂点溶接 — 競合解決の調整後境界が優先�
     if (committed.status !== PROCESS_STATUS.Committed) return;
     root = committed.command.execute(root).state;
 
-    // NO priority vertex id leaked into the adjust (no priority vertex sits on its boundary)…
     const cIds = leafVertexIdsAt(root, T, 'f-c');
     for (const vid of ['va-0', 'va-1', 'va-2', 'va-3']) expect(cIds).not.toContain(vid);
-    // …but the trimmed corners (2,0.5)・(2,1.5) lie mid-edge on f-a's right edge, so the trim inserts
-    // them into that edge too (B198: no T-junction). They are the only shared ids.
+    // 削った角 (2,0.5)・(2,1.5) は f-a の右辺の途中にあるので、その辺にも入れる（B198: T 字路を作らない）。
     const shared = sortedSharedIds(root, T);
     expect(shared).toHaveLength(2);
     for (const id of shared) {
@@ -1355,8 +1235,7 @@ describe('HB3-10 共有頂点溶接 — 競合解決の調整後境界が優先�
       expect(leafVertexIdsAt(root, T, 'f-a')).toContain(id);
     }
     expect(leafVertexIdsAt(root, T, 'f-a')).toHaveLength(6);
-    // The adjust's OWN untouched right-hand corners keep their original ids
-    // (weld source (B): the adjust's own vertices, so a round never re-mints them).
+    // 削る地物自身の右の角は元の id のまま（溶接元に自身の頂点を含む）。
     expect(cIds).toContain('vc-1');
     expect(cIds).toContain('vc-2');
     expect(checkConsistency(root, gregorian).inconsistencies).toEqual([]);
@@ -1366,9 +1245,8 @@ describe('HB3-10 共有頂点溶接 — 競合解決の調整後境界が優先�
     let root = projectOf([]);
     const binding = makeBinding(() => root);
 
-    // Priority f-p = [1,3]×[0,2] sits INSIDE the span of adjust f-w = [0,4]×[0,2],
-    // so difference(f-w, f-p) = [0,1]×[0,2] ∪ [3,4]×[0,2] — TWO pieces, and all
-    // FOUR of f-p's corners are boundary vertices of the result.
+    // 優先 f-p = [1,3]×[0,2] が削る f-w = [0,4]×[0,2] を二分し、差は 2 片になる。
+    // f-p の 4 つの角がすべて結果の境界頂点になる。
     const p = rectLeaf('f-p', 'vp', 1, 0, 3, 2);
     const seeded = binding.startProcess(
       createEditProposal(p.feature.id, T, addSnapshotOf(p.feature, p.vertices)),
@@ -1406,10 +1284,8 @@ describe('HB3-10 共有頂点溶接 — 競合解決の調整後境界が優先�
     let root = projectOf([]);
     const binding = makeBinding(() => root);
 
-    // f-a's right edge sits 4e-9° off the quantization grid — LESS than half a grid
-    // cell (5e-8°), so `difference` snaps it to exactly 2.0 in its output while the
-    // STORED priority vertex keeps the raw 2.000000004. Comparing raw-vs-quantized
-    // would never match (the HB4-2 failure mode); the weld key must quantize BOTH.
+    // f-a の右辺は量子化グリッドから 4e-9° ずれている（グリッドの半分 5e-8° 未満）。
+    // 生の座標と量子化後の座標を比べると一致しないので、溶接の鍵は両方を量子化する（HB4-2）。
     const off = 2 + 4e-9;
     const a = rectLeaf('f-a', 'va', 0, 0, off, 2);
     const seeded = binding.startProcess(
@@ -1436,9 +1312,8 @@ describe('HB3-10 共有頂点溶接 — 競合解決の調整後境界が優先�
     const bIds = leafVertexIdsAt(root, T, 'f-b');
     expect(bIds).toContain('va-1');
     expect(bIds).toContain('va-2');
-    // The welded body is the priority's ORIGINAL value object — the priority's own
-    // geometry must not be nudged onto the grid by the weld (教訓 HB4-2), and both
-    // snapshots must hold the SAME body (⇒ no VertexCoordinateDivergence).
+    // 溶接した実体は優先地物の元の値で、優先地物の形をグリッドへ寄せない（教訓 HB4-2）。
+    // 両方のスナップショットが同じ実体を持つ。
     expect(ownSnapshotStore(root, 'f-b', T)!.byId.get(asVertexId('va-1'))?.coordinate.lon).toBe(off);
     expect(ownSnapshotStore(root, 'f-a', T)!.byId.get(asVertexId('va-1'))?.coordinate.lon).toBe(off);
     expect(checkConsistency(root, gregorian).inconsistencies).toEqual([]);
@@ -1448,7 +1323,6 @@ describe('HB3-10 共有頂点溶接 — 競合解決の調整後境界が優先�
     let root = projectOf([]);
     const binding = makeBinding(() => root);
 
-    // f-b is born at year 500 (alone → no conflict), f-a at year 1000 overlapping it.
     const b = rectLeaf('f-b', 'vb', 1, 0, 3, 2);
     const seedB = binding.startProcess(
       createEditProposal(b.feature.id, timePointYear(500), addSnapshotOf(b.feature, b.vertices)),
@@ -1461,8 +1335,7 @@ describe('HB3-10 共有頂点溶接 — 競合解決の調整後境界が優先�
     const pending = binding.startProcess(proposal);
     expect(pending.status).toBe(PROCESS_STATUS.ConflictsPending);
     if (pending.status !== PROCESS_STATUS.ConflictsPending) return;
-    // f-a is the PRIORITY, f-b the ADJUST — the write-back INSERTS a new anchor in
-    // f-b's series at year 1000 (applyPastEdit), leaving the year-500 anchor alone.
+    // f-a が優先、f-b が削る側。書き戻しは f-b の系列に 1000 年の錨を挿入し、500 年の錨は触らない。
     const committed = applyToEnd(binding, proposal)([
       {
         conflictId: pending.conflicts[0]!.id,
@@ -1474,10 +1347,7 @@ describe('HB3-10 共有頂点溶接 — 競合解決の調整後境界が優先�
     if (committed.status !== PROCESS_STATUS.Committed) return;
     root = committed.command.execute(root).state;
 
-    // Year 1000: welded.
     expect(leafVertexIdsAt(root, T, 'f-b')).toContain('va-1');
-    // Year 500: the ORIGINAL anchor — original ids, original geometry, and NO body
-    // of the priority's vertices leaked into that snapshot's store.
     const early = timePointYear(500);
     expect(leafVertexIdsAt(root, early, 'f-b')).toEqual(['vb-0', 'vb-1', 'vb-2', 'vb-3']);
     expect([...ownSnapshotStore(root, 'f-b', early)!.byId.keys()].map(String).sort()).toEqual([
@@ -1494,9 +1364,7 @@ describe('HB3-10 共有頂点溶接 — 競合解決の調整後境界が優先�
     let root = projectOf([]);
     const binding = makeBinding(() => root);
 
-    // Priorities f-a = [0,2]×[0,2] and f-b = [10,12]×[0,2]; the wide adjust f-n =
-    // [1,11]×[0,2] overlaps BOTH, so it is trimmed twice in one apply. Round 2 must
-    // NOT re-mint the boundary round 1 welded (weld source (B) = the adjust's own).
+    // f-n は f-a・f-b の両方と重なって 2 回削られる。2 回目で 1 回目の溶接を作り直さない。
     const a = squareLeaf('f-a', 'va', 0, 0);
     const ra = binding.startProcess(
       createEditProposal(a.feature.id, T, addSnapshotOf(a.feature, a.vertices)),
@@ -1526,14 +1394,12 @@ describe('HB3-10 共有頂点溶接 — 競合解決の調整後境界が優先�
     if (committed.status !== PROCESS_STATUS.Committed) return;
     root = committed.command.execute(root).state;
 
-    // BOTH priorities' shared corners survive on the twice-trimmed adjust.
     const nIds = leafVertexIdsAt(root, T, 'f-n');
     expect(nIds).toContain('va-1'); // (2,0)
     expect(nIds).toContain('va-2'); // (2,2)
     expect(nIds).toContain('vb-0'); // (10,0)
     expect(nIds).toContain('vb-3'); // (10,2)
     expect(sortedSharedIds(root, T)).toEqual(['va-1', 'va-2', 'vb-0', 'vb-3']);
-    // 優先側は削られず、角は 4 つのまま。
     expect(leafVertexIdsAt(root, T, 'f-a')).toHaveLength(4);
     expect(leafVertexIdsAt(root, T, 'f-b')).toHaveLength(4);
     expect(checkConsistency(root, gregorian).inconsistencies).toEqual([]);
@@ -1556,7 +1422,6 @@ describe('HB3-10 共有頂点溶接 — 競合解決の調整後境界が優先�
     const rby = binding.startProcess(
       createEditProposal(by.feature.id, T, addSnapshotOf(by.feature, by.vertices)),
     );
-    // The pure edge touch with f-p is NOT an overlap — the bystander commits, no conflict.
     expect(rby.status).toBe(PROCESS_STATUS.Committed);
     if (rby.status === PROCESS_STATUS.Committed) root = rby.state;
 
@@ -1565,7 +1430,6 @@ describe('HB3-10 共有頂点溶接 — 競合解決の調整後境界が優先�
     const pending = binding.startProcess(proposal);
     expect(pending.status).toBe(PROCESS_STATUS.ConflictsPending);
     if (pending.status !== PROCESS_STATUS.ConflictsPending) return;
-    // ONLY the priority overlaps the adjust; the bystander's edge touch is not a conflict.
     expect(pending.conflicts.length).toBe(1);
     const committed = applyToEnd(binding, proposal)([
       {
@@ -1579,11 +1443,9 @@ describe('HB3-10 共有頂点溶接 — 競合解決の調整後境界が優先�
     root = committed.command.execute(root).state;
 
     const adjIds = leafVertexIdsAt(root, T, 'f-adj');
-    // The LEGITIMATE weld still fires: the L-shape's inner corner (4,4) cites the
-    // PRIORITY's own vp-2 — so this is not a vacuous "welded nothing" pass.
+    // 本来の溶接も起きる: L 字の内側の角 (4,4) は優先地物の vp-2 を引く。
     expect(adjIds).toContain('vp-2');
-    // f-by の北の辺の両端は、f-adj の新しい境に接するので共有する（要件定義書 §4.7 の原則 9）。離れた南の 2 つは
-    // 参照しない。
+    // f-by の北の辺の両端は新しい境に接するので共有する（要件定義書 §4.7 の原則 9）。離れた南の 2 つは引かない。
     for (const vid of ['vby-2', 'vby-3']) expect(adjIds).toContain(vid);
     for (const vid of ['vp-1', 'vby-1']) expect(adjIds).not.toContain(vid);
     // f-p の東の辺の途中 (4,2) も同じ頂点で持つ。北の辺の途中 (2,4) は、削りで作った角を共有する。
@@ -1654,12 +1516,9 @@ describe('createLiveEditBinding — conflict resolution needs the id minters (U4
         adjustFeatureId: b.feature.id,
       },
     ]);
-    // THE fix proof: the resolution APPLIES (previously refused unconditionally).
     expect(outcome.status).toBe(PROCESS_STATUS.Committed);
     if (outcome.status !== PROCESS_STATUS.Committed) return;
     const result = outcome.command.execute(root);
-    // Both features survive — f-b is trimmed back, not deleted — and the resolved
-    // root is internally consistent.
     const after = featuresAt(result.state, T).map((f) => f.id);
     expect(after).toContain(a.feature.id);
     expect(after).toContain(b.feature.id);
@@ -1719,9 +1578,8 @@ describe('applyResolutionsWithProgressFor — シーム跨ぎ重複の解決が�
   }
 
   it('シーム跨ぎ adjust (179..181) × 西枝 priority (-179.5..-177.5) の重複が解決 Committed になる', () => {
-    // Priority a: [-179.5,-177.5]×[0,2] (west branch, no seam crossing itself).
-    // Adjust b: crosses the seam — stored corners 179 / −179 unwrap to [179,181].
-    // Geometric overlap: [180.5,181]×[0,2] (b's east edge ∩ a's west strip).
+    // 優先 a: [-179.5,-177.5]×[0,2]。削る b は継ぎ目をまたぎ、[179,181] に開く。
+    // 重なりは [180.5,181]×[0,2]。
     const a = leafFromLons('f-sa', 'vsa', [-179.5, -177.5]);
     let root = applyAddProposal(projectOf([]), {
       featureId: a.feature.id,
@@ -1739,7 +1597,6 @@ describe('applyResolutionsWithProgressFor — シーム跨ぎ重複の解決が�
     const b = leafFromLons('f-sb', 'vsb', [179, -179]);
     const proposal = createEditProposal(b.feature.id, T, addSnapshotOf(b.feature, b.vertices));
     const pending = binding.startProcess(proposal);
-    // U10's seam-aware detection sees the cross-seam overlap (D34 root cause A側は済).
     expect(pending.status).toBe(PROCESS_STATUS.ConflictsPending);
     if (pending.status !== PROCESS_STATUS.ConflictsPending) return;
 
@@ -1751,17 +1608,14 @@ describe('applyResolutionsWithProgressFor — シーム跨ぎ重複の解決が�
         adjustFeatureId: b.feature.id,
       },
     ]);
-    // 同じ周へそろえて引くので、削れて確定する。
     expect(outcome.status).toBe(PROCESS_STATUS.Committed);
     if (outcome.status !== PROCESS_STATUS.Committed) return;
 
     root = outcome.command.execute(root).state;
-    // Both survive; the adjust is trimmed, not deleted.
     const after = featuresAt(root, T).map((f) => f.id);
     expect(after).toContain(a.feature.id);
     expect(after).toContain(b.feature.id);
-    // Every stored vertex is REPRESENTATIVE ([-180,180)) — the aligned continuous
-    // (>180°) difference output must not leak into the persisted store.
+    // 保存する頂点はすべて代表値（[-180,180)）。そろえた連続経度（>180°）を保存に漏らさない。
     for (const v of verticesAt(root, T).byId.values()) {
       expect(v.coordinate.lon).toBeGreaterThanOrEqual(-180);
       expect(v.coordinate.lon).toBeLessThan(180);
@@ -1776,8 +1630,7 @@ describe('applyResolutionsWithProgressFor — 多成分 adjust のシーム跨�
   const T = timePointYear(1000);
 
   it('第1片が経度0付近+第2片がシーム跨ぎ(東起点) × 西起点 priority の競合が Committed になる', () => {
-    // Priority a: WEST-anchored seam-hugging square — stored order starts at −179.2,
-    // so its own unwrap sits on the −180 branch (mean ≈ −179.8).
+    // 優先 a は -179.2 から始まるので、自身の開きは -180 側に乗る（平均 ≈ -179.8）。
     const aVerts = [
       [-179.2, 0],
       [-179.2, 2],
@@ -1804,9 +1657,8 @@ describe('applyResolutionsWithProgressFor — 多成分 adjust のシーム跨�
       nextRingId: () => asRingId(`mr-${(n += 1)}`),
     });
 
-    // Adjust b: TWO territory pieces — piece1 symmetric about lon 0 (mean 0, the
-    // review's trigger), piece2 EAST-anchored seam-hugging (overlaps a in
-    // [179.6, 180.4] ≡ [−180.4, −179.2]).
+    // 削る b は 2 片: 第 1 片は経度 0 付近、第 2 片は東起点で継ぎ目をまたぎ、
+    // a と [179.6, 180.4] ≡ [-180.4, -179.2] で重なる。
     const p1Verts = [
       [-1, 10],
       [1, 10],
@@ -1842,7 +1694,6 @@ describe('applyResolutionsWithProgressFor — 多成分 adjust のシーム跨�
         adjustFeatureId: bFeature.id,
       },
     ]);
-    // 基準を片ごとに取るので、日付変更線をまたぐ片の重なりも削れて確定する。
     expect(outcome.status).toBe(PROCESS_STATUS.Committed);
     if (outcome.status !== PROCESS_STATUS.Committed) return;
     root = outcome.command.execute(root).state;
@@ -1853,7 +1704,6 @@ describe('applyResolutionsWithProgressFor — 多成分 adjust のシーム跨�
   });
 });
 
-// B97 — 輪郭の道具の束ね。その面の重なりが確定済みの形より増えたときだけ止める。
 describe('createLiveShapeEditBinding — 形の変わった面の、増えた重なりだけを止める (B97 / B98)', () => {
   const T = timePointYear(1000);
 
@@ -1907,10 +1757,8 @@ describe('createLiveShapeEditBinding — 形の変わった面の、増えた重
 
   it('同じ相手との古い重なりが変わらない・減るなら止めない', () => {
     const { root, a } = seed();
-    // 重なりから遠い左下の頂点だけ動かす。
     const same = moved(a, (lon, lat, i) => (i === 0 ? [lon + 0.2, lat] : [lon, lat]));
     expect(bindingOver(root).startProcess(same).status).toBe(PROCESS_STATUS.Committed);
-    // 離れる向きへ動かす。
     const less = moved(a, (lon, lat) => [lon - 0.5, lat]);
     expect(bindingOver(root).startProcess(less).status).toBe(PROCESS_STATUS.Committed);
   });
@@ -2063,7 +1911,7 @@ describe('形を変える確定前の検査（FR-32。自己交差と長さ 0 �
     },
   });
 
-  /** 前の担当が再現した形: 州の輪郭の凹みの点 s を隣の国と共有する。s は動かないので、引くと輪が裏返る。 */
+  /** 州の輪郭の凹みの点 s を隣の国と共有する。s は動かないので、引くと輪が裏返る。 */
   function notchedCountry(): { root: DomainRoot; country: ReturnType<typeof createAggregateFeature> } {
     const country = createAggregateFeature(asFeatureId('国'), createBasicAttributes('国', 0, 9999), color);
     const state = leafOf('州', ['a', 'c', 'd', 's', 'e'], '国');
@@ -2311,8 +2159,7 @@ describe('形を変える確定前の検査（FR-32。自己交差と長さ 0 �
       // 板は `message` をそのまま出すので、どの面の形かをここで言う。
       expect(result.message).toContain(RING_BREAK_PHRASE_TEXT.selfCross);
       expect(result.message).toContain('「隣の名」');
-      // 面を残す選び方なら確定する（上の検査）。ダイアログの中では「動かしてください」ではなく、選び方を変える方法を
-      // 案内する（B468）。
+      // ダイアログの中では「動かしてください」ではなく、選び方を変える方法を案内する（B468）。
       expect(result.message).toBe(
         RING_HIERARCHY_GATE_STRINGS.refusedInResolution(
           RING_BREAK_PHRASE_TEXT.selfCross,
