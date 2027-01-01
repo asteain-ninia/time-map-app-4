@@ -153,6 +153,7 @@ export function applyEdgeInsertToHistories(
           return anchorFor(next.features, next.vertices, history.featureId, anchorTime);
         },
         calendar,
+        'edgeVertexAdded',
       );
     }
     if (copyIntoUnmovedEdges) {

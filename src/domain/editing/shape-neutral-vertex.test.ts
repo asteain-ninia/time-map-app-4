@@ -547,7 +547,7 @@ describe('B368 S1 — 順を入れ替えても同じ記録（原則 4）', () =>
           const renamed = createLeafFeature(f.id, createBasicAttributes('改名後の B', 0, 9999), COLOR, f.shape);
           return createAnchor(asAnchorId('B-1000'), createAnchorSnapshot([renamed], snap.vertices));
         },
-        CAL,
+        CAL, 'userEdit',
       );
       return { featureId: h.featureId, series };
     });

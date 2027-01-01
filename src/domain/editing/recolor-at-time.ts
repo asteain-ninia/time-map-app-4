@@ -205,7 +205,7 @@ function followParentRecolor(
     if (changes.length === 0) return history;
     const split = splitSeriesAtTimes(history.series, history.featureId,
       changes.flatMap(({ interval }) => interval.end === null ? [interval.start] : [interval.start, interval.end]),
-      calendar, (entry) => {
+      calendar, 'autoRecolored', (entry) => {
         const own = entry.anchor.snapshot.features.find((f) => f.id === history.featureId);
         return own !== undefined && isDirectDomainLeaf(own) && own.directDomainColorByUser !== true;
       });
@@ -345,5 +345,6 @@ function recolorSeriesAt(
       return anchorFor(features, store, history.featureId, anchorTime);
     },
     calendar,
+    'autoRecolored',
   );
 }

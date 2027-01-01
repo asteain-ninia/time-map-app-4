@@ -356,7 +356,7 @@ describe('印のある記録の、断面と区間（性質）', () => {
     let [merged, kept] = [0, 0];
     fc.assert(fc.property(worldArb, fc.array(fc.integer({ min: 1, max: 29 }), { minLength: 1, maxLength: 4 }), (world, cuts) => {
       const after = world.map((h) => ({
-        ...h, series: cuts.reduce((s, cut) => splitSeriesAt(s, h.featureId, y(cut * 50), calendar), h.series),
+        ...h, series: cuts.reduce((s, cut) => splitSeriesAt(s, h.featureId, y(cut * 50), calendar, 'userEdit'), h.series),
       }));
       const livesIn = (histories: readonly FeatureHistory[]): string => {
         const index = existenceIndexOf(histories, calendar);
@@ -461,10 +461,10 @@ describe('歴史の錨の編集で、印は元の終わりの境にだけ残る'
   const anchor = anchorOf('new', [aggregate('N')], []);
 
   it('割る・切る・途中に錨を足す', () => {
-    expect(text(splitSeriesAt(N.series, fid('N'), y(1300), calendar))).toBe('1200-1300 1300-1500印 1700-');
-    expect(text(applyPastEdit(N.series, y(1300), () => anchor, calendar))).toBe('1200-1300 1300-1500印 1700-');
-    expect(text(applyPastEdit(N.series, y(1200), () => anchor, calendar))).toBe('1200-1500印 1700-');
-    expect(text(applyPastEdit(N.series, y(1500), () => anchor, calendar))).toBe('1200-1500 1500- 1700-');
+    expect(text(splitSeriesAt(N.series, fid('N'), y(1300), calendar, 'userEdit'))).toBe('1200-1300 1300-1500印 1700-');
+    expect(text(applyPastEdit(N.series, y(1300), () => anchor, calendar, 'userEdit'))).toBe('1200-1300 1300-1500印 1700-');
+    expect(text(applyPastEdit(N.series, y(1200), () => anchor, calendar, 'userEdit'))).toBe('1200-1500印 1700-');
+    expect(text(applyPastEdit(N.series, y(1500), () => anchor, calendar, 'userEdit'))).toBe('1200-1500 1500- 1700-');
     expect(text(cutSeries(N.series, fid('N'), [{ start: y(1300), end: y(1400) }], calendar))).toBe('1200-1300 1400-1500印 1700-');
     expect(text(cutSeries(N.series, fid('N'), [{ start: y(1400), end: null }], calendar))).toBe('1200-1400');
   });
@@ -477,12 +477,12 @@ describe('歴史の錨の編集で、印は元の終わりの境にだけ残る'
     expect(done(changeStart(N.series, second, y(1500), calendar))).toBe('1200-1500 1500-');
     expect(done(changeStart(N.series, second, y(1400), calendar))).toBe('1200-1400 1400-');
     expect(done(deleteAnchor(N.series, second, calendar))).toBe('1200-1500印');
-    const split = splitSeriesAt(N.series, fid('N'), y(1300), calendar);
+    const split = splitSeriesAt(N.series, fid('N'), y(1300), calendar, 'userEdit');
     expect(done(deleteAnchor(split, split.entries[1]!.anchor.id, calendar))).toBe('1200-1500印 1700-');
   });
 
   it('［○年で終了する］と終了年の欄は、どの錨から押しても同じに印を引き継ぐ', () => {
-    const split = splitSeriesAt(N.series, fid('N'), y(1300), calendar);
+    const split = splitSeriesAt(N.series, fid('N'), y(1300), calendar, 'userEdit');
     const second1300 = split.entries[1]!.anchor.id;
     expect(done(setEndKeepingReturn([N], N.series, fid('N'), first, y(1300), calendar))).toBe('1200-1300印 1700-');
     expect(done(endHereAt([{ ...N, series: split }], split, fid('N'), second1300, y(1300), calendar))).toBe('1200-1300印 1700-');
@@ -530,7 +530,7 @@ describe('歴史の錨の編集で、印は元の終わりの境にだけ残る'
   });
 
   it('印は、地物が居なくなる終わりにだけ付く（途切れずに続く境・終わりの無い年には付かない）', () => {
-    const split = splitSeriesAt(N.series, fid('N'), y(1300), calendar);
+    const split = splitSeriesAt(N.series, fid('N'), y(1300), calendar, 'userEdit');
     expect(setEndWithChildren(split, y(1300), true, calendar)).toBe(split);
     expect(setEndWithChildren(split, y(1250), true, calendar)).toBe(split);
     expect(setEndWithChildren(split, y(1500), true, calendar)).toBe(split);
@@ -564,7 +564,7 @@ describe('歴史の錨の編集で、印は元の終わりの境にだけ残る'
   it('次の歴史の錨へ続く境に印が書いてある記録は、錨を足すときに印を外す', () => {
     const [a, b] = N.series.entries as [AnchorEntry, AnchorEntry];
     const touching = { entries: [{ ...a, end: endMarked(y(1700), true) }, b] };
-    expect(text(applyPastEdit(touching, y(1800), () => anchor, calendar))).toBe('1200-1700 1700- 1800-');
+    expect(text(applyPastEdit(touching, y(1800), () => anchor, calendar, 'userEdit'))).toBe('1200-1700 1700- 1800-');
   });
 
   it('長い系列の早道も、並べ直した答えと同じ（印のある終わりちょうどに錨を足す・途中に足す）', () => {
@@ -572,7 +572,7 @@ describe('歴史の錨の編集で、印は元の終わりの境にだけ残る'
       anchor: anchorOf(`x${String(i)}`, [aggregate('N')], []), start: y(i * 100), end: endMarked(y(i * 100 + 50), true), secondary: false,
     }));
     for (const year of [5020, 5050, 5070, 5100]) {
-      const out = applyPastEdit({ entries: [...entries] }, y(year), () => anchor, calendar);
+      const out = applyPastEdit({ entries: [...entries] }, y(year), () => anchor, calendar, 'userEdit');
       expect(validateSeries(out, calendar).ok).toBe(true);
       expect(normalizeSeries(out.entries, calendar).entries).toEqual(out.entries);
       expect(out.entries.filter((e) => endsWithChildren(e.end)).length).toBe(year === 5050 ? 199 : 200);

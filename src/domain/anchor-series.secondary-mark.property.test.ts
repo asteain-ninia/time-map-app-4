@@ -1,8 +1,11 @@
 // 二次錨の印（`AnchorEntry.secondary`）は、系列の操作で勝手に変わらない（B1520）。
 //
-// 期待する印は、実装の関数を使わずに、記録の中身（スナップショットの参照）ごとの表で持つ。
-//   - 分ける・切る・つなぐ・戻す・開始や終わりを動かす操作は、中身の参照を保つので、印も元のまま。
-//   - 見ている年への書き込みは、その年に記録があれば印を保ち、無ければ新しい歴史の錨を足す。
+// 期待する印は、操作の前の系列から、記録の始まる年ごとに決める。
+//   - 切る・つなぐ・戻す・終わりを動かす操作は、もうある記録の印を変えない。
+//   - 足す記録（見ている年への書き込みで足す記録・分けてできた新しい側）の印は、書き込む理由で決まる
+//     （`anchor-write-reason.ts`）。
+//   - ユーザーの編集は、その年の記録を歴史の錨にする。アプリの都合の書き込みは、もうある記録の印を
+//     変えない。開始年を動かした記録は歴史の錨になる。
 //   - 同じ id・同じ開始でぶつかる記録を正規化すると、残る記録は、どちらかが歴史の錨なら歴史の錨。
 
 import { fcSeed } from '../test-setup';
@@ -13,22 +16,26 @@ import { absorbRepeatedAnchors } from './affiliation/absorb-repeated-anchors';
 import { keptFrom } from './affiliation/dissolved-direct-domain';
 import { cutSeries, splitSeriesAt } from './affiliation/series-intervals';
 import { createAnchor, createAnchorSnapshot, type Anchor, type AnchorSnapshot } from './anchor';
+import { WRITE_REASON_RULES, addsSecondary, isUserWrite, type WriteReason } from './anchor-write-reason';
 import {
   applyPastEdit,
   changeStart,
   copyAnchorEntry,
   createAnchorEntry,
+  createEntryFor,
   deleteAnchor,
   endTime,
   normalizeSeries,
   setEnd,
   setEndWithChildren,
+  splitOffEntry,
   validateSeries,
   withEntryAnchor,
   withEntryEnd,
   withEntrySecondary,
   withEntrySnapshot,
   withEntryStart,
+  withWriteMark,
   type AnchorEntry,
   type AnchorSeries,
 } from './anchor-series';
@@ -92,30 +99,33 @@ function seriesOf(id: typeof F, specs: readonly EntrySpec[]): AnchorSeries {
 
 type Op =
   | { readonly kind: 'reorder' }
-  | { readonly kind: 'edit'; readonly year: number; readonly name: number }
+  | { readonly kind: 'edit'; readonly year: number; readonly pick: number; readonly onRecord: boolean; readonly name: number; readonly reason: WriteReason }
   | { readonly kind: 'move'; readonly pick: number; readonly to: number }
   | { readonly kind: 'end'; readonly pick: number; readonly end: number | null }
   | { readonly kind: 'endMark'; readonly pick: number; readonly marked: boolean }
   | { readonly kind: 'delete'; readonly pick: number }
-  | { readonly kind: 'split'; readonly year: number }
+  | { readonly kind: 'split'; readonly year: number; readonly reason: WriteReason }
   | { readonly kind: 'cut'; readonly from: number; readonly length: number | null }
   | { readonly kind: 'absorb'; readonly sinceRemembered: boolean }
   | { readonly kind: 'remember' }
-  | { readonly kind: 'restore'; readonly from: number };
+  | { readonly kind: 'restore'; readonly from: number; readonly reason: WriteReason };
+/** ユーザーの編集・境のための二次錨・歴史の錨のままにするアプリの書き込みを、1 つずつ。 */
+const REASON = fc.constantFrom<WriteReason>('userEdit', 'sharedVertexMoved', 'overlapTrimmed');
 const HALF_YEAR = fc.integer({ min: -62, max: 62 }).map((n) => n * 5);
 const PICK = fc.nat({ max: 20 });
 const opArb: fc.Arbitrary<Op> = fc.oneof(
   fc.constant<Op>({ kind: 'reorder' }),
-  fc.record({ kind: fc.constant('edit' as const), year: HALF_YEAR, name: fc.integer({ min: 0, max: 2 }) }),
+  // 半分は、もうある記録の年へ書き込む。
+  fc.record({ kind: fc.constant('edit' as const), year: HALF_YEAR, pick: PICK, onRecord: fc.boolean(), name: fc.integer({ min: 0, max: 2 }), reason: REASON }),
   fc.record({ kind: fc.constant('move' as const), pick: PICK, to: HALF_YEAR }),
   fc.record({ kind: fc.constant('end' as const), pick: PICK, end: fc.option(HALF_YEAR, { nil: null }) }),
   fc.record({ kind: fc.constant('endMark' as const), pick: PICK, marked: fc.boolean() }),
   fc.record({ kind: fc.constant('delete' as const), pick: PICK }),
-  fc.record({ kind: fc.constant('split' as const), year: HALF_YEAR }),
+  fc.record({ kind: fc.constant('split' as const), year: HALF_YEAR, reason: REASON }),
   fc.record({ kind: fc.constant('cut' as const), from: HALF_YEAR, length: fc.option(fc.integer({ min: 1, max: 12 }).map((n) => n * 5), { nil: null }) }),
   fc.record({ kind: fc.constant('absorb' as const), sinceRemembered: fc.boolean() }),
   fc.constant<Op>({ kind: 'remember' }),
-  fc.record({ kind: fc.constant('restore' as const), from: HALF_YEAR }),
+  fc.record({ kind: fc.constant('restore' as const), from: HALF_YEAR, reason: REASON }),
 );
 
 const projectOf = (own: AnchorSeries, other: AnchorSeries): DomainProject => ({
@@ -125,43 +135,47 @@ const projectOf = (own: AnchorSeries, other: AnchorSeries): DomainProject => ({
 const text = (series: AnchorSeries): string =>
   series.entries.map((e) => `${String(e.start.year)}${e.secondary ? '二' : '歴'}${e.end === null ? '' : `〜${String(e.end.year)}`}`).join(' ');
 
+/** 記録の始まる年ごとの印。 */
+const marksByYear = (series: AnchorSeries): Map<number, boolean> => new Map(series.entries.map((e) => [e.start.year, e.secondary]));
+/** `year` に効いている（`year` 以前に始まる最後の）記録の印。 */
+const markCovering = (series: AnchorSeries, year: number): boolean | undefined =>
+  series.entries.filter((e) => e.start.year <= year).at(-1)?.secondary;
+
 describe('系列の操作を重ねても、二次錨の印は勝手に変わらない', () => {
-  it('分ける・切る・つなぐ・戻す・動かす・書き込むを重ねても、記録の中身ごとの印が保たれる', () => {
+  it('分ける・切る・つなぐ・戻す・動かす・書き込むを重ねても、記録の印は、理由のある書き込みでだけ変わる', () => {
     const seen = new Set<string>();
+    const written = new Set<string>();
     fc.assert(
       fc.property(specsArb, specsArb, fc.array(opArb, { minLength: 1, maxLength: 14 }), (specs, otherSpecs, ops) => {
         let series = seriesOf(F, specs);
         const other = seriesOf(G, otherSpecs);
-        /** 記録の中身（参照）ごとの、あるべき印。 */
-        const marks = new Map<AnchorSnapshot, boolean>();
-        for (const e of [...series.entries, ...other.entries]) marks.set(e.anchor.snapshot, e.secondary);
         let remembered = series;
-        const expectMarksKept = (entries: readonly AnchorEntry[], op: Op): void => {
-          for (const e of entries) {
-            const want = marks.get(e.anchor.snapshot);
-            if (want !== e.secondary) {
-              throw new Error(`${JSON.stringify(op)} の後、${String(e.start.year)}年の記録の印が ${String(want)} でなく ${String(e.secondary)}: ${text({ entries })}`);
-            }
-          }
-        };
         for (const op of ops) {
           const picked = 'pick' in op ? series.entries[op.pick % series.entries.length]! : undefined;
           let next: AnchorSeries = series;
+          /** 操作の後の、記録の始まる年ごとの、あるべき印。 */
+          let want = marksByYear(series);
           switch (op.kind) {
             case 'reorder':
               next = normalizeSeries([...series.entries].reverse(), cal);
               break;
             case 'edit': {
-              const written = anchorOf(F, op.name);
-              const existing = series.entries.find((e) => e.start.year === op.year);
-              // その年に記録があれば、中身だけが替わって印は元のまま。無ければ、新しい歴史の錨。
-              marks.set(written.snapshot, existing?.secondary ?? false);
-              next = applyPastEdit(series, y(op.year), () => written, cal);
+              const year = op.onRecord ? picked!.start.year : op.year;
+              const existing = want.get(year);
+              // ユーザーの編集は歴史の錨にする。アプリの都合は、記録があれば印を保ち、無ければ理由の印で足す。
+              want.set(year, isUserWrite(op.reason) ? false : existing ?? addsSecondary(op.reason));
+              next = applyPastEdit(series, y(year), () => anchorOf(F, op.name), cal, op.reason);
+              written.add(`${existing === undefined ? '足す' : existing ? '二次錨へ' : '歴史の錨へ'}:${op.reason}`);
               break;
             }
             case 'move': {
               const r = changeStart(series, picked!.anchor.id, y(op.to), cal);
-              if (r.ok) next = r.series;
+              if (r.ok) {
+                next = r.series;
+                // 開始年を動かした記録は、ユーザーが年を決めた記録なので歴史の錨。
+                want.delete(picked!.start.year);
+                want.set(op.to, false);
+              }
               break;
             }
             case 'end': {
@@ -174,33 +188,55 @@ describe('系列の操作を重ねても、二次錨の印は勝手に変わら�
               break;
             case 'delete': {
               const r = deleteAnchor(series, picked!.anchor.id, cal);
-              if (r.ok) next = r.series;
+              if (r.ok) {
+                next = r.series;
+                want.delete(picked!.start.year);
+              }
               break;
             }
             case 'split':
-              next = splitSeriesAt(series, F, y(op.year), cal);
+              next = splitSeriesAt(series, F, y(op.year), cal, op.reason);
+              // 分けてできた新しい側の印は、理由で決まる。もうある記録の年では分けない。
+              if (next !== series) want.set(op.year, addsSecondary(op.reason));
               break;
             case 'cut': {
               const cut = cutSeries(series, F, [{ start: y(op.from), end: op.length === null ? null : y(op.from + op.length) }], cal);
-              if (cut.entries.length > 0) next = cut;
+              if (cut.entries.length > 0) {
+                next = cut;
+                // 切って残った片は、元の記録の印を持つ。
+                want = new Map(cut.entries.map((e) => [e.start.year, markCovering(series, e.start.year)!]));
+              }
               break;
             }
             case 'absorb':
               next = absorbRepeatedAnchors(series, F, cal, op.sinceRemembered ? remembered : undefined);
+              // つないで残る記録は、古いほう。印もそのまま。
+              want = new Map(next.entries.map((e) => [e.start.year, want.get(e.start.year)!]));
               break;
             case 'remember':
               remembered = series;
               break;
             case 'restore': {
-              const kept = keptFrom(projectOf(remembered, other), projectOf(series, other), y(op.from), cal);
+              const kept = keptFrom(projectOf(remembered, other), projectOf(series, other), y(op.from), cal, op.reason);
               const untouched = kept.histories.find((h) => h.featureId === G);
               expect(untouched?.series).toBe(other);
               const own = kept.histories.find((h) => h.featureId === F);
-              if (own !== undefined) next = own.series;
+              if (own !== undefined && own.series !== series) {
+                next = own.series;
+                // 戻す年より古い記録は確定の後の印、戻す年からは確定の前の印。戻す年で割ってできた記録は理由の印。
+                const old = marksByYear(remembered);
+                want = new Map(next.entries.map((e) => [
+                  e.start.year,
+                  e.start.year < op.from ? want.get(e.start.year)! : old.get(e.start.year) ?? addsSecondary(op.reason),
+                ]));
+              }
               break;
             }
           }
-          expectMarksKept(next.entries, op);
+          const got = marksByYear(next);
+          if (JSON.stringify([...got].sort(([a], [b]) => a - b)) !== JSON.stringify([...want].sort(([a], [b]) => a - b))) {
+            throw new Error(`${JSON.stringify(op)} の後の印が違う。前: ${text(series)}／後: ${text(next)}／あるべき印: ${JSON.stringify([...want])}`);
+          }
           expect(validateSeries(next, cal)).toEqual({ ok: true });
           if (next !== series) seen.add(op.kind);
           series = next;
@@ -210,6 +246,10 @@ describe('系列の操作を重ねても、二次錨の印は勝手に変わら�
     );
     // どの操作も、系列を変える形で 1 回は通っている（空振りの検査にしない）。
     expect([...seen].sort()).toEqual(['absorb', 'cut', 'delete', 'edit', 'end', 'endMark', 'move', 'reorder', 'restore', 'split']);
+    // 書き込みは、記録の無い年・二次錨の年・歴史の錨の年のどれにも、3 つの理由で当たっている。
+    expect([...written].sort()).toEqual(
+      ['足す', '二次錨へ', '歴史の錨へ'].flatMap((to) => ['overlapTrimmed', 'sharedVertexMoved', 'userEdit'].map((r) => `${to}:${r}`)).sort(),
+    );
   });
 
   it('二次錨と歴史の錨が混ざった系列で、印の付いた記録が最後まで残る例がある（表の比べが空振りでない）', () => {
@@ -218,21 +258,88 @@ describe('系列の操作を重ねても、二次錨の印は勝手に変わら�
       { year: 100, secondary: true, end: 'none', name: 1 },
       { year: 200, secondary: false, end: 'stop', name: 2 },
     ]);
-    const split = splitSeriesAt(series, F, y(150), cal);
+    // 分けてできた新しい側の印は、元の記録の印ではなく、分けた理由で決まる。
+    const split = splitSeriesAt(series, F, y(150), cal, 'sharedVertexMoved');
     expect(text(split)).toBe('0歴 100二 150二 200歴〜205');
-    expect(text(splitSeriesAt(series, F, y(50), cal))).toBe('0歴 50歴 100二 200歴〜205');
+    expect(text(splitSeriesAt(series, F, y(150), cal, 'userEdit'))).toBe('0歴 100二 150歴 200歴〜205');
+    expect(text(splitSeriesAt(series, F, y(150), cal, 'overlapTrimmed'))).toBe('0歴 100二 150歴 200歴〜205');
+    expect(text(splitSeriesAt(series, F, y(50), cal, 'sharedVertexMoved'))).toBe('0歴 50二 100二 200歴〜205');
+    expect(text(splitSeriesAt(series, F, y(50), cal, 'userEdit'))).toBe('0歴 50歴 100二 200歴〜205');
+    // もうある記録の年では分けないので、印は変わらない。
+    expect(splitSeriesAt(series, F, y(100), cal, 'userEdit')).toBe(series);
     expect(text(cutSeries(split, F, [{ start: y(120), end: y(130) }, { start: y(160), end: y(170) }], cal)))
       .toBe('0歴 100二〜120 130二 150二〜160 170二 200歴〜205');
     expect(text(absorbRepeatedAnchors(split, F, cal, undefined))).toBe('0歴 100二 200歴〜205');
+    // 開始年を動かした記録は歴史の錨になる。ほかの記録は変わらない。
     const moved = changeStart(split, split.entries[1]!.anchor.id, y(90), cal);
-    expect(moved.ok && text(moved.series)).toBe('0歴 90二 150二 200歴〜205');
+    expect(moved.ok && text(moved.series)).toBe('0歴 90歴 150二 200歴〜205');
     const ended = setEnd(split, split.entries[2]!.anchor.id, y(180), cal);
     expect(ended.ok && text(ended.series)).toBe('0歴 100二 150二〜180 200歴〜205');
     const deleted = deleteAnchor(split, split.entries[0]!.anchor.id, cal);
     expect(deleted.ok && text(deleted.series)).toBe('100二 150二 200歴〜205');
-    // 見ている年への書き込み: 記録のある年は印を保ち、無い年には歴史の錨を足す。
-    expect(text(applyPastEdit(series, y(100), () => anchorOf(F, 0), cal))).toBe('0歴 100二 200歴〜205');
-    expect(text(applyPastEdit(series, y(120), () => anchorOf(F, 0), cal))).toBe('0歴 100二 120歴 200歴〜205');
+  });
+
+  it('見ている年への書き込み: ユーザーの編集は歴史の錨にし、アプリの都合は、もうある記録の印を変えない', () => {
+    const series = seriesOf(F, [
+      { year: 0, secondary: false, end: 'none', name: 0 },
+      { year: 100, secondary: true, end: 'none', name: 1 },
+      { year: 200, secondary: false, end: 'stop', name: 2 },
+    ]);
+    const write = (year: number, reason: WriteReason): string => text(applyPastEdit(series, y(year), () => anchorOf(F, 0), cal, reason));
+    // 二次錨の年。ユーザーの編集だけが歴史の錨に変える（FR-57）。
+    expect(write(100, 'userEdit')).toBe('0歴 100歴 200歴〜205');
+    expect(write(100, 'sharedVertexMoved')).toBe('0歴 100二 200歴〜205');
+    expect(write(100, 'overlapTrimmed')).toBe('0歴 100二 200歴〜205');
+    // 歴史の錨の年。どの理由でも歴史の錨のまま。
+    expect(write(0, 'sharedVertexMoved')).toBe('0歴 100二 200歴〜205');
+    expect(write(0, 'userEdit')).toBe('0歴 100二 200歴〜205');
+    // 記録の無い年。足す記録の印は理由で決まる。
+    expect(write(120, 'userEdit')).toBe('0歴 100二 120歴 200歴〜205');
+    expect(write(120, 'sharedVertexMoved')).toBe('0歴 100二 120二 200歴〜205');
+    expect(write(120, 'overlapTrimmed')).toBe('0歴 100二 120歴 200歴〜205');
+    // 並べ直しの要る系列（同じ年に始まる記録が 2 つ）でも同じ。
+    const doubled: AnchorSeries = { entries: [...series.entries, withEntrySecondary(createAnchorEntry(anchorOf(F, 2), y(100)), true)] };
+    const onDoubled = (reason: WriteReason): string => text(applyPastEdit(doubled, y(100), () => anchorOf(F, 0), cal, reason));
+    expect(onDoubled('userEdit')).toBe('0歴 100歴 200歴〜205');
+    expect(onDoubled('sharedVertexMoved')).toBe('0歴 100二 200歴〜205');
+  });
+});
+
+describe('理由の表', () => {
+  it('ユーザーの編集の理由は、歴史の錨を足す', () => {
+    const user = Object.entries(WRITE_REASON_RULES).filter(([, rule]) => rule.promotes === true);
+    expect(user.map(([reason]) => reason)).toEqual(['userEdit']);
+    for (const [reason, rule] of user) expect(rule.secondary, reason).toBe(false);
+  });
+
+  it('二次錨にするかがまだ決まっていない理由は、歴史の錨を足す', () => {
+    const undecided = Object.entries(WRITE_REASON_RULES).filter(([, rule]) => rule.undecided === true);
+    expect(undecided.map(([reason]) => reason).sort()).toEqual([
+      'affiliationRewritten', 'autoRecolored', 'directDomainRecord', 'overlapTrimmed',
+      'parentChildrenChanged', 'restoredFromStop', 'returnedAfterParentEnd',
+    ]);
+    for (const [reason, rule] of undecided) expect(rule.secondary, reason).toBe(false);
+  });
+
+  it('二次錨を足すのは、隣との境のための理由だけ', () => {
+    const secondary = Object.entries(WRITE_REASON_RULES).filter(([, rule]) => rule.secondary);
+    expect(secondary.map(([reason]) => reason).sort()).toEqual([
+      'borderVertexShared', 'carveSeamAdded', 'collinearVertexDeleted', 'edgeVertexAdded',
+      'mergeCornerRepointed', 'sharedVertexMoved', 'vertexRepointed', 'vertexTrackFollowed',
+    ]);
+  });
+
+  it('足す記録・分けた側・書き込んだ記録の印は、表のとおり', () => {
+    const source = withEntrySecondary(createAnchorEntry(anchorOf(F, 0), y(100), y(200)), true);
+    for (const reason of Object.keys(WRITE_REASON_RULES) as WriteReason[]) {
+      const rule = WRITE_REASON_RULES[reason];
+      expect(createEntryFor(reason, anchorOf(F, 0), y(0)).secondary, reason).toBe(rule.secondary);
+      expect(splitOffEntry(reason, source, anchorOf(F, 1), y(150), y(200)).secondary, reason).toBe(rule.secondary);
+      expect(splitOffEntry(reason, withEntrySecondary(source, false), anchorOf(F, 1), y(150), y(200)).secondary, reason).toBe(rule.secondary);
+      // もうある記録への書き込み: ユーザーの編集だけが、二次錨を歴史の錨に変える。
+      expect(withWriteMark(source, reason).secondary, reason).toBe(rule.promotes !== true);
+      expect(withWriteMark(withEntrySecondary(source, false), reason).secondary, reason).toBe(false);
+    }
   });
 });
 
@@ -246,17 +353,20 @@ describe('確定の前の記録へ戻す処理は、印も確定の前へ戻す'
   const before = seriesOf(F, specs);
   const flipped = (series: AnchorSeries, year: number): AnchorSeries =>
     ({ entries: series.entries.map((e) => (e.start.year === year ? withEntrySecondary(e, !e.secondary) : e)) });
-  const restored = (after: AnchorSeries, from: number): string =>
-    text(keptFrom(projectOf(before, other), projectOf(after, other), y(from), cal).histories.find((h) => h.featureId === F)!.series);
+  const restored = (after: AnchorSeries, from: number, reason: WriteReason = 'restoredFromStop'): string =>
+    text(keptFrom(projectOf(before, other), projectOf(after, other), y(from), cal, reason).histories.find((h) => h.featureId === F)!.series);
 
   it('戻す年からの記録は、中身が同じで印だけが違っても、確定の前の印になる', () => {
     expect(text(before)).toBe('0歴 100二 200歴');
-    expect(restored(flipped(before, 200), 150)).toBe('0歴 100二 150二 200歴');
+    expect(restored(flipped(before, 200), 150)).toBe('0歴 100二 150歴 200歴');
     expect(restored(flipped(before, 100), 50)).toBe('0歴 50歴 100二 200歴');
+    // 戻す年で割ってできた記録の印は、元の記録の印ではなく、戻す理由で決まる。
+    expect(restored(flipped(before, 200), 150, 'sharedVertexMoved')).toBe('0歴 100二 150二 200歴');
+    expect(restored(flipped(before, 100), 50, 'sharedVertexMoved')).toBe('0歴 50二 100二 200歴');
   });
 
   it('戻す年より古い記録の印は、確定の後のまま', () => {
-    expect(restored(flipped(flipped(before, 0), 200), 150)).toBe('0二 100二 150二 200歴');
+    expect(restored(flipped(flipped(before, 0), 200), 150)).toBe('0二 100二 150歴 200歴');
   });
 });
 

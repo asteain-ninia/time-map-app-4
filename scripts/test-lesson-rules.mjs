@@ -322,44 +322,47 @@ export const UNFOLDED_COORDINATE_COMPARE_FILES = {
  * 形を変えない頂点（辺の途中に一直線に並ぶ頂点）の追加・削除と、同じ位置の頂点の付け替えは、
  * これを使わず、`src/domain/editing/shape-neutral-vertex.ts` で前後の年の歴史の錨へ書く。
  * 回数が増えても減っても検査は落ちるので、数と理由を実際に合わせること。
+ *
+ * 足す記録が歴史の錨か二次錨かは、呼び出しに渡す理由（`src/domain/anchor-write-reason.ts`）で決まる。
+ * 理由は必須の引数なので、付け忘れは型検査で止まる。`why` の末尾に、渡している理由を書く。
  */
 export const PAST_EDIT_WRITE = 'applyPastEdit';
 export const PAST_EDIT_WRITE_FILES = {
   'src/domain/editing/anchor-write.ts': {
     calls: 2,
-    why: '形・属性が変わる地物の自分の歴史への書き込み（分割・穴あけで形を変える地物と、競合の解決で削る面の形は reshapeInOwnHistory。所属変更・合体（結合）で書き換える地物の記録は rewriteFeatureSnapshotAtTime）',
+    why: '形・属性が変わる地物の自分の歴史への書き込み（分割・穴あけで形を変える地物と、競合の解決で削る面の形は reshapeInOwnHistory。所属変更・合体（結合）で書き換える地物の記録は rewriteFeatureSnapshotAtTime）。理由は呼ぶ側が渡す（userEdit・overlapTrimmed・parentChildrenChanged・affiliationRewritten）',
   },
   'src/domain/editing/apply-carve-proposal.ts': {
     calls: 1,
-    why: '分割・穴あけの切り口を隣へ入れる所のうち、前の年へ入れると重なりや T 字ができるので部品が断った所（見ている年に錨を立てて入れる）',
+    why: '分割・穴あけの切り口を隣へ入れる所のうち、前の年へ入れると重なりや T 字ができるので部品が断った所（見ている年に錨を立てて入れる）。理由は carveSeamAdded',
   },
   'src/domain/editing/apply-proposal.ts': {
     calls: 2,
-    why: '編集した地物の形・属性が変わる確定（利用者が自分でした頂点の削除・追加は、まっすぐな所でも見ている年から効く）。隣へ書くのは、形が本当に変わる所（動かした共有頂点）',
+    why: '編集した地物の形・属性が変わる確定（利用者が自分でした頂点の削除・追加は、まっすぐな所でも見ている年から効く）。隣へ書くのは、形が本当に変わる所（動かした共有頂点）。理由は、編集した地物と集約地物の移動の下位の末端地物が userEdit、隣が sharedVertexMoved',
   },
   'src/domain/editing/recolor-at-time.ts': {
     calls: 1,
-    why: '自動配色の色の書き込み（色が本当に変わる。見ている年から効く）',
+    why: '自動配色の色の書き込み（色が本当に変わる。見ている年から効く）。理由は autoRecolored',
   },
   'src/domain/editing/shared-edge-insert.ts': {
     calls: 1,
-    why: '利用者が辺に足した頂点を、同じ辺を引く隣へ入れる（まっすぐな所でも見ている年から効く）。重なりのダイアログの削りと直轄領の交点は、前の年へ入れると重なりや T 字ができるので部品が断ったときだけ、ここで書く',
+    why: '利用者が辺に足した頂点を、同じ辺を引く隣へ入れる（まっすぐな所でも見ている年から効く）。重なりのダイアログの削りと直轄領の交点は、前の年へ入れると重なりや T 字ができるので部品が断ったときだけ、ここで書く。理由は edgeVertexAdded',
   },
   'src/domain/editing/connect-new-borders.ts': {
     calls: 1,
-    why: '新しくできた境に、隣が途中の年から持つ（途中の年に無くす）頂点を、その年だけ入れる（原則 4。B815）',
+    why: '新しくできた境に、隣が途中の年から持つ（途中の年に無くす）頂点を、その年だけ入れる（原則 4。B815）。理由は borderVertexShared',
   },
   'src/domain/editing/vertex-remap-snap.ts': {
     calls: 1,
-    why: '頂点の付け替えを、見ている年から隣へ書く所。吸着で共有に変わる頂点（形が本当に変わる）と、分割・穴あけの角を前の年へ付け替えると重なりや T 字ができるので部品が断った所と、合体（結合）の頂点の付け替え（問 2 の段 Q2-9 で部品へ寄せる）',
+    why: '頂点の付け替えを、見ている年から隣へ書く所。吸着で共有に変わる頂点（形が本当に変わる）と、分割・穴あけの角を前の年へ付け替えると重なりや T 字ができるので部品が断った所と、合体（結合）の頂点の付け替え（問 2 の段 Q2-9 で部品へ寄せる）。理由は呼ぶ側が渡す（vertexRepointed・carveSeamAdded・mergeCornerRepointed）',
   },
   'src/domain/editing/vertex-track-follow.ts': {
     calls: 1,
-    why: '吸着先・使い回した頂点の後追い（後の年に相手の頂点が動く年で、追う側の錨を割る。形が本当に変わる）',
+    why: '吸着先・使い回した頂点の後追い（後の年に相手の頂点が動く年で、追う側の錨を割る。形が本当に変わる）。理由は vertexTrackFollowed',
   },
   'src/domain/editing/shared-vertex-delete.ts': {
     calls: 1,
-    why: '利用者が自分でした、一直線上の共有頂点の削除（見ている年から効く。所有者の答え 2026-12-13）',
+    why: '利用者が自分でした、一直線上の共有頂点の削除（見ている年から効く。所有者の答え 2026-12-13）。理由は collinearVertexDeleted',
   },
 };
 
@@ -368,13 +371,14 @@ export const PAST_EDIT_WRITE_FILES = {
  *
  * 元の記録がある所（分ける・切る・つなぐ・戻す・移す）で呼ぶと、二次錨の印が黙って落ちる。そこでは
  * `src/domain/anchor-series.ts` の `copyAnchorEntry` か `withEntry…` で、元の記録から作る。
+ * アプリの都合で足す記録（直轄領の記録など）は、理由を言って `createEntryFor` で作る。
  * 回数が増えても減っても検査は落ちるので、数と理由を実際に合わせること。
  */
 export const NEW_HISTORY_ANCHOR = 'createAnchorEntry';
 export const NEW_HISTORY_ANCHOR_FILES = {
   'src/domain/anchor-series.ts': {
-    calls: 2,
-    why: '見ている年への書き込み（applyPastEdit）が、その年に記録が無いときに足す錨',
+    calls: 1,
+    why: '理由を言って足す記録（createEntryFor）の土台。印は、作った後に理由の表で付ける',
   },
   'src/domain/editing/anchor-write.ts': {
     calls: 1,
@@ -385,8 +389,8 @@ export const NEW_HISTORY_ANCHOR_FILES = {
     why: '所属変更で新しく作る上位領域の最初の記録',
   },
   'src/domain/editing/apply-merge-proposal.ts': {
-    calls: 2,
-    why: '合体（結合）の結果地物と、その直轄領の記録。中身は合体の計画から組み立て、元の記録を写さない',
+    calls: 1,
+    why: '合体（結合）の結果地物の記録。中身は合体の計画から組み立て、元の記録を写さない',
   },
   'src/domain/merge/moved-records.ts': {
     calls: 1,
@@ -397,14 +401,6 @@ export const NEW_HISTORY_ANCHOR_FILES = {
     calls: 1,
     why: '読み込み。保存された印は、作った後に withEntrySecondary で付ける',
   },
-  'src/domain/promotion/materialize-over-time.ts': {
-    calls: 1,
-    why: '国の記録から作り直す直轄領の記録。中身は国の形から組み立て、元の記録を写さない',
-  },
-  'src/domain/promotion/return-land.ts': {
-    calls: 1,
-    why: '直轄領の記録が無い期間に、返す土地から新しく作る直轄領の記録',
-  },
   'src/ui/e2e/synthetic-project.ts': { calls: 8, why: 'E2E 用の合成データ' },
 };
 
@@ -413,13 +409,15 @@ export const NEW_HISTORY_ANCHOR_FILES = {
  * オブジェクトの直書きの `secondary` の欄を数える。
  *
  * 記録を欄ごとに組み直して `secondary: false` と書くと、型検査は通るが印が落ちる。元の記録から
- * `copyAnchorEntry` か `withEntry…` で作る。一覧に無いファイルで書いても、一覧にあるファイルで
- * 書かなくなっても、検査は落ちる。
+ * `copyAnchorEntry` か `withEntry…` で作る。足す記録の印は、理由を言って `createEntryFor` か
+ * `splitOffEntry` で付け、ユーザーが編集した記録は `withWriteMark` で歴史の錨にする。一覧に無い
+ * ファイルで書いても、一覧にあるファイルで書かなくなっても、検査は落ちる。
  */
 export const SECONDARY_MARK_SETTER = 'withEntrySecondary';
 export const SECONDARY_MARK_FIELD = 'secondary';
 export const SECONDARY_MARK_WRITE_FILES = {
-  'src/domain/anchor-series.ts': '印の置き場。新しい歴史の錨を作る所と、同じ id・同じ開始でぶつかった記録の印を歴史の錨に倒す所',
+  'src/domain/anchor-series.ts': '印の置き場。新しい歴史の錨を作る所、理由から印を付ける所（createEntryFor・splitOffEntry・withWriteMark）、同じ id・同じ開始でぶつかった記録の印を歴史の錨に倒す所',
+  'src/domain/anchor-write-reason.ts': '書き込む理由から印を引く表。理由ごとの印は、ここだけで決める',
   'src/domain/persistence/schema.ts': '保存形式の欄の定義',
   'src/domain/persistence/serialize.ts': '保存（二次錨のときだけ欄を書く）と読み込み（保存された印を付ける）',
 };

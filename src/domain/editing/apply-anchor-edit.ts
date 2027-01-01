@@ -10,8 +10,8 @@
 
 import { pointIconOf, pointSizeOf } from '../point-appearance';
 import { createAnchor, createAnchorSnapshot } from '../anchor';
-import { effectiveEnd, withUniqueAnchorId, copyAnchorEntry, type AnchorEntry, type AnchorSeries } from '../anchor-series';
-import { splitSeriesAtTimes } from '../affiliation/series-intervals';
+import { effectiveEnd, withUniqueAnchorId, copyAnchorEntry, withWriteMark, type AnchorEntry, type AnchorSeries } from '../anchor-series';
+import { splitSeriesAt } from '../affiliation/series-intervals';
 import { soleDirectDomainAt } from '../hierarchy/sole-direct-domain';
 import { featuresWithDestination } from '../affiliation/candidates';
 import { parentExisting, parentNone } from '../affiliation/decision';
@@ -175,8 +175,9 @@ function writeOwnItems(
   const joined = new Map<VertexId, WorldCoordinate>(
     bodies.filter((v) => !citedBefore.has(v.id)).map((v) => [v.id, v.coordinate]),
   );
+  // 選んだ錨は、ユーザーが編集した記録なので、歴史の錨にする。
   const pieces = followReusedVertices(
-    { entries: [copyAnchorEntry(entry, written, entry.start, end)] },
+    { entries: [withWriteMark(copyAnchorEntry(entry, written, entry.start, end), 'userEdit')] },
     featureId, joined, root.histories, root.snapMarks ?? [], at, calendar,
   ).entries;
   const rest = before.entries.filter((e) => e !== entry);
@@ -256,8 +257,9 @@ export function applyAnchorEdit(
   if (sole && shape !== undefined) {
     // 直轄領の錨が国の錨をまたぐときだけ区切る。直轄領自身の次の錨も変更しない。
     const id = sole.domain.id;
-    const times = sole.stopsAt === null ? [at] : [at, sole.stopsAt];
-    const split = splitSeriesAtTimes(seriesOf(root, id)!, id, times, calendar);
+    // 選んだ年の割り目は、ユーザーが形を写す記録。止まる年の割り目は、直轄領の記録を国の錨で区切るもの。
+    const fromAt = splitSeriesAt(seriesOf(root, id)!, id, at, calendar, 'userEdit');
+    const split = sole.stopsAt === null ? fromAt : splitSeriesAt(fromAt, id, sole.stopsAt, calendar, 'directDomainRecord');
     next = writeOwnItems(withSeries(root, id, split), id, at, table, { shape }, calendar);
   }
   next = editDissolvedAt(next, featureId, at, calendar, (r) =>

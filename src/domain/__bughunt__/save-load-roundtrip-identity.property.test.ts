@@ -374,7 +374,7 @@ function applyCmd(project: DomainProject, cmd: EditCmd): DomainProject {
               : entries[0]!.anchor.snapshot;
           return createAnchor(newAnchorId, snap);
         },
-        CAL,
+        CAL, 'userEdit',
       );
       return replaceSeries(series);
     }

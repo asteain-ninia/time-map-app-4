@@ -16,6 +16,7 @@ import { parentCreate, parentExisting, parentNone, type ParentDecision } from '.
 import { CARRY_DESTINATION, planParentCarry } from '../domain/affiliation/parent-carry';
 import { buildAffiliationProposalForTargets } from '../domain/affiliation/proposal';
 import { createAnchor, createAnchorSnapshot } from '../domain/anchor';
+import { withEntrySecondary } from '../domain/anchor-series';
 import { createBasicAttributes, createColorInfo, withName } from '../domain/attributes';
 import { PROCESS_STATUS, createEditProposal, type EditProposal, type ProcessResult } from '../domain/consistency/index';
 import { createCoordinate } from '../domain/coordinate';
@@ -1228,7 +1229,14 @@ describe('最上位の地物として残った直轄領の角を、離れた面�
     expect(corners(last, 1800)).toEqual(['z', 'z']);
     expect(corners(last, 1900)).toEqual(['z', 'd2']);
     const records = (r: DomainRoot) => r.histories.find((h) => h.featureId === F('Z'))!.series.entries;
-    expect(records(last)).toEqual(records(first));
+    // 記録の中身は、確定の順番によらない。歴史の錨か二次錨かの印だけは、国が戻る 1900 年の記録で違う
+    // （`docs/現状.md` の B1520 の「決まっていないこと」）。飛び地が先なら、吸着の確定を 1900 年から確定の前へ
+    // 戻す割り目が足す歴史の錨。吸着が先なら、飛び地の角が吸着先を後追いして足す二次錨。
+    const unmarked = (r: DomainRoot) => records(r).map((e) => withEntrySecondary(e, false));
+    expect(unmarked(last)).toEqual(unmarked(first));
+    const marks = (r: DomainRoot) => records(r).map((e) => `${String(e.start.year)}${e.secondary ? '二' : '歴'}`).join(' ');
+    expect(marks(first)).toBe('0歴 1500歴 1800二 1900歴');
+    expect(marks(last)).toBe('0歴 1500歴 1800二 1900二');
     expect(last.snapMarks).toEqual(first.snapMarks);
     expect(pictures(last)).toEqual(pictures(first));
     quiet(last);

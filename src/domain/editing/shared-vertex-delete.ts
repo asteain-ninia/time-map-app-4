@@ -210,7 +210,7 @@ export function dropSharedCollinearVertices(
     const atT = resolveAt(series, at, calendar);
     const droppedAtT = atT.kind === 'present' ? dropFromSnapshot(atT.entry.anchor.snapshot, vertexIds) : null;
     if (droppedAtT !== null) {
-      series = applyPastEdit(series, at, () => makeAnchor(droppedAtT, history.featureId), calendar);
+      series = applyPastEdit(series, at, () => makeAnchor(droppedAtT, history.featureId), calendar, 'collinearVertexDeleted');
     }
     // T より後ろの錨。
     const entries = series.entries.map((entry): AnchorEntry => {

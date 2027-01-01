@@ -90,7 +90,7 @@ describe('applyPastEdit の系列の書き方', () => {
       const at = timePointYear(year);
       const make = () => makeAnchor(15);
       reads = 0;
-      const actual = applyPastEdit({ entries }, at, make, CAL);
+      const actual = applyPastEdit({ entries }, at, make, CAL, 'userEdit');
       const work = reads;
       expect(actual).toEqual(editByNormalizing({ entries }, at, make));
       expect(Object.isFrozen(actual.entries)).toBe(false);
@@ -121,7 +121,7 @@ describe('applyPastEdit の系列の書き方', () => {
           };
           // 2 つの書き方は同じ錨の物から始め、触らない錨が同じ物のままかも比べる。
           const reference = editByNormalizing(actual, at, make);
-          const next = applyPastEdit(actual, at, make, CAL);
+          const next = applyPastEdit(actual, at, make, CAL, 'userEdit');
           expect(seen[1]).toEqual(seen[0]);
           expect(next).toEqual(reference);
           next.entries.forEach((e, i) => {

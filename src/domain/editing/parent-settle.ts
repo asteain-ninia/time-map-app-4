@@ -191,7 +191,7 @@ export function materializeDestinationDirectDomain(
   const reused = directDomainToReuse(root.histories, destinationId, moving)?.featureId;
   const cut = cutAbsentYearsUnderLeaf(root.histories, histories, destinationId, calendar);
   const current = options.promoted
-    ? cut.map((h) => (h.featureId === destinationId ? splitHistoryAt(h, [anchorTime], calendar) : h))
+    ? cut.map((h) => (h.featureId === destinationId ? splitHistoryAt(h, [anchorTime], calendar, 'parentChildrenChanged') : h))
     : cut;
   const result = tryMaterializeDirectDomainOverTime(withHistories(root, current), destinationId, calendar, {
     notBefore: anchorTime,

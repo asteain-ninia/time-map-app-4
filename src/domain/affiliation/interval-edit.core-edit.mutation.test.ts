@@ -74,7 +74,7 @@ function extendAndSplit(
   return (series) => {
     const result = setEnd(series, anchorId, null, calendar);
     if (!result.ok) return result;
-    const split = splitSeriesAt(result.series, fid(id), y(splitYear), calendar);
+    const split = splitSeriesAt(result.series, fid(id), y(splitYear), calendar, 'userEdit');
     const entries = split.entries.map((entry) => {
       if (entry.start.year !== splitYear) return entry;
       return withEntrySnapshot(

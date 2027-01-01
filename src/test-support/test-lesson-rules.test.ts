@@ -750,7 +750,7 @@ describe('B1520 二次錨の印は、記録の写しで落とさない', () => {
     for (const f of found) calls[f.file] = (calls[f.file] ?? 0) + 1;
     expect(
       calls,
-      '元の記録がある所（分ける・切る・つなぐ・戻す・移す）は、src/domain/anchor-series.ts の copyAnchorEntry か withEntry… で元の記録から作る（createAnchorEntry は二次錨の印を落とす）。元の記録の無い、新しい歴史の錨なら、scripts/test-lesson-rules.mjs の NEW_HISTORY_ANCHOR_FILES の数と理由を直す（B1520）',
+      '元の記録がある所（分ける・切る・つなぐ・戻す・移す）は、src/domain/anchor-series.ts の copyAnchorEntry か withEntry… で元の記録から作る（createAnchorEntry は二次錨の印を落とす）。アプリの都合で足す記録は、理由を言って createEntryFor で作る。ユーザーが作った地物の最初の記録なら、scripts/test-lesson-rules.mjs の NEW_HISTORY_ANCHOR_FILES の数と理由を直す（B1520）',
     ).toEqual(Object.fromEntries(Object.entries(NEW_HISTORY_ANCHOR_FILES).map(([file, { calls: n }]) => [file, n])));
   });
 
@@ -760,7 +760,7 @@ describe('B1520 二次錨の印は、記録の写しで落とさない', () => {
     const listed = Object.keys(SECONDARY_MARK_WRITE_FILES).sort();
     expect(
       found.filter((f) => !listed.includes(f.file)).map((f) => `${f.file}:${String(f.line)} ${f.text}`),
-      '記録を欄ごとに組み直さず、src/domain/anchor-series.ts の copyAnchorEntry か withEntry… で元の記録から作る。印を決める所なら、scripts/test-lesson-rules.mjs の SECONDARY_MARK_WRITE_FILES に理由つきで足す（B1520）',
+      '記録を欄ごとに組み直さず、src/domain/anchor-series.ts の copyAnchorEntry か withEntry… で元の記録から作る。足す記録の印は、理由（src/domain/anchor-write-reason.ts）を言って createEntryFor・splitOffEntry・withWriteMark で付ける。印を決める所なら、scripts/test-lesson-rules.mjs の SECONDARY_MARK_WRITE_FILES に理由つきで足す（B1520）',
     ).toEqual([]);
     expect(
       listed.filter((f) => !writing.includes(f)),

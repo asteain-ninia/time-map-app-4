@@ -3,7 +3,8 @@
 // 見本: 国 P（1000〜1700 年、1900 年に戻る）の下に、州 H と直轄領 D。D の右隣に最上位の面 W。
 // 1800 年（P が終わっている年）に D の角を動かすと、確定は「P の戻る 1900 年からの記録を、確定の前の
 // とおりに戻す」（`keptFrom`）。戻す処理は、記録を割り、切り、確定の前の記録を写し直す。
-// 二次錨はまだ製品の経路では作られないので、手で印を付けた記録で確かめる。
+// 前からある二次錨の印が残ることを、手で印を付けた記録で確かめる。この確定が足す記録は、隣の 1800 年の
+// 記録（動かした共有頂点。二次錨）と、1900 年で割ってできる記録（直轄領がまた存在する年。歴史の錨）。
 
 import { describe, expect, it } from 'vitest';
 
@@ -60,7 +61,8 @@ function world(secondary: ReadonlyArray<readonly [string, number]>): DomainRoot 
     })),
   };
 }
-// 編集する D には印を付けない。二次錨の年にユーザーが書き込んだときに歴史の錨へ変える処理は、まだ無い。
+// 編集する D には印を付けない（二次錨の年にユーザーが書き込むと歴史の錨に変わる。
+// `consistency-binding.secondary-writers.test.tsx`）。
 const MARKED: ReadonlyArray<readonly [string, number]> = [['H', 1500], ['W', 1750], ['W', 2000]];
 
 let n = 0;
@@ -90,25 +92,26 @@ describe('確定の出口（確定の前の記録へ戻す経路）で、二次�
     const done = moveCorners(world([]));
     expect([1850, 1950, 2050].map((year) => lonOf(done, year, 'd2'))).toEqual([22, 20, 20]);
     expect([1850, 1950].map((year) => lonOf(done, year, 'p'))).toEqual([11, 10]);
-    // 印の無い見本では、どの記録も歴史の錨のまま。
+    // 隣の H と W の 1800 年の記録は、動かした共有頂点を入れるために足した二次錨。1900 年で割った記録は歴史の錨。
     expect(['P', 'H', 'D', 'W'].map((id) => marksOf(done, id))).toEqual([
-      '1000歴 1900歴', '0歴 1500歴 1800歴 1900歴', '1000歴 1800歴 1900歴', '0歴 1750歴 1800歴 1900歴 2000歴',
+      '1000歴 1900歴', '0歴 1500歴 1800二 1900歴', '1000歴 1800歴 1900歴', '0歴 1750歴 1800二 1900歴 2000歴',
     ]);
     expect(issues(done)).toEqual([]);
     expect(preSave(done)).toEqual([]);
   });
 
-  it('手で二次錨にした記録の印は、触っていない記録・割った記録・戻した記録で残り、書き込んだ年は歴史の錨になる', () => {
+  it('手で二次錨にした記録の印は、触っていない記録・割った記録・戻した記録で残り、足した記録の印は理由で決まる', () => {
     const before = world(MARKED);
     const done = moveCorners(before);
     // P: 触っていない。
     expect(marksOf(done, 'P')).toBe('1000歴 1900歴');
-    // H: 1500 年の二次錨に 1800 年の書き込みが足され、1900 年は 1500 年の記録を割った続き。
-    expect(marksOf(done, 'H')).toBe('0歴 1500二 1800歴 1900二');
-    // D（編集した地物）: 歴史の錨だけの系列は、割っても書き込んでも歴史の錨のまま。
+    // H: 1500 年の二次錨は残る。1800 年は隣として足した二次錨。1900 年は、1500 年の二次錨を割った続きだが、
+    // 印は元の記録ではなく、割った理由（直轄領がまた存在する年）で決まるので歴史の錨。
+    expect(marksOf(done, 'H')).toBe('0歴 1500二 1800二 1900歴');
+    // D（編集した地物）: 1800 年はユーザーの編集、1900 年は割った続き。
     expect(marksOf(done, 'D')).toBe('1000歴 1800歴 1900歴');
-    // W: 1900 年は 1750 年の記録を割った続き。2000 年は確定の前の記録を戻したもの。
-    expect(marksOf(done, 'W')).toBe('0歴 1750二 1800歴 1900二 2000二');
+    // W: 1750 年の二次錨は残る。2000 年は確定の前の記録を戻したもので、印も確定の前のまま。
+    expect(marksOf(done, 'W')).toBe('0歴 1750二 1800二 1900歴 2000二');
     // 印のほかは、印の無い見本の確定と同じ。
     const plain = moveCorners(world([]));
     const unmarked = (root: DomainRoot): DomainRoot => ({
@@ -117,7 +120,7 @@ describe('確定の出口（確定の前の記録へ戻す経路）で、二次�
     });
     const ids = (root: DomainRoot): string[][] => root.histories.map((h) => h.series.entries.map((e) => String(e.anchor.id)));
     expect(ids(done)).toEqual(ids(plain));
-    expect(projectsEqual(unmarked(done), plain)).toBe(true);
+    expect(projectsEqual(unmarked(done), unmarked(plain))).toBe(true);
     expect(projectsEqual(done, plain)).toBe(false);
     // 保存して開き直しても残る。
     expect(['P', 'H', 'D', 'W'].map((id) => marksOf(reopen(done), id))).toEqual(['P', 'H', 'D', 'W'].map((id) => marksOf(done, id)));

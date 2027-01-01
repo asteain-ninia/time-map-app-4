@@ -589,7 +589,7 @@ describe('seed=31002 — coupled geometry + anchor-series stateful model (invari
                 s,
                 timePointYear(cmd.year),
                 () => createAnchor(asAnchorId(`bh31-an-${nextCounter()}`), emptySnap),
-                cal,
+                cal, 'userEdit',
               ),
             );
           } else if (cmd.t === 'anchorChangeStart') {

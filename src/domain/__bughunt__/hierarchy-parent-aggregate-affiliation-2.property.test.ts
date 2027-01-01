@@ -140,12 +140,12 @@ describe(`affiliation — resolveAt coherence + applyPastEdit identity (seed=${S
           const targetEntry = series.entries[0]!;
           const replSnap = createAnchorSnapshot(st.features, st.store);
           const makeRepl = () => createAnchor(targetEntry.anchor.id, replSnap);
-          const afterReplace = applyPastEdit(series, targetEntry.start, makeRepl, CAL);
+          const afterReplace = applyPastEdit(series, targetEntry.start, makeRepl, CAL, 'userEdit');
           expect(afterReplace.entries.length, 'applyPastEdit replace changed count').toBe(
             series.entries.length,
           );
           assertAscendingUnique(afterReplace);
-          const afterReplace2 = applyPastEdit(afterReplace, targetEntry.start, makeRepl, CAL);
+          const afterReplace2 = applyPastEdit(afterReplace, targetEntry.start, makeRepl, CAL, 'userEdit');
           expect(afterReplace2.entries.length, 'applyPastEdit replace not idempotent').toBe(
             afterReplace.entries.length,
           );
@@ -158,7 +158,7 @@ describe(`affiliation — resolveAt coherence + applyPastEdit identity (seed=${S
             series,
             newStart,
             () => createAnchor(newAnchorId, insSnap),
-            CAL,
+            CAL, 'userEdit',
           );
           expect(afterInsert.entries.length, 'applyPastEdit insert did not add one').toBe(
             series.entries.length + 1,

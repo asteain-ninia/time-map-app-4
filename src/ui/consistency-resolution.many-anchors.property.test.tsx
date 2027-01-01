@@ -11,21 +11,21 @@ const plain = vi.hoisted(() => ({ on: false, fastWrites: 0 }));
 vi.mock('../domain/anchor-series', async (original) => {
   const real = await original<typeof import('../domain/anchor-series')>();
   const time = await vi.importActual<typeof import('../domain/time/normalized')>('../domain/time/normalized');
-  const applyPastEdit: typeof real.applyPastEdit = (series, at, make, calendar) => {
+  const applyPastEdit: typeof real.applyPastEdit = (series, at, make, calendar, reason) => {
     if (!plain.on) {
       if (real.positionAfter(series, at, calendar) !== undefined) plain.fastWrites += 1;
-      return real.applyPastEdit(series, at, make, calendar);
+      return real.applyPastEdit(series, at, make, calendar, reason);
     }
     const existing = series.entries.map((e) => time.compare(e.start, at, calendar) === 0).lastIndexOf(true);
     const target = series.entries[existing];
     if (target !== undefined) {
-      const updated = real.withEntrySnapshot(target, make({ kind: 'present', entry: target }).snapshot);
+      const updated = real.withWriteMark(real.withEntrySnapshot(target, make({ kind: 'present', entry: target }).snapshot), reason);
       return real.normalizeSeries([...series.entries.filter((e) => e !== target), updated], calendar);
     }
     const effective = real.resolveAt(series, at, calendar);
     const anchor = real.withUniqueAnchorId(series.entries, make(effective));
     const end = effective.kind === 'present' ? effective.entry.end : null;
-    return real.normalizeSeries([...series.entries, real.createAnchorEntry(anchor, at, end)], calendar);
+    return real.normalizeSeries([...series.entries, real.createEntryFor(reason, anchor, at, end)], calendar);
   };
   const positionAfter: typeof real.positionAfter = (...args) => (plain.on ? undefined : real.positionAfter(...args));
   return { ...real, applyPastEdit, positionAfter };

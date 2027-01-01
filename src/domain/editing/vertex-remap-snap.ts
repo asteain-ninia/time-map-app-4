@@ -8,6 +8,7 @@
 import { createAnchorSnapshot, type Anchor, type AnchorSnapshot } from '../anchor';
 import { splitSeriesAtTimes } from '../affiliation/series-intervals';
 import { applyPastEdit, effectiveEnd, resolveAt, type AnchorEntry } from '../anchor-series';
+import type { WriteReason } from '../anchor-write-reason';
 import { compare as compareTime, sortUniqueTimes } from '../time/normalized';
 import type { Calendar } from '../time/calendar';
 import type { TimePoint } from '../time/time-point';
@@ -94,6 +95,7 @@ export function applyVertexRemapToHistories(
   splitVertices: readonly Vertex[],
   anchorTime: TimePoint,
   calendar: Calendar,
+  reason: WriteReason,
   repoints: (feature: Feature) => boolean = everyFeature,
 ): FeatureHistory[] {
   if (remap.size === 0) return [...histories];
@@ -118,6 +120,7 @@ export function applyVertexRemapToHistories(
         return anchorFor(features, store, history.featureId, anchorTime);
       },
       calendar,
+      reason,
     );
     return { featureId: history.featureId, series: updatedSeries };
   });
@@ -178,6 +181,7 @@ export function repointAsSnap(
     [snap.targetBody],
     anchorTime,
     calendar,
+    'vertexRepointed',
     repoints,
   );
   return carryShareIntoLaterAnchors(remapped, [{ ...snap, until: null }], anchorTime, calendar, repoints);
@@ -199,7 +203,7 @@ export function repointAllAsSnaps(
   const remap = new Map(pairs.map(({ pair }) => [pair.dragged, pair.target] as const));
   const bodies = [...new Map(pairs.map(({ targetBody }) => [targetBody.id, targetBody] as const)).values()];
   const apply = (histories: readonly FeatureHistory[]): FeatureHistory[] => {
-    const remapped = applyVertexRemapToHistories(histories, remap, bodies, anchorTime, calendar, repoints);
+    const remapped = applyVertexRemapToHistories(histories, remap, bodies, anchorTime, calendar, 'vertexRepointed', repoints);
     return carryShareIntoLaterAnchors(remapped, pairs, anchorTime, calendar, repoints);
   };
   const ends = new Map<VertexId, TimePoint>();
@@ -223,7 +227,7 @@ export function repointAllAsSnaps(
     });
     if (cuts.size === 0) return history;
     // 元の記録を写してから、分けた年ごとにまだ続く組だけを付け替える。
-    const series = splitSeriesAtTimes(original.series, original.featureId, sortUniqueTimes([...cuts], calendar), calendar);
+    const series = splitSeriesAtTimes(original.series, original.featureId, sortUniqueTimes([...cuts], calendar), calendar, 'vertexRepointed');
     return apply([{ ...original, series }])[0]!;
   });
   // 付け替えた頂点の移動先だけを追従させる。その面が元から持つほかの吸着先の頂点は変更しない。

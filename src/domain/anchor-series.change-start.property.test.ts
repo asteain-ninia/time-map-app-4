@@ -261,7 +261,7 @@ describe('changeStart — 乱数（B517・B518）', () => {
             };
             order.forEach((t, k) => {
               if (k === when) end();
-              s = applyPastEdit(s, y(t * 10), () => anchorOf(`a${String(t)}`, [], []), cal);
+              s = applyPastEdit(s, y(t * 10), () => anchorOf(`a${String(t)}`, [], []), cal, 'userEdit');
             });
             if (when === order.length) end();
             return s;

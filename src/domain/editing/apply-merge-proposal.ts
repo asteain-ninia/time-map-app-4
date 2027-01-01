@@ -5,6 +5,7 @@ import { pruneSelectionRenames } from '../selection/selection-renames';
 import { createAnchorSnapshot, type AnchorSnapshot } from '../anchor';
 import {
   createAnchorEntry,
+  createEntryFor,
   effectiveEnd,
   normalizeSeries,
   withUniqueAnchorId,
@@ -194,7 +195,7 @@ function writeResultDirectDomain(
   const entries: AnchorEntry[] = [...(out[index]?.series.entries ?? [])];
   for (const { start, end, feature, vertices } of plan.pieces) {
     const store = pruneVertexStore(createVertexStore(vertices), [feature]);
-    entries.push(createAnchorEntry(withUniqueAnchorId(entries, anchorFor([feature], store, plan.id, start)), start, end));
+    entries.push(createEntryFor('directDomainRecord', withUniqueAnchorId(entries, anchorFor([feature], store, plan.id, start)), start, end));
   }
   const history: FeatureHistory = { featureId: plan.id, series: normalizeSeries(entries, calendar) };
   return index < 0 ? [...out, history] : out.map((h, i) => (i === index ? history : h));
@@ -335,6 +336,7 @@ export function applyMergeProposal(
       mergeVertices,
       anchorTime,
       calendar,
+      'affiliationRewritten',
     );
   }
 
@@ -404,7 +406,7 @@ export function applyMergeProposal(
     ...laterRemaps,
   ];
   for (const step of remaps) {
-    histories = applyVertexRemapToHistories(histories, step.remap, step.vertices, step.at, calendar);
+    histories = applyVertexRemapToHistories(histories, step.remap, step.vertices, step.at, calendar, 'mergeCornerRepointed');
     histories = carryMergeRemapIntoLaterAnchors(histories, step, createdSet, calendar);
   }
 

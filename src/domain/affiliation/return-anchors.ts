@@ -72,5 +72,5 @@ export function sourceReturnsUnder(
 export function withReturnAnchors(
   series: AnchorSeries, featureId: FeatureId, returns: SourceReturns | undefined, calendar: Calendar,
 ): AnchorSeries {
-  return returns === undefined ? series : splitSeriesAtTimes(series, featureId, returns.times, calendar);
+  return returns === undefined ? series : splitSeriesAtTimes(series, featureId, returns.times, calendar, 'returnedAfterParentEnd');
 }

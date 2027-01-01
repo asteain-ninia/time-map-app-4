@@ -120,7 +120,7 @@ export function separateReturnedCorners(
     if (list === undefined || list.every(({ remap }) => remap.size === 0)) return h;
     const keyOf = (remap: Remap): string => [...remap].map((pair) => pair.join(' ')).sort().join('|');
     const series = list.reduce((out, { at, remap }, i) =>
-      keyOf(remap) === keyOf(list[i - 1]?.remap ?? NO_REMAP) ? out : splitSeriesAt(out, h.featureId, at, calendar), h.series);
+      keyOf(remap) === keyOf(list[i - 1]?.remap ?? NO_REMAP) ? out : splitSeriesAt(out, h.featureId, at, calendar, 'returnedAfterParentEnd'), h.series);
     return {
       featureId: h.featureId,
       series: {

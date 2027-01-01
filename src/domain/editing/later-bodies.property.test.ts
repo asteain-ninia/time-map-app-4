@@ -59,7 +59,7 @@ describe('後の年の動きの索引', () => {
         // その年の錨を書く。まれに、後ろの錨も書き換わる（索引を作ったときと違う並びになる）。
         histories = histories.map((h) => {
           if (next() < 0.4) return h;
-          const series = applyPastEdit(h.series, at, () => tileOf('p', int(3)), CAL);
+          const series = applyPastEdit(h.series, at, () => tileOf('p', int(3)), CAL, 'userEdit');
           if (next() < 0.9) return { ...h, series };
           const k = int(series.entries.length);
           return { ...h, series: { entries: series.entries.map((e, i) => (i === k ? { ...e, anchor: tileOf('q', int(3)) } : e)) } };

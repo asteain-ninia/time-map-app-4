@@ -14,6 +14,7 @@ import type { Calendar } from './time/calendar';
 import type { TimePoint, TimeValue } from './time/time-point';
 import { compare, compareNormalized, normalize, type Normalized } from './time/normalized';
 import { validate as validateTimePoint, type TimeValidationError } from './time/validate';
+import { addsSecondary, isUserWrite, type WriteReason } from './anchor-write-reason';
 
 /**
  * 年表の上の錨 1 つ。`end` が `null` なら、終わりは決まっていない。
@@ -23,7 +24,8 @@ import { validate as validateTimePoint, type TimeValidationError } from './time/
  * `secondary` は二次錨（隣との境を 1 本に保つためにアプリが足した錨）の印で、偽なら歴史の錨。
  * 印は「その地物のその年の記録」の性質なので、錨や開始の値ではなく、ここに持つ。中身から推測
  * しない。記録を写す所は、元の記録から {@link copyAnchorEntry} か `withEntry…` で作り、印を運ぶ。
- * 印を替えるのは {@link withEntrySecondary} だけ。
+ * 記録を足す所は、理由（`anchor-write-reason.ts`）を言って {@link createEntryFor} か
+ * {@link splitOffEntry} で作る。ユーザーが編集した記録は {@link withWriteMark} で歴史の錨にする。
  */
 export interface AnchorEntry {
   readonly anchor: Anchor;
@@ -72,11 +74,15 @@ export interface AnchorSeries {
 }
 
 /**
- * 新しい歴史の錨を作る。`end` を省くと、終わりの無い錨になる。
+ * 新しい歴史の錨を作る。`end` を省くと、終わりの無い錨になる。ユーザーが作った地物の最初の記録と、
+ * 読み込み・検査の材料に使う。
  *
- * 元の記録がある所（分ける・切る・つなぐ・戻す・移す）では使わない。二次錨の印が落ちる。
- * {@link copyAnchorEntry} か `withEntry…` を使う。本体で呼んでよい所は、
- * `scripts/test-lesson-rules.mjs` の `NEW_HISTORY_ANCHOR_FILES` に理由つきで並べる。
+ * - 元の記録がある所（分ける・切る・つなぐ・戻す・移す）では使わない。二次錨の印が落ちる。
+ *   {@link copyAnchorEntry} か `withEntry…` を使う。
+ * - アプリの都合で足す記録は、理由を言って {@link createEntryFor} で作る。
+ *
+ * 本体で呼んでよい所は、`scripts/test-lesson-rules.mjs` の `NEW_HISTORY_ANCHOR_FILES` に理由つきで
+ * 並べる。
  */
 export function createAnchorEntry(
   anchor: Anchor,
@@ -118,6 +124,38 @@ export function withEntrySnapshot(
 /** 二次錨の印を `secondary` にした記録。変わらなければ同じ値を返す。 */
 export function withEntrySecondary(entry: AnchorEntry, secondary: boolean): AnchorEntry {
   return entry.secondary === secondary ? entry : { ...entry, secondary };
+}
+
+/** 理由 `reason` で、記録の無い年に足す記録。歴史の錨か二次錨かは、理由の表で決まる。 */
+export function createEntryFor(
+  reason: WriteReason,
+  anchor: Anchor,
+  start: TimePoint,
+  end: AnchorEnd | null = null,
+): AnchorEntry {
+  return withEntrySecondary(createAnchorEntry(anchor, start, end), addsSecondary(reason));
+}
+
+/**
+ * `source` を分けてできた新しい側の記録。中身と終わりの印は `source` から運び、歴史の錨か
+ * 二次錨かは、分けた理由 `reason` で決める。
+ */
+export function splitOffEntry(
+  reason: WriteReason,
+  source: AnchorEntry,
+  anchor: Anchor,
+  start: TimePoint,
+  end: AnchorEnd | null,
+): AnchorEntry {
+  return withEntrySecondary(copyAnchorEntry(source, anchor, start, end), addsSecondary(reason));
+}
+
+/**
+ * もうある記録 `entry` に、理由 `reason` で書き込んだ後の記録。ユーザーの編集なら歴史の錨にする
+ * （二次錨からの昇格）。アプリの都合なら印を変えない。
+ */
+export function withWriteMark(entry: AnchorEntry, reason: WriteReason): AnchorEntry {
+  return isUserWrite(reason) ? withEntrySecondary(entry, false) : entry;
 }
 
 /** {@link resolveAt} の結果。存在しない年は `'absent'`。 */
@@ -588,6 +626,8 @@ function effectiveEntry(
  *   `absent`）。
  * - 足した錨は、`baseTime` に効いていた錨の終わりを引き継ぐ。引き継がないと、終わったはずの
  *   地物がずっと存在することになる。
+ * - `reason` は書き込む理由。ユーザーの編集なら、足す錨も、もうある錨も歴史の錨にする。
+ *   アプリの都合なら、足す錨の印は理由の表で決まり、もうある錨の印は変えない。
  *
  * `baseTime` は暦に合う時刻であること。合わなければ `RangeError` を投げる。
  */
@@ -596,13 +636,14 @@ export function applyPastEdit(
   baseTime: TimePoint,
   makeAnchor: (effective: Resolution) => Anchor,
   calendar: Calendar,
+  reason: WriteReason,
 ): AnchorSeries {
   const timeCheck = validateTimePoint(baseTime, calendar);
   if (!timeCheck.ok) {
     throw new RangeError(`applyPastEdit: invalid baseTime (${timeCheck.error})`);
   }
 
-  if (isProvenNormal(series.entries, calendar)) return editNormalSeries(series.entries, baseTime, makeAnchor, calendar);
+  if (isProvenNormal(series.entries, calendar)) return editNormalSeries(series.entries, baseTime, makeAnchor, calendar, reason);
 
   // 同じ年に始まる錨が 2 つある壊れた系列では、後の錨を書き換える。画面に出ているのも、
   // 修復で残るのも、後の錨だからである。
@@ -614,7 +655,7 @@ export function applyPastEdit(
   if (existingIndex >= 0) {
     const target = series.entries[existingIndex]!;
     const replacement = makeAnchor({ kind: 'present', entry: target });
-    const updated = withEntrySnapshot(target, replacement.snapshot);
+    const updated = withWriteMark(withEntrySnapshot(target, replacement.snapshot), reason);
     // 編集した錨を最後に置く。同じ id の錨があっても、正規化で編集したほうが残る。
     const others = series.entries.filter((_, i) => i !== existingIndex);
     return normalizeSeries([...others, updated], calendar);
@@ -627,7 +668,7 @@ export function applyPastEdit(
   const anchorWithUniqueId = withUniqueAnchorId(series.entries, anchor);
   // 効いている錨の終わりを引き継ぐ。
   const inheritedEnd = effective.kind === 'present' ? effective.entry.end : null;
-  const inserted = createAnchorEntry(anchorWithUniqueId, baseTime, inheritedEnd);
+  const inserted = createEntryFor(reason, anchorWithUniqueId, baseTime, inheritedEnd);
   return normalizeSeries([...series.entries, inserted], calendar);
 }
 
@@ -641,20 +682,21 @@ function editNormalSeries(
   baseTime: TimePoint,
   makeAnchor: (effective: Resolution) => Anchor,
   calendar: Calendar,
+  reason: WriteReason,
 ): AnchorSeries {
   const t = normalize(baseTime, calendar);
   const index = lastStartAtOrBefore((i) => normalize(entries[i]!.start, calendar), entries.length, t);
   const older = entries[index];
   const next = [...entries];
   if (older !== undefined && compare(older.start, baseTime, calendar) === 0) {
-    next[index] = withEntrySnapshot(older, makeAnchor({ kind: 'present', entry: older }).snapshot);
+    next[index] = withWriteMark(withEntrySnapshot(older, makeAnchor({ kind: 'present', entry: older }).snapshot), reason);
   } else {
     const olderEnds = older === undefined ? null : older.end;
     const present = older !== undefined && (olderEnds === null || compare(baseTime, olderEnds, calendar) < 0);
     const anchor = withUniqueAnchorId(entries, makeAnchor(present ? { kind: 'present', entry: older } : ABSENT));
     // 効いている錨の終わりを引き継ぎ、その錨は `baseTime` で終わらせる。終わりの無い錨には、
     // 終わりを書かない。
-    next.splice(index + 1, 0, createAnchorEntry(anchor, baseTime, present ? olderEnds : null));
+    next.splice(index + 1, 0, createEntryFor(reason, anchor, baseTime, present ? olderEnds : null));
     if (present && olderEnds !== null) next[index] = withEntryEnd(older, baseTime);
     // 下位領域も終わる印のある終わりの年に錨ができたら、そこはもう地物の終わりではないので、
     // 印を外す。
@@ -695,7 +737,8 @@ export function withUniqueAnchorId(
  *   つながる。
  * - 途切れずに続く記録全体の終わり以降へは動かせない（`startNotBeforeEnd`）。
  *
- * 終わりの無い錨には、終わりを書き込まない。
+ * 終わりの無い錨には、終わりを書き込まない。動かした錨は、ユーザーが年を決めた記録なので、
+ * 歴史の錨にする。
  */
 export function changeStart(
   series: AnchorSeries,
@@ -728,7 +771,7 @@ export function changeStart(
     const follows = i === olderIndex && e.end !== null && continuesTo(e, target, calendar);
     return [follows ? withEntryEnd(e, target.end) : e];
   });
-  return ok(normalizeSeries([...others, withEntryStart(target, newStart)], calendar));
+  return ok(normalizeSeries([...others, withWriteMark(withEntryStart(target, newStart), 'userEdit')], calendar));
 }
 
 /**

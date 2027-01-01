@@ -252,7 +252,7 @@ describe('setEnd (AC-3, FR-58, §4.5)', () => {
       dup,
       timePointYear(0),
       () => createAnchor(sharedId, editedSnapshot),
-      cal,
+      cal, 'userEdit',
     );
 
     // Dedup restores INV-6 (single id). The survivor MUST be the edited start=0
@@ -365,7 +365,7 @@ describe('invalid TimePoint rejection at the series-op boundary (no aliasing)', 
   it('applyPastEdit throws on an invalid base time rather than aliasing/dropping', () => {
     const s = series(entry(1, 100, null));
     expect(() =>
-      applyPastEdit(s, timePointYearMonth(2024, 13), () => makeAnchor(2, '-c'), cal),
+      applyPastEdit(s, timePointYearMonth(2024, 13), () => makeAnchor(2, '-c'), cal, 'userEdit'),
     ).toThrow(RangeError);
   });
 });
@@ -571,7 +571,7 @@ describe('applyPastEdit on duplicate starts: 書き換えの土台は resolveAt 
         seen.push(effective);
         return createAnchor(asAnchorId('a-new'), editedSnapshot);
       },
-      cal,
+      cal, 'userEdit',
     );
 
     expect(seen).toHaveLength(1);
@@ -613,7 +613,7 @@ describe('applyPastEdit (AC-4, FR-55/FR-57)', () => {
       s,
       timePointYear(100),
       () => createAnchor(s.entries[0]!.anchor.id, replacementSnapshot),
-      cal,
+      cal, 'userEdit',
     );
     expect(next.entries).toHaveLength(before); // count unchanged
     expect(next.entries[0]!.anchor.snapshot).toBe(replacementSnapshot);
@@ -629,7 +629,7 @@ describe('applyPastEdit (AC-4, FR-55/FR-57)', () => {
         inherited = effective;
         return makeAnchor(200, '-new');
       },
-      cal,
+      cal, 'userEdit',
     );
     expect(next.entries).toHaveLength(3);
     expect(inherited!.kind).toBe('present');
@@ -649,7 +649,7 @@ describe('applyPastEdit (AC-4, FR-55/FR-57)', () => {
         inherited = effective;
         return makeAnchor(200, '-new');
       },
-      cal,
+      cal, 'userEdit',
     );
     expect(inherited!.kind).toBe('absent');
   });
@@ -661,7 +661,7 @@ describe('applyPastEdit (AC-4, FR-55/FR-57)', () => {
       s,
       timePointYear(200),
       () => makeAnchor(200, '-new'),
-      cal,
+      cal, 'userEdit',
     );
     const futureAfter = next.entries.find(
       (e) => e.anchor.id === futureBefore.anchor.id,
@@ -681,7 +681,7 @@ describe('applyPastEdit (AC-4, FR-55/FR-57)', () => {
       s,
       timePointYear(1000),
       () => createAnchor(collidingId, makeSnapshot(1000)),
-      cal,
+      cal, 'userEdit',
     );
 
     // 3 本とも残る（1500 年の錨が黙って消えない）。
@@ -698,7 +698,7 @@ describe('applyPastEdit (AC-4, FR-55/FR-57)', () => {
     const s = series(createAnchorEntry(makeAnchor(9, '-first'), timePointYear(0), null), moved);
     const run = (): string =>
       String(
-        applyPastEdit(s, timePointYear(1000), () => createAnchor(moved.anchor.id, makeSnapshot(1)), cal)
+        applyPastEdit(s, timePointYear(1000), () => createAnchor(moved.anchor.id, makeSnapshot(1)), cal, 'userEdit')
           .entries[1]!.anchor.id,
       );
     expect(run()).toBe(run());
@@ -722,7 +722,7 @@ describe('applyPastEdit (AC-4, FR-55/FR-57)', () => {
       moved.series,
       timePointYear(100),
       () => createAnchor(movedId, makeSnapshot(999)),
-      cal,
+      cal, 'userEdit',
     );
     expect(next.entries).toHaveLength(2);
     expect(next.entries.map((e) => e.start)).toEqual([timePointYear(50), timePointYear(100)]);
@@ -733,7 +733,7 @@ describe('applyPastEdit (AC-4, FR-55/FR-57)', () => {
       moved.series,
       timePointYear(100),
       () => createAnchor(movedId, makeSnapshot(999)),
-      cal,
+      cal, 'userEdit',
     );
     expect(again.entries.map((e) => e.anchor.id)).toEqual(next.entries.map((e) => e.anchor.id));
   });
@@ -741,7 +741,7 @@ describe('applyPastEdit (AC-4, FR-55/FR-57)', () => {
   // 期間の途中で分けるときは、追加した歴史の錨が終了年を引き継ぐ（§5.6 分割）。
   it('insert inside a bounded interval keeps the existing end (no resurrection)', () => {
     const s = series(entry(1, 0, 200));
-    const next = applyPastEdit(s, timePointYear(100), () => makeAnchor(100, '-new'), cal);
+    const next = applyPastEdit(s, timePointYear(100), () => makeAnchor(100, '-new'), cal, 'userEdit');
     expect(next.entries.map((e) => [e.start, e.end])).toEqual([
       [timePointYear(0), timePointYear(100)],
       [timePointYear(100), timePointYear(200)],
@@ -754,7 +754,7 @@ describe('applyPastEdit (AC-4, FR-55/FR-57)', () => {
 
   it('insert inside a bounded interval followed by a gap keeps the gap', () => {
     const s = series(entry(1, 0, 200), entry(2, 300, null));
-    const next = applyPastEdit(s, timePointYear(100), () => makeAnchor(100, '-new'), cal);
+    const next = applyPastEdit(s, timePointYear(100), () => makeAnchor(100, '-new'), cal, 'userEdit');
     expect(resolveAt(next, timePointYear(250), cal).kind).toBe('absent');
     expect(resolveAt(next, timePointYear(300), cal).kind).toBe('present');
     expect(validateSeries(next, cal).ok).toBe(true);
@@ -811,7 +811,7 @@ describe('purity and determinism (AC-8, AC-9)', () => {
     expect(() => changeStart(s, s.entries[1]!.anchor.id, timePointYear(50), cal)).not.toThrow();
     expect(() => deleteAnchor(s, s.entries[0]!.anchor.id, cal)).not.toThrow();
     expect(() =>
-      applyPastEdit(s, timePointYear(250), () => makeAnchor(250, '-z'), cal),
+      applyPastEdit(s, timePointYear(250), () => makeAnchor(250, '-z'), cal, 'userEdit'),
     ).not.toThrow();
   });
 
@@ -870,7 +870,7 @@ describe('property: invariants hold after any reorg (AC-5, FR-56/FR-72)', () => 
               const r = deleteAnchor(s, target, cal);
               if (r.ok) s = r.series;
             } else if (op.kind === 'pastEdit') {
-              s = applyPastEdit(s, timePointYear(op.year), () => makeAnchor(op.year, '-pe'), cal);
+              s = applyPastEdit(s, timePointYear(op.year), () => makeAnchor(op.year, '-pe'), cal, 'userEdit');
             } else {
               resolveAt(s, timePointYear(op.year), cal);
             }
