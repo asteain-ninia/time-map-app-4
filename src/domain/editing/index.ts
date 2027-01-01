@@ -8,6 +8,7 @@ export {
   type SlideResult,
   type MovingVertexConstraint,
   constrainSlide,
+  parentContainsSnapCandidate,
   constrainSetSlide,
   setDeltaAdmitsSnap,
 } from './slide';
