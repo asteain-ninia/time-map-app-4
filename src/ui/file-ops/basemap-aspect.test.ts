@@ -10,6 +10,7 @@ import {
   aspectRatioLabel,
   basemapAspectQuestion,
   correctShiftAxis,
+  padImageToTarget,
   type BasemapAspectChoice,
 } from './basemap-aspect';
 import { BASEMAP_ASPECT_STRINGS } from './strings';
@@ -62,6 +63,12 @@ describe('basemapAspectQuestion（判定は decideBasemapReplacement の 1 本�
 
 // 補正で絵が地図の中で縮んで見える向きを板が言う。
 describe('correctShiftAxis', () => {
+  it('B1485: 幅が奇数で縦横に余白が要るときは両方を知らせる', () => {
+    const q = basemapAspectQuestion({ widthPx: 99, heightPx: 30 })!;
+    expect(q.corrected).toEqual({ widthPx: 100, heightPx: 50 });
+    expect(correctShiftAxis(q)).toBe(BASEMAP_ASPECT_STRINGS.axisBoth);
+  });
+
   it('縦長すぎる画像（3:2）は横に余白を足すので、横方向に縮んで見える', () => {
     const q = basemapAspectQuestion({ widthPx: 300, heightPx: 200 })!;
     expect(correctShiftAxis(q)).toBe('横');
@@ -73,6 +80,28 @@ describe('correctShiftAxis', () => {
     const q = basemapAspectQuestion({ widthPx: 500, heightPx: 200 })!;
     expect(q.correctable).toBe(true);
     expect(correctShiftAxis(q)).toBe('縦');
+  });
+});
+
+describe('B1486: ベースマップの補正', () => {
+  it.each(['成功', '描画で例外', '描画できない'])('%s の場合も読み取った画像を一度だけ解放する', async (step) => {
+    const bitmap = { width: 99, height: 30, close: vi.fn() };
+    const drawImage = vi.fn(() => {
+      if (step === '描画で例外') throw new Error();
+    });
+    vi.stubGlobal('createImageBitmap', async () => bitmap);
+    vi.stubGlobal('OffscreenCanvas', class {
+      getContext() { return step === '描画できない' ? null : { drawImage }; }
+      async convertToBlob() { return new Blob([new Uint8Array([7])]); }
+    });
+    try {
+      const result = await padImageToTarget(new Uint8Array([1]), 'image/png', { widthPx: 100, heightPx: 50 });
+      expect(result).toEqual(step === '成功' ? new Uint8Array([7]) : null);
+      if (step !== '描画できない') expect(drawImage).toHaveBeenCalledWith(bitmap, 1, 10);
+      expect(bitmap.close).toHaveBeenCalledOnce();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
 
@@ -101,7 +130,7 @@ function portsFor(
     getBaseMap: () => ({ source: PRESET_BASEMAP_ID, meta: FULL_WORLD_META }),
     applyReplacement: applied,
     checkBytes: () => ({ ok: true, mimeType: 'image/png', widthPx: 300, heightPx: 200 }),
-    decodeProbe: async () => true,
+    decodeProbe: async (_bytes, header) => header,
     confirmAspect: async () => choice,
     correctImage: async () => new Uint8Array([9, 9]),
     ...overrides,
