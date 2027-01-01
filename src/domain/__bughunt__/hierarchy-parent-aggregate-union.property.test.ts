@@ -1,11 +1,5 @@
-// BUG HUNT (discovery only) — focus: hierarchy-parent-aggregate-union (U08).
-//
-// Random forests + random edit sequences; invariants after every step, incl.
-// 派生集約 = 子の和 via resolver and direct U06 union (no gap/overflow under
-// U06 tolerance), validateHierarchy no false positive/negative, and
-// resolveFeatureArea never throws on broken forests. Metamorphic:
-// JSON の往復で代用した保存・読み込み（U14 の代用）と snapshot-restore identity、
-// deterministic resolution。seed は各定数で固定。
+// Random forests and edit sequences, with invariants after every step.
+// 保存・読み込みは JSON の往復で代用する。seed は各定数で固定。
 // do not weaken these tests to paint broken behaviour green.
 
 import { committedFeatures, vacatedIds, survivedIds } from './hierarchy-parent-aggregate-affiliation.arbitraries';
@@ -77,9 +71,8 @@ import { createIdGeneratorState } from '../id-generator';
 const SEED = 5001;
 const COLOR = createColorInfo(true, '#102030', '#405060', '#708090');
 
-// Model: geometry valid by construction. Leaves are rectangles; aggregates own
-// no shape (FR-35), derived area = union of children. Children tile gaplessly;
-// separate roots/subtrees use widely separated bands so they stay disjoint.
+// Model: leaves are rectangles; aggregates own no shape, derived area = union of
+// children. Children tile gaplessly; separate roots use widely separated bands.
 
 interface ModelState {
   features: Feature[];
@@ -133,9 +126,6 @@ function store(s: ModelState): VertexStore {
   return createVertexStore(s.vertices);
 }
 
-// Generator: childCounts[i] leaf children under root aggregate i, tiling a
-// gapless strip; roots in far-apart y-bands.
-
 function buildValidForest(childCounts: readonly number[]): ModelState {
   const s = emptyState();
   childCounts.forEach((count, rootIdx) => {
@@ -168,7 +158,7 @@ function allCoordsFinite(mp: GeoMultiPolygon): boolean {
   return true;
 }
 
-/** Union of a list of multi-polygons via U06; undefined if any union rejected. */
+/** Union of a list of multi-polygons; undefined if any union is rejected. */
 function unionAll(areas: readonly GeoMultiPolygon[]): GeoMultiPolygon | undefined {
   let acc: GeoMultiPolygon = [];
   for (const a of areas) {
@@ -226,7 +216,6 @@ function assertForestInvariants(s: ModelState): void {
     }
   }
 
-  // No false positive: a valid forest reports none of these kinds.
   const v = validateHierarchy(s.features, { vertexStore: vstore });
   const badKinds = [
     HIERARCHY_VIOLATION.Cycle,
@@ -240,8 +229,6 @@ function assertForestInvariants(s: ModelState): void {
     expect(hits, `unexpected ${kind}: ${JSON.stringify(hits)}`).toHaveLength(0);
   }
 }
-
-// 1. STATEFUL / model-based: random edit command sequences.
 
 type Command =
   | { readonly t: 'addLeafToNewRoot' }
@@ -264,11 +251,8 @@ const commandArb: fc.Arbitrary<Command> = fc.oneof(
 );
 
 /**
- * Commands preserve validity (domain bugs are the target, not arbitrary
- * garbage staying valid): reparenting/detaching also moves the leaf's
- * geometry to a vacant slot (acyclic + gapless, leaves never overlap);
- * vertex moves rigidly shift a
- * whole leaf, staying disjoint thanks to the wide bands.
+ * Commands preserve validity (domain bugs are the target): reparenting/detaching
+ * also moves geometry to a vacant slot; vertex moves shift a whole root leaf.
  */
 function applyCommand(s: ModelState, cmd: Command): void {
   switch (cmd.t) {
@@ -278,8 +262,6 @@ function applyCommand(s: ModelState, cmd: Command): void {
       return;
     }
     case 'reparentToSibling': {
-      // Move a leaf to another aggregate in the same band, moving its geometry
-      // to a far-right slot so the receiving aggregate gains a disjoint tile.
       const aggs = s.features.filter(
         (f): f is AggregateFeature => f.kind === 'aggregate',
       );
@@ -288,8 +270,6 @@ function applyCommand(s: ModelState, cmd: Command): void {
       const leaf = leaves[cmd.which % leaves.length]!;
       const newParent = aggs[cmd.which % aggs.length]!;
       if (leaf.id === newParent.id) return;
-      // A leaf has no descendants, so the new parent cannot be its descendant;
-      // move geometry far right in the new parent's band to avoid overlap.
       reparentLeafWithGeometry(s, leaf.id, newParent.id);
       return;
     }
@@ -297,8 +277,6 @@ function applyCommand(s: ModelState, cmd: Command): void {
       const leaves = s.features.filter((f) => f.kind === 'leaf' && f.parentId !== undefined);
       if (leaves.length === 0) return;
       const leaf = leaves[cmd.which % leaves.length]!;
-      // Detach to root in a fresh far band; keep the old parent only if >=1
-      // child remains, otherwise also detach siblings.
       detachLeafToRoot(s, leaf.id);
       return;
     }
@@ -310,8 +288,7 @@ function applyCommand(s: ModelState, cmd: Command): void {
       return;
     }
     case 'moveVertex': {
-      // Rigidly translate a whole leaf; root leaves only, so no sibling overlap
-      // is created (|d|<=5, bands 1000 apart).
+      // Root leaves only, so no sibling overlap is created (|d| <= 5, bands 1000 apart).
       const rootLeaves = s.features.filter((f) => f.kind === 'leaf' && f.parentId === undefined);
       if (rootLeaves.length === 0) return;
       const leaf = rootLeaves[cmd.which % rootLeaves.length]!;
@@ -329,15 +306,14 @@ function subtreeIds(s: ModelState, id: FeatureId): Set<FeatureId> {
 
 function reparentLeafWithGeometry(s: ModelState, leafId: FeatureId, newParentId: FeatureId): void {
   if (subtreeIds(s, leafId).has(newParentId)) return;
-  // Band from any descendant leaf vertex, else a fresh band keyed by parent.
+  // Band from a direct leaf child, else from the parent id hash.
   const band = bandForParent(s, newParentId);
   const slot = freeSlotInBand(s, band);
   relocateLeaf(s, leafId, slot, band);
   s.features = s.features.map((f) =>
     isAreaFeature(f) && f.id === leafId ? withParentId(f, newParentId) : f,
   );
-  // Reparenting away the last child leaves a 0-child aggregate (a reported
-  // violation, but not the state under test): clean it up.
+  // Clean up a 0-child aggregate left by reparenting away its last child.
   ensureNoEmptyAggregates(s);
 }
 
@@ -381,7 +357,7 @@ function bandForParent(s: ModelState, parentId: FeatureId): number {
       if (v0) return v0.coordinate.lat;
     }
   }
-  // Childless / aggregate-only parent: assign a stable fresh band by id hash.
+  // No direct leaf child: assign a band by parent id hash.
   let h = 0;
   for (const ch of parentId) h = (h * 31 + ch.charCodeAt(0)) | 0;
   return Math.abs(h % 1000) * 1000 + 2_000_000;
@@ -468,8 +444,6 @@ describe(`U08 hierarchy/parent/aggregate-union — stateful invariants (seed=${S
   });
 });
 
-// 2. PROPERTY: derived-area / union laws on standalone valid forests.
-
 describe(`U08 derived-area laws (seed=${SEED})`, () => {
   it('aggregate area equals union of children, no gap and no overflow', () => {
     fc.assert(
@@ -534,8 +508,6 @@ describe(`U08 derived-area laws (seed=${SEED})`, () => {
   });
 });
 
-// 3. NO-FALSE-NEGATIVE: deliberately broken forests are always detected.
-
 describe(`U08 violation detection — no false negative (seed=${SEED})`, () => {
   it('an injected self-cycle is always detected', () => {
     fc.assert(
@@ -586,7 +558,6 @@ describe(`U08 violation detection — no false negative (seed=${SEED})`, () => {
   it('resolveFeatureArea is finite (never throws) even on a forest with a cycle', () => {
     fc.assert(
       fc.property(validForestArb(), (s) => {
-        // Inject a self-cycle: the root's parentId points at itself.
         const forest0 = buildForest(s.features);
         const rootId = forest0.rootIds[0];
         if (rootId === undefined) return;
@@ -604,9 +575,6 @@ describe(`U08 violation detection — no false negative (seed=${SEED})`, () => {
   });
 });
 
-// 4. METAMORPHIC: serialize∘deserialize identity & undo identity.
-
-/** Structural snapshot equality over features (incl parentId, shape ids). */
 function featuresEqual(a: readonly Feature[], b: readonly Feature[]): boolean {
   if (a.length !== b.length) return false;
   for (let i = 0; i < a.length; i += 1) {
@@ -645,7 +613,6 @@ describe(`U08 metamorphic identities (seed=${SEED})`, () => {
             vertices: initial.vertices.map((v) => createVertex(v.id, v.coordinate)),
             nextId: initial.nextId,
           };
-          // Capture a snapshot (the "anchor" full-state restore U09/U14 relies on).
           const snapFeatures = s.features.map((f) => ({ ...f }) as Feature);
           const snapVertices = s.vertices.map((v) => createVertex(v.id, v.coordinate));
 
@@ -666,8 +633,7 @@ describe(`U08 metamorphic identities (seed=${SEED})`, () => {
   });
 
   it('a plain-object round-trip of the snapshot preserves the forest exactly', () => {
-    // save -> load == identity, modelled as JSON round-trip (U14 serialize
-    // keeps plain data and re-attaches brands; ids are runtime strings).
+    // Model save/load as a JSON round-trip; ids are runtime strings.
     fc.assert(
       fc.property(validForestArb(), (initial) => {
         const json = JSON.stringify({
@@ -703,12 +669,8 @@ describe(`U08 metamorphic identities (seed=${SEED})`, () => {
   });
 });
 
-// 5. DEEP / MULTI-LEVEL forests (seed = 5002).
-//
-// Above is two-level only; 派生集約 = 子の和 must recurse here, where bugs in
-// the explicit-stack post-order union, depth memoization, or nested gap
-// detection would only surface at >= 3 levels. Also ring alternation per leaf
-// and depth-chain coherence on a deliberately deep chain.
+// Deep forests: 派生集約 = 子の和 must recurse at >= 3 levels.
+// Also ring alternation per leaf and depth-chain coherence.
 
 const SEED2 = 5002;
 
@@ -718,12 +680,8 @@ interface DeepSpec {
   readonly tileW: number;
 }
 
-/**
- * Nested forest from breadth-first `childCounts` (node 0 = root; childCount 0
- * is a leaf rectangle, > 0 an inner aggregate with no shape). Leaves are
- * emitted in DFS order from one x-cursor, so every ancestor's leaves form a
- * continuous strip: no inter-child gap at any level.
- */
+/** Leaves are emitted in DFS order from one x-cursor, so every ancestor's leaves
+ * form a continuous strip with no inter-child gap. */
 function buildDeepForest(spec: DeepSpec): ModelState {
   const s = emptyState();
   const counts = spec.childCounts;
@@ -956,14 +914,8 @@ describe(`U08 deep / multi-level forests (seed=${SEED2})`, () => {
   });
 });
 
-// 6. REAL PUBLIC COMMAND DRIVE (seed = 5004).
-//
-// Sections 1-5 use a hand-built model and never call the real U28 所属変更
-// flow (buildAffiliationProposalForTargets / buildProposalForLeaves /
-// sweepAndPruneAnchor). Here random affiliation commands (existing/none/
-// create), validated with the vertex store so 形状=和・隙間なし runs, must
-// keep every U08 invariant, selection validity, and save∘load identity
-// after every commit.
+// Real affiliation commands, validated with the vertex store so 形状=和・隙間なし runs;
+// invariants after every commit.
 
 const SEED4 = 5004;
 
@@ -1019,12 +971,8 @@ function assertFeatureSetInvariants(
       const u = unionAll(childAreas);
       expect(u).toBeDefined();
       if (u !== undefined) {
-        // 教訓5.6 / FR-37: a feature with children must have derived area ==
-        // union of children. When an existing leaf becomes a parent (直轄化),
-        // buildProposalForLeaves inserts 元形状 − 子の和 as a new 直轄領 leaf,
-        // then converts the parent to a shapeless aggregate, so derived ==
-        // 元形状 ∪ 子の和 and nothing is lost. Do not weaken this: discarding
-        // the shape instead would silently drop 元形状−子の和 from the map.
+        // When an existing leaf becomes a parent (直轄化), 元形状 − 子の和 is inserted as a 直轄領,
+        // so derived area == 元形状 ∪ 子の和. Discarding the shape would drop 元形状−子の和.
         expect(areasEqualWithinTolerance(res.area, u)).toBe(true);
       }
     }
@@ -1036,10 +984,6 @@ function pick<T>(arr: readonly T[], n: number): T | undefined {
   return arr[n % arr.length];
 }
 
-/**
- * A random affiliation command spec. `targetWhich` selects an existing feature
- * (any kind) to re-affiliate; `decision` is how to choose the new parent.
- */
 type AffCmd =
   | { readonly t: 'existing'; readonly targetWhich: number; readonly parentWhich: number }
   | { readonly t: 'none'; readonly targetWhich: number }
@@ -1082,11 +1026,8 @@ function makeNow(start: number): () => number {
   };
 }
 
-/**
- * Apply one real affiliation command; undefined when it did not commit
- * (rejected / not applicable is legitimate, not a bug), so invariants are
- * asserted only on commits. Returns the proposal for undo checks.
- */
+/** Apply one real affiliation command; undefined when it does not commit, so
+ * invariants are asserted only on commits. */
 function applyAffCmd(
   st: AffState,
   cmd: AffCmd,
@@ -1142,9 +1083,8 @@ function applyAffCmd(
   if (result.status !== 'proposal') return undefined;
   const proposal = result.proposal;
 
-  // FR-37 mints new vertices for 直轄領; merge them or the new leaf does not
-  // resolve. Plain reparenting carries none. Advance the id counter past any
-  // minting.
+  // Merge minted vertices or the new 直轄領 does not resolve; advance the id counter
+  // past any minting.
   const nextStore =
     proposal.newVertices.length > 0
       ? createVertexStore([...st.store.byId.values(), ...proposal.newVertices])
@@ -1229,14 +1169,8 @@ describe(`U08 real affiliation command drive (seed=${SEED4})`, () => {
   });
 });
 
-// 7. REGRESSION (focused, deterministic): 直轄化 → FR-37 直轄領自動生成.
-//
-// f-agg-1 -> [f-leaf-2 = [0,10]x[0,10], f-leaf-3 = [10,20]x[0,10]]; re-affiliate
-// f-leaf-3 under the existing leaf f-leaf-2. Converting f-leaf-2 to a shapeless
-// aggregate alone would satisfy 派生集約=子の和 but silently drop its [0,10]
-// strip (checkAggregateShapes checks inter-child gaps, never 元形状), so FR-37
-// inserts 元形状 − 子の和 as a 直轄領 leaf first. These tests assert 元形状 is
-// preserved, not discarded.
+// 直轄化 regression: converting f-leaf-2 to a shapeless aggregate alone would drop its
+// [0,10]x[0,10] strip, so 元形状 − 子の和 is inserted as a 直轄領. 元形状 must be preserved.
 
 const SEED_REPRO = 5004;
 
@@ -1292,7 +1226,6 @@ describe(`U08 直轄化 → FR-37 直轄領自動生成 regression (seed=${SEED_
     const leaf2 = asFeatureId('f-leaf-2');
     const leaf3 = asFeatureId('f-leaf-3');
 
-    // f-leaf-2's footprint [0,10]x[0,10] is the strip the lossy fix dropped.
     const before = buildForest(features);
     const aggAreaBefore = resolveFeatureArea(before, vstore, aggId);
     const leaf2FootprintBefore = resolveFeatureArea(before, vstore, leaf2);
@@ -1316,7 +1249,6 @@ describe(`U08 直轄化 → FR-37 直轄領自動生成 regression (seed=${SEED_
     expect(newParent?.kind).toBe('aggregate');
     expect((newParent as unknown as { shape?: unknown }).shape).toBeUndefined();
 
-    // Children: reparented target + new 直轄領 (its id is in createdIds).
     const forest = buildForest(next);
     const children = directChildIds(forest, leaf2);
     expect(children).toContain(leaf3);
@@ -1331,7 +1263,6 @@ describe(`U08 直轄化 → FR-37 直轄領自動生成 regression (seed=${SEED_
       expect(areasEqualWithinTolerance(ddArea.area, leaf2FootprintBefore.area)).toBe(true);
     }
 
-    // Data-loss guard: top aggregate area unchanged (= 元形状 ∪ 子の和).
     const aggAreaAfter = resolveFeatureArea(forest, merged, aggId);
     expect(aggAreaAfter.status).toBe('ok');
     if (aggAreaAfter.status === 'ok' && aggAreaBefore.status === 'ok') {
@@ -1367,8 +1298,6 @@ describe(`U08 直轄化 → FR-37 直轄領自動生成 regression (seed=${SEED_
     const next = committedFeatures(result.proposal);
     const merged = createVertexStore([...vstore.byId.values(), ...newVertices]);
 
-    // 'mid' ends up under f-leaf-2, so f-leaf-2 becomes a shapeless aggregate
-    // and FR-37 preserves its footprint as a 直轄領 sibling of 'mid'.
     const newParent = next.find((f) => f.id === leaf2);
     expect(newParent?.kind).toBe('aggregate');
     expect((newParent as unknown as { shape?: unknown }).shape).toBeUndefined();

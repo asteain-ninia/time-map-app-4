@@ -103,7 +103,7 @@ function at(root: DomainRoot, year: number): readonly Feature[] {
 function kindAt(root: DomainRoot, id: FeatureId, year: number): string | undefined {
   return at(root, year).find((f) => f.id === id)?.kind;
 }
-/** その年の上位領域 P の下に居る地物の名前（並びは問わない）。 */
+/** その年の上位領域の下に居る地物の名前（並びは問わない）。 */
 function childrenOfAt(root: DomainRoot, parent: FeatureId, year: number): readonly string[] {
   return recordedFeaturesAt(root, Y(year))
     .filter((f) => f.parentId === parent)
@@ -241,9 +241,9 @@ describe('B39 — 面の中に下位領域を描いて確定すると、その�
     expect(areaAt(two, dd, 1000)).toBeCloseTo(1600 - 100 - 50, 6);
     expect(areaAt(two, P, 1000)).toBeCloseTo(1600, 6);
     // 面積だけでなく、直轄領・1 人目・削った 2 人目が同じ座標の頂点を同じ id で参照する（削った角 (15,5)・(15,15) は
-    // 1 人目の角。B198）。
+    // 1 人目の角）。
     expect(unsharedUnder(two, P, 1000)).toEqual([]);
-    // 直轄領に、削られる前の 2 人目の角 (10,5)・(10,15) が 1 人目の辺の途中に残らない（B324 の C-2）。
+    // 直轄領に、削られる前の 2 人目の角 (10,5)・(10,15) が 1 人目の辺の途中に残らない。
     expect(detectUnsharedSeamInconsistencies(two.histories, calendar)).toEqual([]);
     expect(loadIssues(two)).toEqual([]);
     expect(reloadIssues(two)).toEqual([]);
@@ -357,7 +357,6 @@ describe('B39 — 面の中に下位領域を描いて確定すると、その�
     const dd = [...directDomainIds(one)][0]!;
     const ddBefore = one.histories.find((h) => h.featureId === dd)!;
     expect(ddBefore.series.entries.map((e) => e.start.year)).toEqual([1000]);
-    // 1100 年に、親の外（重ならない所）へ上位領域を P にして描く。直轄領からは何も削れない。
     const two = add(one, face('C2', box(50, 60, 10, 20), 1100, P), 1100).state;
     const ddAfter = two.histories.find((h) => h.featureId === dd)!;
     expect(ddAfter.series.entries.map((e) => e.start.year)).toEqual([1000]);
@@ -428,7 +427,6 @@ describe('B39 — 面の中に下位領域を描いて確定すると、その�
     expect(one.histories.find((h) => h.featureId === D)).toBe(dBefore);
     expect(recordedFeaturesAt(one, Y(1700)).find((f) => f.id === D)?.parentId).toBe(Q);
     expect(childrenOfAt(one, Q, 1700)).toEqual(['P 直轄領']);
-    // P は 1600 年から別の id の直轄領を持つ。
     expect(kindAt(one, P, 1600)).toBe(FEATURE_KIND.Aggregate);
     expect(childrenOfAt(one, P, 1600)).toEqual(['C2', 'P 直轄領'].sort());
     expect(directDomainIds(one).size).toBe(2);
@@ -534,7 +532,7 @@ describe('B39 — 面の中に下位領域を描いて確定すると、その�
     expect(reloadIssues(one)).toEqual([]);
   });
 
-  // 子を終了しても直轄領の穴は埋まらないため、親の面積も減る（B152）。
+  // 子を終了しても直轄領の穴は埋まらないため、親の面積も減る。
   it('B152 の裁定どおりの動き: 1100 年に描いた子を 1200 年で終わらせると、1300 年の親は［直轄領］だけで 1600 → 1500。検査は何も言わない', () => {
     const root0 = project([histOfFaces('P', [{ year: 1000, face: face('P', PARENT_BOX, 1000) }])]);
     const one = add(root0, face('C1', C1_BOX, 1100, P), 1100).state;
@@ -595,7 +593,6 @@ function addSnapped(root: DomainRoot, added: Face, year: number, shared: Readonl
 const startsOf = (root: DomainRoot, id: FeatureId): readonly number[] =>
   root.histories.find((h) => h.featureId === id)!.series.entries.map((e) => e.start.year);
 
-/** その年にその地物が引いている頂点の id。 */
 function citedAt(root: DomainRoot, id: FeatureId, year: number): readonly string[] {
   const h = root.histories.find((x) => x.featureId === id)!;
   const r = resolveAt(h.series, Y(year), calendar);
@@ -620,7 +617,6 @@ function unsharedCoincident(root: DomainRoot, a: FeatureId, b: FeatureId, year: 
   return out;
 }
 
-/** その年に `id` が座標 (lon, lat) で引く頂点の id（引かなければ undefined）。 */
 function idAtCoord(root: DomainRoot, id: FeatureId, year: number, lon: number, lat: number): string | undefined {
   const store = verticesAt(root, Y(year));
   return citedAt(root, id, year).find((vid) => {
@@ -645,7 +641,7 @@ function unsharedUnder(root: DomainRoot, parent: FeatureId, year: number): reado
 const bodyAt = (root: DomainRoot, year: number, id: string) =>
   getVertex(verticesAt(root, Y(year)), asVertexId(id))?.coordinate;
 
-/** その年の上位領域の下にある地物（直轄領を含む）の面積の和。親の面積と同じなら、重なりも隙間もない。 */
+/** 親の面積と同じなら、重なりも隙間もない。 */
 function childrenAreaSumAt(root: DomainRoot, parent: FeatureId, year: number): number {
   return at(root, year)
     .filter((f) => f.parentId === parent)
@@ -683,7 +679,6 @@ describe('B39 — 本体の変更との組み合わせ: 吸着先がより新し
     const c = faceWithIds('C', [['c0', 35, 10], ['c1', 45, 10], ['m1', 50, 15], ['c2', 45, 20], ['c3', 35, 20]], 1000, P);
     const two = addSnapped(one, c, 1000, [['m1', 'M']]);
     const s = two.state;
-    // 2 人目は吸着先と一緒に動く（1100 年で割れる）。
     expect(startsOf(s, C)).toEqual([1000, 1100]);
     expect(bodyAt(s, 1100, 'm1')).toEqual({ lon: 52, lat: 15 });
     // 直轄領から削る形は変わらない（1600 − 100 − 50）。錨を増やさない。
@@ -693,7 +688,7 @@ describe('B39 — 本体の変更との組み合わせ: 吸着先がより新し
     expect(startsOf(s, P)).toEqual([1000]);
     expect(loadIssues(s)).toEqual([]);
     expect(reloadIssues(s)).toEqual([]);
-    // 直轄領を削って新しく振った交点 (40,10)・(40,20) は、2 人目の辺にも入る（B324 の C-1。`loadIssues` は
+    // 直轄領を削って新しく振った交点 (40,10)・(40,20) は、2 人目の辺にも入る（`loadIssues` は
     // `inconsistencies` だけを見るので、直接呼ぶ）。
     expect(detectUnsharedSeamInconsistencies(s.histories, calendar)).toEqual([]);
     expect(two.command.undo(s).state).toBe(one);
@@ -747,9 +742,8 @@ describe('B39 — 本体の変更との組み合わせ: 吸着先がより新し
     const root0 = project([histOfFaces('P', [{ year: 1000, face: face('P', PARENT_BOX, 1000) }])]);
     const c1 = face('C1', C1_BOX, 1000, P); // 角は c10 (5,5)、c11 (15,5)、c12 (15,15)、c13 (5,15)
     const one = add(root0, c1, 1000).state;
-    // 1100 年に 1 つ目の北東の角 c12 を (15,15) → (12,12) へ「頂点」ツールで動かす（実際の確定処理を通す）。1 つ目は
-    // 100 → 70。直轄領の穴の角も c12 そのもの（B192 で共有）なので、直轄領も 1100 年で分割されて一緒に広がる（1500
-    // → 1530）。親は 1600 のまま（B152 の「縮めると穴が残る」は、境の頂点を共有する形では起きない）。
+    // 1100 年に 1 人目の北東の角 c12 を (15,15) → (12,12) へ「頂点」ツールで動かす（実際の確定処理を通す）。
+    // 直轄領の穴の角も c12 そのものなので、直轄領も一緒に広がる（1500 → 1530）。親は 1600 のまま。
     const moveResult = createLiveEditBinding(accessOf(one), UI_COMMAND_LABEL.VertexMove).startProcess(
       createEditProposal(asFeatureId('C1'), Y(1100), {
         feature: c1.feature,
@@ -796,18 +790,9 @@ describe('B39 — 本体の変更との組み合わせ: 吸着先がより新し
     expect(two.command.undo(s).state).toBe(moved);
   });
 
-  // --- 吸着先がより新しい年に別の頂点へ吸着し直される（B205・B208） ---------------------------------------------
-  //
-  // 親 P の東の外に面 G（40〜50 × 25〜35 の四角。南西の角 g は P の東の辺の上 (40,25)）と、G の南西に角 1 点で
-  // 接する細い三角の面 H（角 h は g と同じ座標の別の頂点）。1100 年に「頂点」の道具で G の g を H の h へ吸着し直す
-  // （本物の確定。吸着したことの記録が残る。B213）。子 C は P の東の辺に沿う 10×10（30〜40 × 15〜25）で、北東の
-  // 角を g へ吸着して描く。G は P の下に居ないので、C を描く前の直轄領は g を引かない（直轄領を割るのは、C を足す
-  // 確定の後始末だけ）。
-  //   - B205: 1 人目の C を吸着し直しの後で足す。C は 1100 年から h を引き、C の形から作る直轄領も 1100 年で割れて
-  //     h を引く（座標は変わらず id だけが変わる年でも割る）。
-  //   - B208: 2 人目の C を同じように足す。直轄領から削った結果の id が g → h へ変わる 1100 年で、直轄領は割れて h を
-  //     引く（削った結果の id も見る）。
-  //   - 年の順（C を描いてから吸着し直す）と、C を最後に足す形が同じ記録になる（技術方針 §6.13 の範囲）。
+  // 親 P の東の外に面 G（南西の角 g は P の東の辺の上 (40,25)）と、角 h が g と同じ座標の別の頂点である面 H がある。
+  // 1100 年に G の g を H の h へ吸着し直す。子 C は北東の角を g へ吸着して描く。G は P の下に居ないので、
+  // C を描く前の直轄領は g を引かない。座標は変わらず id だけが変わる年でも割るかどうかを見る。
   describe('吸着先がより新しい年に別の頂点へ吸着し直される（B205・B208。面情報どうし）', () => {
     const G = asFeatureId('G');
     const gFace = () => faceWithIds('G', [['g', 40, 25], ['g1', 50, 25], ['g2', 50, 35], ['g3', 40, 35]], 1000);
@@ -833,7 +818,6 @@ describe('B39 — 本体の変更との組み合わせ: 吸着先がより新し
       return result.state;
     }
 
-    /** 吸着し直しの確定は G だけを 1100 年から h へ付け替え、記録を 1 つ残す（P の下の地物には触らない）。 */
     function resnappedBase(): DomainRoot {
       const root = reSnapAt1100(base());
       expect(citedAt(root, G, 1000)).toContain('g');
@@ -905,19 +889,14 @@ describe('B39 — 本体の変更との組み合わせ: 吸着先がより新し
     });
   });
 
-  // --- 操作の順番 ------------------------------------------------------------------------------------
-  //
-  // 順番 A: 先に 2 人目を描いて 1 人目の角 c12 へ吸着し、そのあと「頂点」の道具で 1100 年に 1 人目の角を動かす。
-  // 順番 B: 先に 1100 年に 1 人目の角を動かしておき、そのあと 2 人目を描いて吸着する（上の 2 人目の検査と同じ）。
-  //
-  // 2 人目の記録（錨の割れる年・引く頂点の id・座標）と直轄領は、2 つの順番で同じになる（吸着先と一緒に動く決まりの
-  // 狙い。直轄領の穴の角は c12 そのものなので、順番 A では動かす確定が直轄領も 1100 年で割って一緒に動かす。B192）。
+  // 順番 A: 先に 2 人目を描いて c12 へ吸着し、そのあと 1100 年に 1 人目の角を動かす。
+  // 順番 B: 先に 1100 年に 1 人目の角を動かし、そのあと 2 人目を描いて吸着する。
+  // 直轄領の穴の角は c12 そのものなので、順番 A では動かす確定が直轄領も 1100 年で割る。
   describe('操作の順番によらない（吸着と、吸着先をより新しい年に動かすこと）', () => {
     const C1 = asFeatureId('C1');
     const c1Face = () => face('C1', C1_BOX, 1000, P); // 角は c10 (5,5)、c11 (15,5)、c12 (15,15)、c13 (5,15)
     const withC1 = (): DomainRoot =>
       add(project([histOfFaces('P', [{ year: 1000, face: face('P', PARENT_BOX, 1000) }])]), c1Face(), 1000).state;
-    // 2 人目 C は c12 を南西の角にする 10×10。
     const second = () => faceWithIds('C', [['c12', 15, 15], ['d1', 25, 15], ['d2', 25, 25], ['d3', 15, 25]], 1000, P);
 
     /** 「頂点」の道具で 1 人目の角 c12 を 1100 年に `to` へ動かす確定（本物の束ね）。板が出たら確定せず、ここで落ちる。 */
@@ -963,7 +942,7 @@ describe('B39 — 本体の変更との組み合わせ: 吸着先がより新し
           expect(bodyAt(s, 1100, 'c12')).toEqual({ lon: to[0], lat: to[1] });
           expect(loadIssues(s)).toEqual([]);
           expect(reloadIssues(s)).toEqual([]);
-          // 親の錨は 1000 年の 1 本のまま（B190）。
+          // 親の錨は 1000 年の 1 本のまま。
           expect(startsOf(s, P)).toEqual([1000]);
         }
         expect(shapesOf(a)).toEqual(shapesOf(b));
@@ -973,15 +952,10 @@ describe('B39 — 本体の変更との組み合わせ: 吸着先がより新し
   });
 });
 
-// --- B198: 2 人目が 1 人目に重なり、板で 2 人目を削る -------------------------------------------------------------
-//
-// 2 人目 C2（経度 10〜20 × 緯度 8〜12）は 1 人目 C1（5〜15 の四角）の東の辺をまたぐ。交点 (15,8)・(15,12) は C1 の
-// 頂点に重ならない（C1 の辺の途中）。追加の後始末は削る前の C2 で直轄領を削るので、直轄領の切り欠きの角
-// (15,8)・(15,12) は直轄領が自分で採番する。板で C1 を残して C2 を削ると、C2 の新しい角も同じ座標に生まれる。
-// 2 つが別の id だと（B192 と同じ型）、あとで C2 の角を動かすと直轄領が付いてこず、外へ
-// 動かすと「C2 × 直轄領」の板、内へ動かすと直轄領と C2 の間に穴ができる。
-// 板の削りは、C2 の角が乗る C1 の辺にも同じ頂点を入れる（B198）。C1 の東の辺が (15,8)・(15,12) に
-// 頂点を持たない（T 字）と、C2 の角を動かしても C1 の辺は動かず、誰の土地でもない三角形ができて親が 1593 に減る。
+// 2 人目 C2 は 1 人目 C1 の東の辺をまたぎ、交点 (15,8)・(15,12) は C1 の辺の途中にある。
+// 追加の後始末は削る前の C2 で直轄領を削るので、切り欠きの角は直轄領が採番する。板で C2 を削ると
+// C2 の新しい角も同じ座標に生まれる。別の id だと、あとで C2 の角を動かしても直轄領が付いてこない。
+// 板の削りは C1 の辺にも同じ頂点を入れる。入れないと C2 の角を動かしても C1 の辺は動かず、親が 1593 に減る。
 describe('B198 — 2 人目が 1 人目に重なり、板で 2 人目を削っても、直轄領は削った角を 2 人目と共有する', () => {
   const C1 = asFeatureId('C1');
   const C2 = asFeatureId('C2');
@@ -1001,7 +975,6 @@ describe('B198 — 2 人目が 1 人目に重なり、板で 2 人目を削っ�
     return result.state;
   }
 
-  /** C2 の (15,8) の角を 1000 年に `to` へ「頂点」の道具で動かす。 */
   function moveC2CornerAt1000(root: DomainRoot, to: readonly [number, number]): ProcessResult<DomainRoot> {
     const c2 = at(root, 1000).find((f) => f.id === C2)!;
     const store = verticesAt(root, Y(1000));
@@ -1017,7 +990,7 @@ describe('B198 — 2 人目が 1 人目に重なり、板で 2 人目を削っ�
     const s = drawOverlapping(C1, C2);
     const dd = [...directDomainIds(s)][0]!;
     // 削った角を 3 つとも参照し、同じ id である（「食い違いが無い」だけでは、どれかが参照していなくても通る）。
-    // C1 は東の辺の途中にその角を頂点として持つ（T 字にしない。B198 の残り）。
+    // C1 は東の辺の途中にその角を頂点として持つ（T 字にしない）。
     for (const [lon, lat] of [[15, 8], [15, 12]] as const) {
       const shared = idAtCoord(s, C2, 1000, lon, lat);
       expect(shared).toBeDefined();
@@ -1050,7 +1023,6 @@ describe('B198 — 2 人目が 1 人目に重なり、板で 2 人目を削っ�
     expect(loadIssues(s)).toEqual([]);
   });
 
-  // 切り口の角は C1 の東の辺と直轄領も共有する。
   it('削った C2 の角 (15,8) を外の (17,6) へ動かしても、「C2 × 直轄領」の板は出ない。C1 と直轄領も一緒に動き、親は 1600 のまま', () => {
     const s = drawOverlapping(C1, C2);
     const moved = moveC2CornerAt1000(s, [17, 6]);
@@ -1060,7 +1032,6 @@ describe('B198 — 2 人目が 1 人目に重なり、板で 2 人目を削っ�
     expect(unsharedCoincident(m, dd, C2, 1000)).toEqual([]);
     expect(unsharedCoincident(m, C1, C2, 1000)).toEqual([]);
     expect(idAtCoord(m, C1, 1000, 17, 6)).toBe(idAtCoord(m, C2, 1000, 17, 6));
-    // 直轄領 ＋ 子 ＝ 親（重なりも隙間も無い）。
     expect(childrenAreaSumAt(m, P, 1000)).toBeCloseTo(areaAt(m, P, 1000), 6);
     expect(areaAt(m, P, 1000)).toBeCloseTo(1600, 6);
     expect(loadIssues(m)).toEqual([]);
@@ -1120,10 +1091,9 @@ describe('B198 — 2 人目が 1 人目に重なり、板で 2 人目を削っ�
   });
 });
 
-// B324 の C-2: 2 つ目の角が 1 つ目の辺の上に乗る形で食い込み、板で片方を削る。追加の後処理は削る前の 2 つ目で
-// 直轄領を削るので、2 つ目の角 (10,5)・(10,15) が直轄領の切り欠きの辺に入る。そのあと板で 2 つ目（または 1 つ目）を
-// 削ると、削られた面が参照しなくなった頂点を直轄領だけが参照し、残った面の辺の途中に乗る（T 字）。そのまま
-// 残った面の角をより新しい年に動かすと、直轄領の辺がその点で折れたまま残り、親の中に重なりか隙間ができる。
+// 2 つ目の角が 1 つ目の辺の上に乗る形で食い込み、板で片方を削る。追加の後処理は削る前の 2 つ目で
+// 直轄領を削るので、角 (10,5)・(10,15) が切り欠きの辺に入る。板で削ると、削られた面が参照しなくなった
+// 頂点を直轄領だけが参照し、残った面の辺の途中に乗る。そのまま残った面の角をより新しい年に動かすと、重なりか隙間ができる。
 describe('B324 の C-2 — 板で削られた面の角が、直轄領だけに残らない', () => {
   const C1 = asFeatureId('C1');
   const C2 = asFeatureId('C2');
@@ -1143,7 +1113,6 @@ describe('B324 の C-2 — 板で削られた面の角が、直轄領だけに�
     return result.state;
   }
 
-  /** `id` の (from) の角を `year` 年に `to` へ「頂点」の道具で動かす。 */
   function moveCorner(
     root: DomainRoot,
     id: FeatureId,
@@ -1251,7 +1220,7 @@ describe('B324 の C-2 — 板で削られた面の角が、直轄領だけに�
       expect(idAtCoord(s, dd, 1000, lon, lat)).toBe(idAtCoord(s, C1, 1000, lon, lat));
       expect(idAtCoord(s, dd, 1600, lon, lat)).toBe(idAtCoord(s, C2, 1600, lon, lat));
     }
-    // 終わった C1 の元の角 (15,5)・(15,15) は直轄領に残り、1500 年からは C2 の辺の途中に来る。C2 もその角を引く（原則 9）。
+    // 終わった C1 の元の角 (15,5)・(15,15) は直轄領に残り、1500 年からは C2 の辺の途中に来る。C2 もその角を引く。
     expect(detectUnsharedSeamInconsistencies(s.histories, calendar)).toEqual([]);
     expect(loadIssues(s)).toEqual([]);
   });
@@ -1304,7 +1273,6 @@ describe('B324 の C-2 — 板で削られた面の角が、直轄領だけに�
     if (result.status !== PROCESS_STATUS.Committed) throw new Error(result.status);
     const dd = [...directDomainIds(result.state)][0]!;
     expect(idAtCoord(result.state, dd, 1000, 10, 5)).toBe('c20');
-    // 線情報の使わない (10,15) は、これまでどおり落とす。
     expect(idAtCoord(result.state, dd, 1000, 10, 15)).toBeUndefined();
   });
 
