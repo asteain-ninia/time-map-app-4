@@ -283,3 +283,115 @@ it('B173: 親輪自身も足す共有辺を引くとき、残りの固定辺の�
   expect(n.containment?.edges.map(e => e.edgeKey)).toEqual(['parent:B-outer:0','parent:B-outer:1','parent:B-outer:2','parent:B-outer:4']);
   expect(n.containment?.edges.at(-1)).toMatchObject({ a: createCoordinate(2,10), b: createCoordinate(2,6) });
 });
+
+// B173 の残り: 単一頂点でも、始点で壊れている親だけを拘束から外し、正しい親は使い続ける。
+describe('B173: 既に壊れた親がある単一頂点の下見', () => {
+  const region = (id: string, left: number, right: number, shift = 0): ParentContainment => {
+    const ring = [createCoordinate(left + shift,0), createCoordinate(right + shift,0),
+      createCoordinate(right + shift,10), createCoordinate(left + shift,10)];
+    return { featureId:id, polygon:[ring], edges:ring.map((a,i)=>({featureId:id,edgeKey:`${id}-${i}`,a,b:ring[(i+1)%ring.length]!})) };
+  };
+  it.each([0,170,179].flatMap(shift => [false,true].map(reverse => [shift,reverse] as const)))(
+    '経度移動 %i、壊れた親が後ろ %s でも正しい親だけで止める', (shift,reverse) => {
+      const from = createCoordinate(8 + shift,5);
+      const valid = region('valid',0,10,shift), broken = region('broken',30,40,shift);
+      const containment = reverse ? {...valid,additional:[broken]} : {...broken,additional:[valid]};
+      const input = { start:from, origin:from, edges:[],candidates:[],containment };
+      const legal = constrainSlide({...input,target:createCoordinate(9+shift,5)});
+      expect(legal.position).toEqual(createCoordinate(9+shift,5));
+      expect(legal.boundaries).toEqual([]);
+      const blocked = constrainSlide({...input,target:createCoordinate(13+shift,5)});
+      expect(blocked.position).toEqual(createCoordinate(10+shift,5));
+      expect(blocked.boundaries.map(b=>b.featureId)).toContain('valid');
+      expect(blocked.boundaries.map(b=>b.featureId)).not.toContain('broken');
+      expect(constrainSetSlide({...input,target:createCoordinate(13+shift,5),primaryFrom:from,companions:[]}).position).toEqual(blocked.position);
+    },
+  );
+  it('親が全て壊れている場合も、隣面の拘束を捨てない', () => {
+    const from=createCoordinate(8,5),broken=region('broken',30,40);
+    const neighbour=region('neighbour',10,20);
+    const result=constrainSlide({start:from,origin:from,target:createCoordinate(15,5),
+      edges:neighbour.edges,candidates:[{featureId:'neighbour',polygon:neighbour.polygon}],containment:broken});
+    expect(result.position).toEqual(createCoordinate(10,5));
+    expect(result.boundaries.map(b=>b.featureId)).toContain('neighbour');
+    expect(constrainSlide({start:from,origin:from,target:createCoordinate(9,5),edges:[],candidates:[],containment:broken}).position).toEqual(createCoordinate(9,5));
+  });
+  it('押した場所だけが親の外なら記録の頂点を基準に正しい親を保つ', () => {
+    const valid=region('valid',0,10),broken=region('broken',30,40);
+    const result=constrainSlide({start:createCoordinate(10.1,5),origin:createCoordinate(9,5),
+      target:createCoordinate(13,5),edges:[],candidates:[],containment:{...broken,additional:[valid]}});
+    expect(result.position).toEqual(createCoordinate(10,5));
+  });
+  it('丸め幅のわずかに外側にある記録は親を棄権せず、既存の始点補正を保つ', () => {
+    const valid=region('valid',0,10),broken=region('broken',30,40);
+    const from=createCoordinate(10.0000001,5);
+    for(const lon of [9,13]){
+      const input={start:from,origin:from,target:createCoordinate(lon,5),edges:[],candidates:[]};
+      const baseline=constrainSlide({...input,containment:valid});
+      const result=constrainSlide({...input,containment:{...broken,additional:[valid]}});
+      // 丸め補正で親の境に戻る規則は、壊れた他の親が無い場合と同じにする。
+      expect(result).toEqual(baseline);
+      expect(result.position).toEqual(lon===9?createCoordinate(9,5):from);
+    }
+  });
+  it('実際の所有者ごとの親を引く入口で、壊れたAを外してBで止める', () => {
+    const v=(id:string,x:number,y:number)=>vertex(id,x,y);
+    const s=v('shared',8,5);
+    const outerA=[v('a0',30,0),v('a1',40,0),v('a2',40,10),v('a3',30,10)];
+    const holeA=[s,v('ah1',7,3),v('ah2',6,5)];
+    const outerB=[v('b0',0,0),v('b1',10,0),v('b2',10,10),v('b3',0,10)];
+    const holeB=[s,v('bh1',7,4),v('bh2',7,6)];
+    const leaf=(id:string,outer:readonly ReturnType<typeof vertex>[],hole:readonly ReturnType<typeof vertex>[]) =>
+      createLeafFeature(asFeatureId(id),createBasicAttributes(id,0,1),color,createShape([
+        createTerritoryRing(asRingId(id+'-outer'),outer.map(v=>v.id)),
+        createHoleRing(asRingId(id+'-hole'),hole.map(v=>v.id),asRingId(id+'-outer')),
+      ]));
+    const root:DomainProject={settings:DEFAULT_SETTINGS,baseMap:DEFAULT_BASEMAP,uiSettings:DEFAULT_UI_SETTINGS,histories:[
+      singleAnchorHistory('A',[leaf('A',outerA,holeA)],createVertexStore([...outerA,...holeA]),0),
+      singleAnchorHistory('B',[leaf('B',outerB,holeB)],createVertexStore([...outerB,...holeB]),0),
+    ]};
+    expect(checkConsistency(root,CAL).inconsistencies.length).toBeGreaterThan(0);
+    const session=beginDrag({tool:EDIT_TOOL.VertexMove,featureId:asFeatureId('B'),vertexId:s.id,ringId:asRingId('B-hole')},s.coordinate);
+    const {n}=frame(root,session,createCoordinate(13,5));
+    expect([n.containment?.featureId,...(n.containment?.additional?.map(p=>p.featureId)??[])].sort()).toEqual(['A','B']);
+    const h=liveHarness(root,0.1,0);
+    expect(h.port.begin(vertexHit(asFeatureId('B'),s.id),{x:8,y:5},NO_MODIFIERS)).toBe(true);
+    h.port.update({x:9,y:5});
+    expect(h.preview.at(-1)?.preview).toEqual(createCoordinate(9,5));
+    h.port.update({x:13,y:5});
+    expect(h.preview.at(-1)?.preview).toEqual(createCoordinate(10,5));
+    h.port.cancel();
+    expect(h.root()).toBe(root);
+    expect(h.commits()).toBe(0);
+
+    // 吸着先での再検査も、正しい親Bは守り、壊れたAだけが理由で吸着を捨てない。
+    // 吸着できるのは同じ種類の地物の頂点。穴の中と親の外に小さな面を置く。
+    const pins=[
+      [v('inside-pin',7.5,5),v('inside-1',7.4,4.95),v('inside-2',7.4,5.05)],
+      [v('outside-pin',10.05,5),v('outside-1',10.15,4.95),v('outside-2',10.15,5.05)],
+    ];
+    const withPins={...root,histories:[...root.histories,...pins.map(ps=>{
+      const name=String(ps[0]!.id);
+      const feature=createLeafFeature(asFeatureId(name),createBasicAttributes(name,0,1),color,
+        createShape([createTerritoryRing(asRingId(name+'-ring'),ps.map(p=>p.id))]));
+      return singleAnchorHistory(name,[feature],createVertexStore(ps),0);
+    })]};
+    const snap=liveHarness(withPins,0.2,0.2);
+    expect(snap.port.begin(vertexHit(asFeatureId('B'),s.id),{x:8,y:5},NO_MODIFIERS)).toBe(true);
+    snap.port.update({x:7.6,y:5});
+    expect(snap.preview.at(-1)?.preview).toEqual(createCoordinate(7.5,5));
+    expect(snap.preview.at(-1)?.snap?.vertexId).toBe(asVertexId('inside-pin'));
+    snap.port.cancel();
+    expect(snap.root()).toBe(withPins);
+    expect(snap.commits()).toBe(0);
+    // 壁を横切る入力では、別の面に沿う滑りも働く。親の内側で止め、外の吸着候補だけを比較する。
+    const outside=liveHarness(withPins,0.2,0.2);
+    expect(outside.port.begin(vertexHit(asFeatureId('B'),s.id),{x:8,y:5},NO_MODIFIERS)).toBe(true);
+    outside.port.update({x:9.9,y:5});
+    expect(outside.preview.at(-1)?.preview).toEqual(createCoordinate(9.9,5));
+    expect(outside.preview.at(-1)?.snap).toBeNull();
+    outside.port.cancel();
+    expect(outside.root()).toBe(withPins);
+    expect(outside.commits()).toBe(0);
+  });
+});
