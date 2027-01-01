@@ -1,6 +1,5 @@
-// split-merge-knife-geometry のテスト 2/3。全体の説明と共有のジェネレーターは
-// split-merge-knife-geometry.arbitraries.ts。ファイル単位でしか並列実行されないため分割してある（開発ガイド §
-// 1.12）。
+// split-merge-knife-geometry のテスト 2/3。共有のジェネレーターは arbitraries ファイルにある。
+// ファイル単位でしか並列実行されないため分割してある。
 
 import fc from 'fast-check';
 import { describe, it } from 'vitest';
@@ -90,10 +89,8 @@ import {
 } from './split-merge-knife-geometry.arbitraries';
 import { createGeoParams } from '../geo/geo-params';
 
-/** 片の大小と面積を測る惑星（地球の大きさの球。B325）。 */
+/** 片の大小と面積を測る惑星（地球の大きさの球）。 */
 const KNIFE_TEST_GEO = createGeoParams(40075, 0);
-
-// --- (R4) candidate enumeration soundness ------------------------------------
 
 describe('seed=21004 — merge candidate enumeration is sound (no vertical capture)', () => {
   it('parent candidates exclude targets + descendants (decorative years never hide one); inherit == targets', () => {
@@ -122,8 +119,7 @@ describe('seed=21004 — merge candidate enumeration is sound (no vertical captu
             standalone.push(fid);
           }
 
-          // A top-level aggregate (broad period) owning a grandchild leaf — a
-          // legitimate parent candidate (not a target, not a descendant of a target).
+          // 対象でも対象の子孫でもない地物を用意する（親候補になる側）。
           const aggId = asFeatureId(`bh4c-agg-${nextCounter()}`);
           const gcBox = box(5000, 5040, 0, 40);
           gcBox.ids.forEach((id, idx) => verts.push(createVertex(id, gcBox.coords[idx]!)));
@@ -147,24 +143,21 @@ describe('seed=21004 — merge candidate enumeration is sound (no vertical captu
           const candidates = allowedMergeParentCandidates(features, targetIds);
           const candidateIds = new Set(candidates.map((c) => c.featureId));
 
-          // (a) no candidate is a target or a descendant of a target.
           const forbidden = new Set<FeatureId>(targetIds);
           for (const t of targetIds) for (const d of descendantIds(forest, t)) forbidden.add(d);
           for (const id of candidateIds) {
             expect(forbidden.has(id)).toBe(false);
           }
-          // (b) every non-target, non-descendant feature IS a candidate: the feature set is
-          // the time slice, so membership is existence; decorative years never hide one (B135).
+          // 対象とその子孫以外はすべて候補になる。飾りの年で隠れてはいけない。
           for (const f of features) {
             if (forbidden.has(f.id)) continue;
             expect(candidateIds.has(f.id)).toBe(true);
           }
 
-          // propertyInheritCandidates returns EXACTLY the resolvable targets.
           const inherit = propertyInheritCandidates(features, targetIds);
           expect(inherit.map((c) => c.featureId).sort()).toEqual([...targetIds].sort());
 
-          // Soundness vs the gate: any returned candidate is a legal parent.
+          // 返った候補は、実際に親にできることも見る。
           for (const c of candidates) {
             const r = buildMergeProposal({
               features,
@@ -236,7 +229,6 @@ describe('seed=21004 — stateful: illegal merges are verified no-ops; legal ops
             continue;
           }
 
-          // Legal edits (reuse the seed=1002 appliers).
           world =
             cmd.t === 'split'
               ? applySplit(world, cmd)
@@ -249,8 +241,6 @@ describe('seed=21004 — stateful: illegal merges are verified no-ops; legal ops
     );
   });
 });
-
-// --- (X1) parentCreateWithTerminal ≡ the equivalent raw parentCreate ----------
 
 describe('seed=31002 — parentCreateWithTerminal builds the same forest as raw parentCreate', () => {
   it('NewTop terminal: created aggregate is a root; direct children == [result]; ≡ parentCreate(spec, parentNone)', () => {
@@ -280,7 +270,6 @@ describe('seed=31002 — parentCreateWithTerminal builds the same forest as raw 
           features: [inheritor, newLeaf],
           vertices: postStore,
           targetIds: [inheritor.id, newLeaf.id],
-          // The糖衣 form — NewTop ≡ above:parentNone.
           parentDecision: parentCreateWithTerminal({ name: 'fed-root' }, { kind: CREATE_TERMINAL.NewTop }),
           propertyDecision: propertyNew({ attributes: ATTRS, color: COLOR }),
           ids: idPorts(),
@@ -292,14 +281,11 @@ describe('seed=31002 — parentCreateWithTerminal builds the same forest as raw 
         const aggs = mp.nextFeatures.filter((x) => x.kind === 'aggregate');
         expect(aggs.length).toBe(1);
         const agg = aggs[0]!;
-        // NewTop: the created aggregate is a root (no parent).
         expect(agg.parentId).toBeUndefined();
         expect(mp.createdIds).toContain(agg.id);
-        // The result leaf is parented to it, and is its only child (派生集約 = 子の和).
         const result = mp.nextFeatures.find((x) => x.id === mp.resultFeatureId);
         expect(result?.parentId).toBe(agg.id);
 
-        // Forest validity: acyclic.
         const forest = buildForest(mp.nextFeatures);
         expect([...directChildIds(forest, agg.id)]).toEqual([mp.resultFeatureId]);
         for (const fe of mp.nextFeatures) {
@@ -341,7 +327,6 @@ describe('seed=31002 — parentCreateWithTerminal builds the same forest as raw 
           COLOR,
         );
 
-        // Build the SAME decision two ways and assert the resulting forests agree.
         const buildWith = (parentDecision: ReturnType<typeof parentCreate>) =>
           buildMergeProposal({
             features: [inheritor, newLeaf, existingTop],
@@ -360,9 +345,7 @@ describe('seed=31002 — parentCreateWithTerminal builds the same forest as raw 
         expect(viaRaw.status).toBe(MERGE_STATUS.Proposal);
         if (viaSugar.status !== MERGE_STATUS.Proposal || viaRaw.status !== MERGE_STATUS.Proposal) return;
 
-        // Metamorphic equivalence: the parent-chain SHAPE (result→mid→top) is the
-        // same for both forms. (Ids differ because idPorts mint fresh ids; we compare
-        // the structural relation, not the literal aggregate ids.)
+          // idは毎回新しく作られるので、比べるのは親子関係の形だけにする。
         const shapeOf = (mp: typeof viaSugar.proposal) => {
           const forest = buildForest(mp.nextFeatures);
           const result = mp.nextFeatures.find((x) => x.id === mp.resultFeatureId)!;
@@ -387,7 +370,6 @@ describe('seed=31002 — parentCreateWithTerminal builds the same forest as raw 
         expect(s.topChildIsMid).toBe(true);
         expect(s.walkAcyclic).toBe(true);
         expect(s.rootIsTop).toBe(true);
-        // Both forms agree structurally (糖衣 ≡ raw).
         expect(s.resultParentIsMid).toBe(r.resultParentIsMid);
         expect(s.midParentIsTop).toBe(r.midParentIsTop);
         expect(s.topChildIsMid).toBe(r.topChildIsMid);
@@ -399,8 +381,6 @@ describe('seed=31002 — parentCreateWithTerminal builds the same forest as raw 
   });
 });
 
-// --- (X2) op ∘ inverse-op (merge → split-back) area conservation -------------
-
 describe('seed=31002 — merge then split-back: area conserved in the inverse direction', () => {
   it('two disjoint leaves merged then split through the gap recover the two original areas', () => {
     fc.assert(
@@ -409,7 +389,6 @@ describe('seed=31002 — merge then split-back: area conserved in the inverse di
         fc.double({ min: 20, max: 50, noNaN: true }),
         fc.double({ min: 12, max: 30, noNaN: true }), // gap between the two boxes.
         (w, h, gap) => {
-          // Two disjoint axis-aligned boxes separated by a clear vertical gap.
           const bA = box(0, w, 0, h);
           const bB = box(w + gap, 2 * w + gap, 0, h);
           const verts: Vertex[] = [];
@@ -430,7 +409,6 @@ describe('seed=31002 — merge then split-back: area conserved in the inverse di
           const areaA = w * h;
           const areaB = w * h;
 
-          // op: merge the two disjoint leaves into one飛び地 terminal.
           const mergeRes = buildMergeProposal({
             features: [leafA, leafB],
             vertices: store,
@@ -448,31 +426,25 @@ describe('seed=31002 — merge then split-back: area conserved in the inverse di
           if (!merged || merged.kind !== 'leaf') return;
           const mergedStore = mergeRes.proposal.nextVertices;
 
-          // The merged terminal's total filled area == areaA + areaB (no loss).
           const mergedArea = leafFilledArea(merged, mergedStore);
           expect(Math.abs(mergedArea - (areaA + areaB)) / (areaA + areaB)).toBeLessThan(1e-3);
 
-          // inverse-op: split the merged terminal with a vertical line through the
-          // gap (x == w + gap/2), which separates the two pieces back apart.
+          // 隙間の真ん中を縦に切って、2つに戻す。
           const cutBack = w + gap / 2;
           const cutLine = createOpenKnifeLine([
             createCoordinate(cutBack, -5),
             createCoordinate(cutBack, h + 5),
           ]);
           const back = checkSplittable(merged, mergedStore, cutLine);
-          // The cut through the empty gap may be accepted (it pierces both pieces'
-          // bounding span outside→outside through the gap). When accepted, the two
-          // sides recover the two original areas; either may be A or B.
+          // 隙間を通る切り方が受け付けられたときだけ、2片の面積を見る。
           if (back.status !== SPLIT_CHECK_STATUS.Splittable) return;
           for (const side of [back.pieces[0]!, back.pieces[1]!]) {
             expect(everyCoordFinite(side.area)).toBe(true);
             expect(isMultiPolygonValid(side.area)).toBe(true);
             expect(sideArea(side)).toBeGreaterThan(0);
           }
-          // Total area conserved through merge∘split.
           const sum = sideArea(back.pieces[0]!) + sideArea(back.pieces[1]!);
           expect(Math.abs(sum - (areaA + areaB)) / (areaA + areaB)).toBeLessThan(1e-3);
-          // Each side recovers ONE original box area (order-independent).
           const sides = [sideArea(back.pieces[0]!), sideArea(back.pieces[1]!)].sort((x, y) => x - y);
           const expected = [areaA, areaB].sort((x, y) => x - y);
           expect(Math.abs(sides[0]! - expected[0]!) / expected[0]!).toBeLessThan(1e-3);
@@ -489,7 +461,6 @@ describe('seed=31002 — coupled geometry + anchor-series stateful model (invari
     const cal = getCalendar('gregorian');
     const emptySnap = createAnchorSnapshot([], createVertexStore([]));
 
-    // Build a fresh single-entry series for a feature that just appeared.
     const freshSeries = (): AnchorSeries => ({
       entries: [
         createAnchorEntry(
@@ -500,8 +471,7 @@ describe('seed=31002 — coupled geometry + anchor-series stateful model (invari
       ],
     });
 
-    // Every surviving feature must carry exactly one series; ensure new features
-    // (split products, merge results) get one, dropping series of vanished features.
+    // 残った地物ごとに系列を1つ持たせ、消えた地物の系列は落とす。
     const reconcileSeries = (
       world: World,
       prev: ReadonlyMap<FeatureId, AnchorSeries>,
@@ -524,7 +494,6 @@ describe('seed=31002 — coupled geometry + anchor-series stateful model (invari
       expect(new Set(ids).size).toBe(ids.length); // unique anchor ids (INV-6).
     };
 
-    // Save→load identity over the WHOLE coupled state (geometry + every series).
     const seriesProjection = (series: ReadonlyMap<FeatureId, AnchorSeries>) =>
       [...series.entries()]
         .sort(([a], [b]) => (a < b ? -1 : 1))
@@ -541,23 +510,18 @@ describe('seed=31002 — coupled geometry + anchor-series stateful model (invari
       });
 
     const checkCoupled = (cw: CoupledWorld) => {
-      // Geometry battery (reuses the seed=1002 whole-world invariant suite).
       checkWorldInvariants(cw.world);
-      // Every surviving feature carries exactly one series; each is valid.
       expect(cw.series.size).toBe(cw.world.features.length);
       for (const f of cw.world.features) {
         const s = cw.series.get(f.id);
         expect(s).toBeDefined();
         if (s) assertSeries(s);
       }
-      // save→load == identity over the coupled value (the projection re-stringifies
-      // equal — the series TimePoints and anchor ids are plain serializable values).
       const saved = coupledSnapshotString(cw);
       expect(JSON.stringify(JSON.parse(saved))).toBe(saved);
     };
 
-    // Apply one guarded anchor edit to a chosen feature's series; rejections are
-    // no-ops by the series ops' own contract.
+    // 系列への編集を1回入れる。受け付けられない編集は系列を変えない。
     const applyAnchorEdit = (
       cw: CoupledWorld,
       pickFeat: number,
@@ -585,14 +549,12 @@ describe('seed=31002 — coupled geometry + anchor-series stateful model (invari
           if (cmd.t === 'undo') {
             const prior = stack.pop();
             if (prior === undefined) continue;
-            // undo ∘ op == identity over the COUPLED value (geometry + series).
             cw = prior;
             checkCoupled(cw);
             expect(cw.world.features.length).toBeGreaterThanOrEqual(1);
             continue;
           }
 
-          // Snapshot the coupled state BEFORE the op (purity + undo stack).
           const before = cw;
           const beforeStr = coupledSnapshotString(before);
 
@@ -600,8 +562,6 @@ describe('seed=31002 — coupled geometry + anchor-series stateful model (invari
           if (cmd.t === 'split' || cmd.t === 'merge') {
             const nextWorld =
               cmd.t === 'split' ? applySplit(before.world, cmd) : applyMerge(before.world, cmd);
-            // Reconcile the series map to the surviving feature set (new features get
-            // a fresh series; vanished features' series are dropped).
             next = { world: nextWorld, series: reconcileSeries(nextWorld, before.series) };
           } else if (cmd.t === 'anchorInsert') {
             next = applyAnchorEdit(before, cmd.featPick, (s) =>
@@ -630,7 +590,6 @@ describe('seed=31002 — coupled geometry + anchor-series stateful model (invari
               return r.ok ? r.series : s;
             });
           } else {
-            // anchorDelete.
             next = applyAnchorEdit(before, cmd.featPick, (s) => {
               const target = s.entries[cmd.entryPick % s.entries.length]!;
               const r = deleteAnchor(s, target.anchor.id, cal);
@@ -638,10 +597,8 @@ describe('seed=31002 — coupled geometry + anchor-series stateful model (invari
             });
           }
 
-          // Op purity: the prior coupled value must be untouched (undo correctness).
           expect(coupledSnapshotString(before)).toBe(beforeStr);
 
-          // Only push an undo frame when the op actually changed the coupled state.
           if (coupledSnapshotString(next) !== beforeStr) stack.push(before);
           cw = next;
           checkCoupled(cw);
@@ -652,8 +609,6 @@ describe('seed=31002 — coupled geometry + anchor-series stateful model (invari
     );
   });
 });
-
-// --- (Y1) smallestPieceIndex-driven split → merge-back (op ∘ inverse-op) -------------
 
 describe('seed=31003 — smallestPieceIndex-driven split then merge-back conserves area (FR-93 op∘inverse-op)', () => {
   it('inheritor = smallestPieceIndex; its filled area ≤ new feature; merge-back recovers the original area', () => {
@@ -668,7 +623,6 @@ describe('seed=31003 — smallestPieceIndex-driven split then merge-back conserv
         const exec = prepareSplit(feature, store, line).result;
         if (exec === undefined) return; // not splittable here → vacuous.
 
-        // FR-93: the UI seeds the inheritance side from the 小さい方 preview.
         const smaller = smallestPieceIndex(exec, KNIFE_TEST_GEO);
         const choice = createInheritanceChoiceAt(smaller);
 
@@ -680,13 +634,11 @@ describe('seed=31003 — smallestPieceIndex-driven split then merge-back conserv
           nonInherited: { attributes: ATTRS, color: COLOR },
           ids: idPorts(),
         });
-        // The inheritor always keeps the original feature id, whichever side won.
         expect(proposal.inheritorFeatureId).toBe(feature.id);
         const inheritor = withLeafShape(feature, proposal.inheritorShape);
         const newLeaf = proposal.newFeatures[0]!;
         const postStore = createVertexStore([...store.byId.values(), ...proposal.vertices]);
 
-        // Both products alternate + cite only finite, existing vertices.
         for (const leaf of [inheritor, newLeaf]) {
           expect(isAlternationValid(leaf.shape)).toBe(true);
           for (const ring of leaf.shape.rings) {
@@ -701,15 +653,12 @@ describe('seed=31003 — smallestPieceIndex-driven split then merge-back conserv
           }
         }
 
-        // FR-93小さい方: the kept (inheritor) side's filled area ≤ the new side's.
         const keptArea = leafFilledArea(inheritor, postStore);
         const newArea = leafFilledArea(newLeaf, postStore);
-        // smallestPieceIndex compares areaKm2; the resolved filled areas honor the same
-        // ordering (allow a tiny quantization slack so an exact tie never flips).
+        // 小さい方の判定は面積で行う。同点に近いときの丸めの差は許す。
         expect(keptArea).toBeLessThanOrEqual(newArea + Math.max(newArea, keptArea) * 1e-6 + 1e-9);
 
-        // op ∘ inverse-op: merge the two products back into one leaf and assert the
-        // recovered filled area equals the ORIGINAL leaf's filled area (no loss).
+        // 2片を統合し直し、元の面積に戻ることを見る。
         const beforeArea = leafFilledArea(feature, store);
         const mergeRes = buildMergeProposal({
           features: [inheritor, newLeaf],
@@ -731,7 +680,6 @@ describe('seed=31003 — smallestPieceIndex-driven split then merge-back conserv
         if (beforeArea > 0) {
           expect(Math.abs(mergedArea - beforeArea) / beforeArea).toBeLessThan(1e-3);
         }
-        // Result leaf cites only finite, existing vertices.
         for (const ring of result.shape.rings) {
           for (const vid of ring.vertexIds) {
             const v = mp.nextVertices.byId.get(vid);
@@ -742,7 +690,6 @@ describe('seed=31003 — smallestPieceIndex-driven split then merge-back conserv
             }
           }
         }
-        // Period ordering preserved.
         expect(result.attributes.startYear).toBeLessThanOrEqual(result.attributes.endYear);
       }),
       { seed: SEED_31003, numRuns: RUNS_31003 },
@@ -762,14 +709,12 @@ describe('seed=31003 — diagonal split (smallestPieceIndex) + merge + undo: inv
           if (cmd.t === 'undo') {
             const prior = stack.pop();
             if (prior === undefined) continue;
-            // undo ∘ op == identity (the popped world is the exact prior world).
             world = prior;
             checkWorldInvariants(world);
             expect(world.features.length).toBeGreaterThanOrEqual(1);
             continue;
           }
 
-          // Snapshot BEFORE the op to assert op purity + power the undo stack.
           const before = world;
           const beforeCopy: World = {
             features: before.features.slice(),
@@ -777,7 +722,6 @@ describe('seed=31003 — diagonal split (smallestPieceIndex) + merge + undo: inv
           };
           const next =
             cmd.t === 'split' ? applySplitDiagonal(world, cmd) : applyMerge(world, cmd);
-          // Op purity: the prior world value must be untouched (undo correctness).
           expect(worldsIdentical(before, beforeCopy)).toBe(true);
           if (next !== world) stack.push(beforeCopy);
           world = next;
@@ -785,7 +729,6 @@ describe('seed=31003 — diagonal split (smallestPieceIndex) + merge + undo: inv
           checkWorldInvariants(world);
           expect(world.features.length).toBeGreaterThanOrEqual(1);
 
-          // REAL persistence round-trip after EVERY op (serialize → parse → deser).
           const project = worldToProject(world);
           const reloaded = saveThenLoad(project);
           expect(reloaded).toBeDefined();
@@ -798,8 +741,6 @@ describe('seed=31003 — diagonal split (smallestPieceIndex) + merge + undo: inv
     );
   });
 });
-
-// --- (Y3) anchor-series op ∘ inverse-op (setEnd / changeStart round-trips) ----
 
 describe('seed=31003 — anchor series op∘inverse-op: setEnd / changeStart round-trips restore the projection', () => {
   it('setEnd(x) ∘ setEnd(null) restores (id,start,end); changeStart(move) ∘ changeStart(back) restores the start set', () => {
@@ -823,7 +764,6 @@ describe('seed=31003 — anchor series op∘inverse-op: setEnd / changeStart rou
 
     fc.assert(
       fc.property(
-        // A set of distinct ascending base years.
         fc.uniqueArray(fc.integer({ min: -300, max: 300 }), { minLength: 1, maxLength: 6 }),
         fc.nat({ max: 1_000_000 }), // which entry to operate on.
         fc.integer({ min: 1, max: 200 }), // a positive end offset to set.
@@ -842,10 +782,7 @@ describe('seed=31003 — anchor series op∘inverse-op: setEnd / changeStart rou
           const beforeProj = JSON.stringify(projOf(series));
           const beforeStartSet = startSetOf(series);
 
-          // --- setEnd(x) ∘ setEnd(null) round-trip ---
-          // All base entries start open-ended (end === null). Pick one, give it a
-          // bounded end strictly before the NEXT anchor's start (so setEnd is
-          // accepted without auto-reorg shifting a neighbor), then clear it again.
+          // 終了年のない錨に、次の錨より前の終了年を付けてから消す。
           const idx = pick % series.entries.length;
           const target = series.entries[idx]!;
           const targetStartYear = (target.start as { year: number }).year;
@@ -854,7 +791,6 @@ describe('seed=31003 — anchor series op∘inverse-op: setEnd / changeStart rou
             nextEntry === undefined
               ? targetStartYear + endOff + 1
               : (nextEntry.start as { year: number }).year;
-          // Choose an end strictly in (start, ceiling) when room exists.
           if (ceiling - targetStartYear >= 2) {
             const endYear = targetStartYear + Math.min(endOff, ceiling - targetStartYear - 1);
             const set = setEnd(series, target.anchor.id, timePointYear(endYear), cal);
@@ -864,21 +800,16 @@ describe('seed=31003 — anchor series op∘inverse-op: setEnd / changeStart rou
               expect(cleared.ok).toBe(true);
               if (cleared.ok) {
                 assertSeries(cleared.series);
-                // op ∘ inverse-op: the (id,start,end) projection is restored.
                 expect(JSON.stringify(projOf(cleared.series))).toBe(beforeProj);
               }
             }
           }
 
-          // --- changeStart(move) ∘ changeStart(back) round-trip ---
-          // Move the target start to a fresh year well above every existing start
-          // (no collision → it lands as a new top), then move it back to its
-          // original year (also collision-free → original start set recovered).
+          // 開始年を、既存のどれとも重ならない新しい年へ移してから戻す。
           const freshYear = (sorted[sorted.length - 1] ?? 0) + 500 + (pick % 100);
           const moved = changeStart(series, target.anchor.id, timePointYear(freshYear), cal);
           if (moved.ok) {
             assertSeries(moved.series);
-            // The moved anchor's start is now the fresh year.
             const movedEntry = moved.series.entries.find((e) => e.anchor.id === target.anchor.id);
             expect(movedEntry).toBeDefined();
             if (movedEntry) {
@@ -893,9 +824,7 @@ describe('seed=31003 — anchor series op∘inverse-op: setEnd / changeStart rou
             expect(back.ok).toBe(true);
             if (back.ok) {
               assertSeries(back.series);
-              // op ∘ inverse-op on the start SET (ids preserved; ordering restored).
               expect(startSetOf(back.series)).toEqual(beforeStartSet);
-              // The target anchor id survived the round-trip with its original start.
               const restored = back.series.entries.find((e) => e.anchor.id === target.anchor.id);
               expect(restored).toBeDefined();
               if (restored) {
@@ -909,8 +838,6 @@ describe('seed=31003 — anchor series op∘inverse-op: setEnd / changeStart rou
     );
   });
 });
-
-// --- (Z1) SPLIT vertexRemap soundness ----------------------------------------
 
 describe('seed=31004 — split vertexRemap is sound (FR-95 旧→新頂点対応写像)', () => {
   it('every remap entry keys an old target vertex and maps to a minted new vertex at the same quantized coord', () => {
@@ -933,8 +860,7 @@ describe('seed=31004 — split vertexRemap is sound (FR-95 旧→新頂点対応
           ids: idPorts(),
         });
         const postStore = createVertexStore([...store.byId.values(), ...proposal.vertices]);
-        // 新しく採番した頂点 = 統合した頂点のうち、元の頂点表になかった id（座標の変わらない元の
-        // 頂点は id と実体をそのまま使うので、統合した頂点に元の id も混じる。B136）。
+        // 新しい頂点は、元の頂点表に無かったidのものだけを数える。
         const newVertexIds = new Set<VertexId31004>(
           proposal.vertices.filter((v) => !store.byId.has(v.id)).map((v) => v.id),
         );
@@ -945,8 +871,7 @@ describe('seed=31004 — split vertexRemap is sound (FR-95 旧→新頂点対応
           newVertexIds,
           remap: proposal.vertexRemap,
         });
-        // 座標の変わらない元の頂点は元の id のまま各片が参照する: 各片が参照する id のうち元の
-        // 表にあるものは、元の頂点と同じ座標を持つ（作り直していない）。
+        // 各片が元のidを参照するときは、元の頂点そのものを使う。
         const cited = new Set<VertexId31004>([
           ...proposal.inheritorShape.rings.flatMap((r) => r.vertexIds),
           ...proposal.newFeatures[0]!.shape.rings.flatMap((r) => r.vertexIds),
@@ -956,9 +881,8 @@ describe('seed=31004 — split vertexRemap is sound (FR-95 旧→新頂点対応
           if (old === undefined) continue;
           expect(postStore.byId.get(id)).toBe(old);
         }
-        // 使い回すのは「量子化の目盛りの上にあり、同じ座標の別の元の頂点が無い」頂点だけ（目盛りの外の
-        // 頂点は作り直す。探索 explore-r1 の赤）。remap のキーは、残った元の頂点のうち使い
-        // 回さなかったもの。
+        // 使い回すのは、量子化の目盛りの上にあり、同じ座標の別の元の頂点が無いものだけ。
+        // remapのキーは、使い回さなかった元の頂点である。
         const keyCount = new Map<string, number>();
         for (const id of leafVertexIds31004(feature)) {
           const k = coordKey31004(store.byId.get(id)!.coordinate);
@@ -982,8 +906,6 @@ describe('seed=31004 — split vertexRemap is sound (FR-95 旧→新頂点対応
   });
 });
 
-// --- (Z2) MERGE vertexRemap soundness (leaf-only union) ----------------------
-
 describe('seed=31004 — leaf-only merge vertexRemap is sound (FR-95)', () => {
   it('a leaf-only union remap maps surviving old target vertices to nextVertices at the same quantized coord', () => {
     fc.assert(
@@ -992,8 +914,7 @@ describe('seed=31004 — leaf-only merge vertexRemap is sound (FR-95)', () => {
         fc.double({ min: 20, max: 50, noNaN: true }),
         fc.double({ min: 1, max: 6, noNaN: true }), // small overlap so the union fuses a shared edge.
         (w, h, overlap) => {
-          // Two boxes that ABUT/overlap on a shared vertical edge so the union keeps
-          // most corners (giving a non-trivial remap) yet fuses the seam.
+          // 2つの箱を重ねて統合し、継ぎ目が消える形にする。
           const bA = box(0, w, 0, h);
           const bB = box(w - overlap, 2 * w - overlap, 0, h);
           const verts: Vertex[] = [];
@@ -1025,8 +946,7 @@ describe('seed=31004 — leaf-only merge vertexRemap is sound (FR-95)', () => {
           const mp = res.proposal;
           expect(mp.mergeKind).toBe(MERGE_KIND_21003.LeafOnly);
 
-          // The minted-new vertices are exactly those present in nextVertices but not
-          // in the OLD store (the leaf-only union rebuilds the result leaf's vertices).
+          // 新しい頂点は、統合後の頂点表にあって元の表に無いものだけを数える。
           const newVertexIds = new Set<VertexId31004>();
           for (const [id] of mp.nextVertices.byId) {
             if (!store.byId.has(id)) newVertexIds.add(id);
@@ -1042,9 +962,7 @@ describe('seed=31004 — leaf-only merge vertexRemap is sound (FR-95)', () => {
             newVertexIds,
             remap: mp.vertexRemap,
           });
-          // 座標の変わらない元の頂点は、元の id とオブジェクトのまま結果地物が参照する（B136）:
-          // 結果地物が参照する id のうち元のテーブルにあるものは、元のオブジェクトそのものである。2
-          // つの箱の外側の 4 角は必ず残る。
+          // 結果地物が元のidを参照するときは、元の頂点そのものを使う。
           const result = mp.nextFeatures.find((f) => f.id === mp.resultFeatureId);
           expect(result?.kind).toBe('leaf');
           if (result?.kind !== 'leaf') return;
@@ -1056,8 +974,7 @@ describe('seed=31004 — leaf-only merge vertexRemap is sound (FR-95)', () => {
           for (const id of cited) {
             const old = store.byId.get(id);
             if (old === undefined) continue;
-            // 再利用された頂点は元のオブジェクトそのもので、量子化の目盛りの上にある（目盛りの外の
-            // オブジェクトは作り直す）。
+            // 再利用した頂点は元のもので、量子化の目盛りの上にある。
             expect(mp.nextVertices.byId.get(id)).toBe(old);
             expect(onGrid(old)).toBe(true);
           }
@@ -1108,7 +1025,6 @@ describe('seed=31004 — leaf-only merge vertexRemap is sound (FR-95)', () => {
         });
         expect(res.status).toBe(MERGE_STATUS.Proposal);
         if (res.status !== MERGE_STATUS.Proposal) return;
-        // AggregateOnly merges do NOT rebuild geometry → the remap is empty.
         expect(res.proposal.vertexRemap.size).toBe(0);
       }),
       { seed: SEED_31004, numRuns: RUNS_31004 },
@@ -1125,8 +1041,7 @@ describe('seed=31004 — remap-driven selection stays valid across edit chains (
         checkWorldInvariants(sw.world);
 
         const assertSelectionValid = () => {
-          // Every selected id resolves to a LIVE vertex AND is cited by some leaf
-          // (selection must point at a real, referenced vertex — never dangle).
+            // 選んだ頂点は実在し、どれかの末端地物が参照していなければならない。
           const cited = new Set<VertexId31004>();
           for (const leaf of sw.world.features) {
             for (const ring of leaf.shape.rings) for (const vid of ring.vertexIds) cited.add(vid);
@@ -1142,7 +1057,6 @@ describe('seed=31004 — remap-driven selection stays valid across edit chains (
           if (cmd.t === 'undo') {
             const prior = stack.pop();
             if (prior === undefined) continue;
-            // undo ∘ op == identity over the COUPLED (world + selection) value.
             sw = prior;
             checkWorldInvariants(sw.world);
             assertSelectionValid();
@@ -1152,7 +1066,6 @@ describe('seed=31004 — remap-driven selection stays valid across edit chains (
           if (cmd.t === 'selectRing') {
             if (sw.world.features.length === 0) continue;
             const leaf = sw.world.features[cmd.leafPick % sw.world.features.length]!;
-            // Select every vertex of the leaf's first (outer) ring.
             const sel = new Set<VertexId31004>(sw.selected);
             const outer = leaf.shape.rings[0];
             if (outer) for (const vid of outer.vertexIds) sel.add(vid);
@@ -1161,8 +1074,7 @@ describe('seed=31004 — remap-driven selection stays valid across edit chains (
             continue;
           }
 
-          // A real edit: snapshot the coupled value (purity + undo), apply, then
-          // carry the selection forward through the op's remap.
+          // 編集前の姿を控え、選択は頂点の対応で先へ運ぶ。
           const before = sw;
           const beforeWorldCopy: World = {
             features: before.world.features.slice(),
@@ -1171,10 +1083,8 @@ describe('seed=31004 — remap-driven selection stays valid across edit chains (
           const beforeSelCopy = new Set(before.selected);
           const { next, remap } =
             cmd.t === 'split' ? selSplit(before.world, cmd) : selMerge(before.world, cmd);
-          // Op purity: the prior world value is untouched.
           expect(worldsIdentical(before.world, beforeWorldCopy)).toBe(true);
           if (next === before.world) {
-            // No-op (not splittable / not mergeable). Selection unchanged.
             sw = before;
             assertSelectionValid();
             continue;
@@ -1187,7 +1097,6 @@ describe('seed=31004 — remap-driven selection stays valid across edit chains (
           assertSelectionValid();
           expect(sw.world.features.length).toBeGreaterThanOrEqual(1);
 
-          // REAL persistence round-trip after EVERY op (serialize → parse → deser).
           const project = worldToProject(sw.world);
           const reloaded = saveThenLoad(project);
           expect(reloaded).toBeDefined();
@@ -1200,8 +1109,6 @@ describe('seed=31004 — remap-driven selection stays valid across edit chains (
     );
   });
 });
-
-// --- (Z4) remap DETERMINISM (op == op over the coordinate relation) ----------
 
 describe('seed=31004 — split vertexRemap is deterministic (op == op over the coord relation)', () => {
   it('two independent split proposals on the same target+line yield the same old-id keyset + old→new coord map', () => {
@@ -1230,18 +1137,16 @@ describe('seed=31004 — split vertexRemap is deterministic (op == op over the c
         const store1 = createVertexStore([...store.byId.values(), ...p1.vertices]);
         const store2 = createVertexStore([...store.byId.values(), ...p2.vertices]);
 
-        // Same SET of old-id keys (the new vertex ids differ; old keys must not).
+        // 新しい頂点のidは違っても、元のidの集まりは同じでなければならない。
         const keys1 = [...p1.vertexRemap.keys()].sort();
         const keys2 = [...p2.vertexRemap.keys()].sort();
         expect(keys1).toEqual(keys2);
 
-        // Same old→new COORDINATE relation: for each old key, the mapped new vertex
-        // sits at the identical quantized coordinate in both runs.
+        // 元のidごとに、対応先の座標も2回とも同じでなければならない。
         for (const oldId of p1.vertexRemap.keys()) {
           const n1 = store1.byId.get(p1.vertexRemap.get(oldId)!)!;
           const n2 = store2.byId.get(p2.vertexRemap.get(oldId)!)!;
           expect(coordKey31004(n1.coordinate)).toBe(coordKey31004(n2.coordinate));
-          // And it equals the old vertex's own coordinate (the FR-95 continuation).
           const ov = store.byId.get(oldId)!;
           expect(coordKey31004(n1.coordinate)).toBe(coordKey31004(ov.coordinate));
         }
@@ -1255,13 +1160,12 @@ describe('seed=41001 — seam-straddling split: valid + finite + area-preserving
   it('a leaf centered on/near ±180° is split by a cut on the opposite replica; both sides hold', () => {
     fc.assert(
       fc.property(
-        // Centers chosen to land ON and AROUND the seam, plus a control off-seam.
+        // 中心は継ぎ目の上・近くに置き、離れたものも混ぜる。
         fc.constantFrom(180, 179.5, -179.5, -180, 175, -175, 90, 0),
         fc.double({ min: 6, max: 30, noNaN: true }), // halfW (keep box < 180° wide).
         fc.double({ min: 8, max: 40, noNaN: true }), // height.
         fc.boolean(),
         fc.boolean(),
-        // Replica turns for the CUT longitude: draw the cut on the +360 / -360 copy.
         fc.constantFrom(-1, 0, 1),
         (centerLon, halfW, h, leftHole, rightHole, replicaTurns) => {
           const { feature, store, trueFilled } = seamLeaf({
@@ -1271,17 +1175,15 @@ describe('seed=41001 — seam-straddling split: valid + finite + area-preserving
             leftHole,
             rightHole,
           });
-          // The cut is a vertical line through the box center, drawn on a chosen
-          // ±360° replica (replicaTurns). The split must seam-anchor it back onto the
-          // target's branch (anchorLonToRef) for the boolean op to see the overlap.
+          // 切り線は箱の中心を通る縦線で、±360°ずらした写しの上に引くことがある。
+          // ずらして引いても、対象の側へ寄せて重なりを見なければならない。
           const cutLon = centerLon + replicaTurns * 360;
           const line = createOpenKnifeLine([
             createCoordinate(cutLon, -h),
             createCoordinate(cutLon, h),
           ]);
           const res = checkSplittable(feature, store, line);
-          // A vertical cut through the box center pierces outer→outer, so it must be
-          // splittable regardless of which replica the line was drawn on (R3).
+          // 中心を通る縦線は、写しのどちらに引いても切れるはずである。
           expect(res.status).toBe(SPLIT_CHECK_STATUS.Splittable);
           if (res.status !== SPLIT_CHECK_STATUS.Splittable) return;
 
@@ -1290,19 +1192,17 @@ describe('seed=41001 — seam-straddling split: valid + finite + area-preserving
             expect(isMultiPolygonValid(side.area)).toBe(true);
             expect(sideArea(side)).toBeGreaterThan(0);
           }
-          // Area preservation: the two sides sum to the leaf's true filled area.
-          // (sideArea uses planar shoelace, matching trueFilled's planar product.)
+          // 2片の面積の和が、元の地物の面積と合うことを見る。
           const sum = sideArea(res.pieces[0]!) + sideArea(res.pieces[1]!);
           expect(Math.abs(sum - trueFilled) / trueFilled).toBeLessThan(1e-3);
 
-          // op == op: prepareSplit(...).result reproduces checkSplittable's sides exactly.
+          // prepareSplit の結果が、checkSplittable の2片と一致することも見る。
           const exec = prepareSplit(feature, store, line).result;
           expect(exec).toBeDefined();
           if (exec === undefined) return;
           expect(JSON.stringify(exec.pieces[0]!.area)).toBe(JSON.stringify(res.pieces[0]!.area));
           expect(JSON.stringify(exec.pieces[1]!.area)).toBe(JSON.stringify(res.pieces[1]!.area));
 
-          // Rebuilt shapes alternate (the minted vertices are folded representatives).
           const proposal = assembleSplitProposal({
             target: feature,
             store: store.byId,
@@ -1315,7 +1215,6 @@ describe('seed=41001 — seam-straddling split: valid + finite + area-preserving
           expect(isAlternationValid(proposal.newFeatures[0]!.shape)).toBe(true);
           for (const v of proposal.vertices) {
             expect(Number.isFinite(v.coordinate.lon) && Number.isFinite(v.coordinate.lat)).toBe(true);
-            // Minted vertices are stored as representatives (lon ∈ [-180,180)).
             expect(v.coordinate.lon).toBeGreaterThanOrEqual(-180);
             expect(v.coordinate.lon).toBeLessThan(180);
           }
@@ -1346,7 +1245,6 @@ describe('seed=41001 — seam split-then-merge-back (op ∘ inverse-op recovers 
           const res = checkSplittable(feature, store, line);
           if (res.status !== SPLIT_CHECK_STATUS.Splittable) return;
 
-          // Direct geometric inverse on the split's own (already aligned) areas.
           const reunited = union(res.pieces[0]!.area, res.pieces[1]!.area);
           expect(isOk(reunited)).toBe(true);
           if (!isOk(reunited)) return;
@@ -1386,8 +1284,7 @@ describe('seed=41001 — seam split-then-merge-back (op ∘ inverse-op recovers 
             const rawMerged = resolveLeafShape(result.shape, mp.nextVertices);
             expect(rawMerged).toBeDefined();
             if (rawMerged) {
-              // Seam-align before validity/area (consumer contract): a straddling
-              // merged band is only valid/measurable once anchored onto one branch.
+              // 継ぎ目をまたぐ統合結果は、片側へ寄せてからでないと正しさと面積を測れない。
               const merged = alignMultiPolygon41001(
                 rawMerged,
                 referenceLonForMultiPolygon41001(rawMerged),
@@ -1395,7 +1292,6 @@ describe('seed=41001 — seam split-then-merge-back (op ∘ inverse-op recovers 
               expect(isMultiPolygonValid(merged)).toBe(true);
               expect(everyCoordFinite(merged)).toBe(true);
               const mergedArea = mpFilled41001(merged);
-              // Merge-back recovers the original filled area within quantization.
               expect(Math.abs(mergedArea - trueFilled) / trueFilled).toBeLessThan(2e-3);
             }
             for (const ring of result.shape.rings) {
@@ -1419,19 +1315,15 @@ describe('seed=41001 — seam leaf-only merge of representatives unions into one
   it('two seam-adjacent leaves (stored as representatives) merge to one alternation-valid leaf', () => {
     fc.assert(
       fc.property(
-        // A pair of boxes that overlap across the seam: left box ends at +180, right
-        // box starts before +180 and extends PAST it (= −180 representative). Their
-        // union is one continuous band straddling the antimeridian.
+        // 左の箱は+180°で終わり、右の箱は+180°を越えて伸びる。
+        // 2つは継ぎ目をまたいで重なり、1つの帯になる。
         fc.double({ min: 4, max: 20, noNaN: true }),
         fc.double({ min: 8, max: 30, noNaN: true }),
-        // overlap fraction of w, kept strictly inside (0,1) so the right box always
-        // straddles the seam (right edge 180 − overlap + w > 180) AND truly overlaps
-        // the left box — the union width is then exactly 2w − overlap.
+        // 重なりの割合は0と1の間に保つ。右の箱が継ぎ目をまたぎ、左の箱と重なるため。
+        // 統合後の幅は 2w − overlap になる。
         fc.double({ min: 0.2, max: 0.8, noNaN: true }),
         (w, h, fracOverlap) => {
           const overlap = w * fracOverlap;
-          // Left box: [180 - w, 180]; right box: [180 - overlap, 180 - overlap + w]
-          // so they OVERLAP by `overlap` straddling the seam at 180.
           const left = seamLeaf({ centerLon: 180 - w / 2, halfW: w / 2, h, leftHole: false, rightHole: false });
           const rightCenter = 180 - overlap + w / 2;
           const right = seamLeaf({ centerLon: rightCenter, halfW: w / 2, h, leftHole: false, rightHole: false });
@@ -1447,7 +1339,6 @@ describe('seed=41001 — seam leaf-only merge of representatives unions into one
             propertyDecision: propertyNew({ attributes: ATTRS, color: COLOR }),
             ids: idPorts(),
           });
-          // Two overlapping seam-adjacent boxes union into one piece — must succeed.
           expect(res.status).toBe(MERGE_STATUS.Proposal);
           if (res.status !== MERGE_STATUS.Proposal) return;
           const p = res.proposal;
@@ -1458,13 +1349,10 @@ describe('seed=41001 — seam leaf-only merge of representatives unions into one
             const rawMp = resolveLeafShape(result.shape, p.nextVertices);
             expect(rawMp).toBeDefined();
             if (rawMp) {
-              // Seam-align before validity/area: the merged band straddles the seam,
-              // so its raw representative shape is only valid/measurable once anchored
-              // onto one ±360° branch (the consumer's contract, same as resolve/union).
+              // 継ぎ目をまたぐ統合結果は、片側へ寄せてからでないと正しさと面積を測れない。
               const mp = alignMultiPolygon41001(rawMp, referenceLonForMultiPolygon41001(rawMp));
               expect(isMultiPolygonValid(mp)).toBe(true);
               expect(everyCoordFinite(mp)).toBe(true);
-              // Every stored vertex is a representative (lon ∈ [-180,180)).
               for (const ring of result.shape.rings) {
                 for (const vid of ring.vertexIds) {
                   const v = p.nextVertices.byId.get(vid);
@@ -1475,8 +1363,7 @@ describe('seed=41001 — seam leaf-only merge of representatives unions into one
                   }
                 }
               }
-              // Area: union of two overlapping w×h boxes overlapping by `overlap`
-              // in lon = (2w − overlap) × h. The seam fold must NOT scatter them.
+              // 面積は (2w − overlap) × h になるはずで、継ぎ目で散らばってはいけない。
               const expected = (2 * w - overlap) * h;
               const got = mpFilled41001(mp);
               expect(Math.abs(got - expected) / expected).toBeLessThan(5e-3);
