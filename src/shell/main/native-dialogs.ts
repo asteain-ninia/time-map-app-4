@@ -5,6 +5,8 @@
 //
 // E2E では画面を出さず、環境変数で渡されたパスを返す。本番ではどちらも null。
 
+import { SHELL_MAIN_STRINGS } from './strings';
+
 /** {@link createNativeDialogs} の結果。 */
 export interface NativeDialogs {
   showSaveDialog: (defaultPath?: string) => Promise<string | undefined>;
@@ -54,7 +56,7 @@ export interface NativeDialogOptions<W> {
 
 const PROJECT_FILTERS: FileFilter[] = [{ name: 'gimoza', extensions: ['gimoza'] }];
 // 地図画像の差し替え用フィルタ。レンダラー側の検査で許可する形式だけを含める。
-const IMAGE_FILTERS: FileFilter[] = [{ name: 'image', extensions: ['png', 'jpg', 'jpeg'] }];
+const IMAGE_FILTERS: FileFilter[] = [{ name: SHELL_MAIN_STRINGS.imageFilterName, extensions: ['png', 'jpg', 'jpeg'] }];
 
 /**
  * 前に使ったフォルダを開かせるための `defaultPath`。
