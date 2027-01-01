@@ -15,7 +15,10 @@ import type { FeatureId, ShapeToolIdPorts } from '../../domain/ids';
 import type { CarryAcrossAbsence } from '../../domain/affiliation/parent-carry';
 import type { VertexReuseCheck } from '../../domain/vertex-reuse';
 import { createColorInfo, createBasicAttributes, envelopeOfPeriods } from '../../domain/attributes';
-import { featuresWithDestination } from '../../domain/affiliation/index';
+import { affiliationRejectMessage, destinationCandidateFeatures, featuresWithDestination } from '../../domain/affiliation/index';
+import { buildForest, descendantIds } from '../../domain/hierarchy/forest';
+import { mergeParentVerdict } from '../../domain/merge/candidates';
+import type { ParentTreePickerProps } from '../reparent/ParentTreePicker';
 import { displayedFeatures } from '../../domain/hierarchy/sole-direct-domain';
 import {
   MERGE_STATUS,
@@ -140,6 +143,10 @@ export interface MergeConfirmOptions {
   readonly endWithChildren?: boolean;
 }
 
+export type MergeParentTree = Pick<ParentTreePickerProps, 'features' | 'absentIds' | 'eligibility'>;
+
+const EMPTY_PARENT_TREE: MergeParentTree = { features: [], absentIds: new Set(), eligibility: () => null };
+
 export interface UseMergeToolState {
   readonly flow: MergeFlow;
   readonly targetIds: readonly FeatureId[];
@@ -155,6 +162,7 @@ export interface UseMergeToolState {
    * `absent` を付けて後ろに並べる。
    */
   readonly parentCandidates: readonly MergeParentCandidate[];
+  readonly parentTree: MergeParentTree;
   /** プロパティを引き継ぐ地物の候補。ダイアログを開いているときだけ入る。 */
   readonly propertyCandidates: readonly MergeCandidate[];
   /** 持ち越しているダイアログの選択。重なりの解決から戻った場合は対象がすべて替わるまで。 */
@@ -285,14 +293,23 @@ export function useMergeTool<S>(options: UseMergeToolOptions<S>): UseMergeTool {
   );
 
   // ダイアログに出す候補。開いているときだけ求める。
-  const parentCandidates = useMemo<readonly MergeParentCandidate[]>(() => {
-    if (flow !== MERGE_FLOW.Choosing) return [];
+  const { parentCandidates, parentTree } = useMemo(() => {
+    if (flow !== MERGE_FLOW.Choosing) return { parentCandidates: [], parentTree: EMPTY_PARENT_TREE };
     const recorded = resolveRecordedFeatures?.();
-    return allowedMergeParentCandidates(
-      resolveFeatures(),
-      targetIds,
-      recorded === undefined ? [] : absentAggregates(recorded),
-    );
+    const absent = recorded === undefined ? [] : absentAggregates(recorded);
+    const features = resolveFeatures();
+    const candidateFeatures = destinationCandidateFeatures(features, absent);
+    const forest = buildForest(candidateFeatures);
+    const descendants = new Map(targetIds.map(id => [id, new Set(descendantIds(forest, id))] as const));
+    const tree: MergeParentTree = {
+      features: candidateFeatures,
+      absentIds: new Set(absent.map(f => f.id)),
+      eligibility: id => {
+        const verdict = mergeParentVerdict(forest, targetIds, id, descendants);
+        return verdict.ok ? null : affiliationRejectMessage(verdict.reason);
+      },
+    };
+    return { parentCandidates: allowedMergeParentCandidates(features, targetIds, absent), parentTree: tree };
   }, [flow, targetIds, resolveFeatures, resolveRecordedFeatures, liveRevision]);
 
   const propertyCandidates = useMemo<readonly MergeCandidate[]>(() => {
@@ -451,6 +468,7 @@ export function useMergeTool<S>(options: UseMergeToolOptions<S>): UseMergeTool {
     message: message ?? blockedReason,
     canConfirm,
     parentCandidates,
+    parentTree,
     propertyCandidates,
     carriedChoice,
     start,

@@ -51,6 +51,7 @@ import { TOOL_ID } from '../shell/tools';
 import { formatThisTime, formatTimePoint } from '../timeline/time-display';
 
 import type { ReparentEmptiedNotice } from './carry-notice';
+import { CreateParentFields } from './CreateParentFields';
 import { ParentTreePicker } from './ParentTreePicker';
 import { REPARENT_STRINGS, REPARENT_TEXT } from './strings';
 import type { ReparentCarriedChoice } from './useReparentTool';
@@ -750,61 +751,27 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
               {REPARENT_STRINGS.parentCreate}
             </label>
             {choice === REPARENT_CHOICE.Create && (
-              <div className="reparent-options-dialog__branch">
-                <input
-                  type="text"
-                  className="reparent-options-dialog__text"
-                  data-testid="reparent-parent-create-name"
-                  aria-label={REPARENT_STRINGS.parentCreateNameLabel}
-                  placeholder={REPARENT_STRINGS.parentCreateNameLabel}
-                  value={newName}
-                  onChange={(e) => setNewName(e.target.value)}
-                />
-                <input
-                  type="text"
-                  className="reparent-options-dialog__text"
-                  data-testid="reparent-parent-create-kind"
-                  aria-label={REPARENT_STRINGS.parentCreateKindLabel}
-                  placeholder={REPARENT_STRINGS.parentCreateKindLabel}
-                  value={newKindLabel}
-                  onChange={(e) => setNewKindLabel(e.target.value)}
-                />
-                <fieldset className="reparent-options-dialog__terminal">
-                  <legend>{REPARENT_STRINGS.parentCreateTerminalHeading}</legend>
-                  <label className="reparent-options-dialog__choice">
-                    <input
-                      type="radio"
-                      name="reparent-create-terminal"
-                      data-testid="reparent-create-terminal-top"
-                      checked={terminalTop}
-                      onChange={() => setTerminalTop(true)}
-                    />
-                    {REPARENT_STRINGS.parentCreateTerminalTop}
-                  </label>
-                  <label className="reparent-options-dialog__choice">
-                    <input
-                      type="radio"
-                      name="reparent-create-terminal"
-                      data-testid="reparent-create-terminal-under"
-                      checked={!terminalTop}
-                      onChange={() => setTerminalTop(false)}
-                    />
-                    {REPARENT_STRINGS.parentCreateTerminalUnder}
-                  </label>
-                  {!terminalTop && (
-                    <ParentTreePicker
-                      features={candidateFeatures}
-                      absentIds={absentIds}
-                      thisTime={thisTime}
-                      eligibility={eligibility}
-                      value={terminalParentId}
-                      onChange={setTerminalParentId}
-                      testIdPrefix="reparent-create-terminal-pick"
-                      label={REPARENT_STRINGS.parentExistingPickLabel}
-                    />
-                  )}
-                </fieldset>
-              </div>
+              <CreateParentFields
+                prefix="reparent"
+                name={newName}
+                kindLabel={newKindLabel}
+                top={terminalTop}
+                onNameChange={setNewName}
+                onKindChange={setNewKindLabel}
+                onTopChange={setTerminalTop}
+                picker={
+                  <ParentTreePicker
+                    features={candidateFeatures}
+                    absentIds={absentIds}
+                    thisTime={thisTime}
+                    eligibility={eligibility}
+                    value={terminalParentId}
+                    onChange={setTerminalParentId}
+                    testIdPrefix="reparent-create-terminal-pick"
+                    label={REPARENT_STRINGS.parentExistingPickLabel}
+                  />
+                }
+              />
             )}
 
             <label className="reparent-options-dialog__choice">

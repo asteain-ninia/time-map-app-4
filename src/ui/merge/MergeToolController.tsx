@@ -512,6 +512,7 @@ function ChoosingDialog({
       historyTargets={targetIds}
       at={at}
       parentCandidates={merge.parentCandidates}
+      parentTree={merge.parentTree}
       propertyCandidates={merge.propertyCandidates}
       buildNewProperties={merge.buildNewProperties}
       {...(parentAbsenceNotice === undefined

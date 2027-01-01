@@ -47,6 +47,7 @@ import {
 } from './MergeToolController';
 import type { ScreenToWorld, FeatureAtPoint, ResolveShapes } from '../shell/tool-ports';
 import { MergeOptionsDialog } from './MergeOptionsDialog';
+import type { MergeParentTree } from './useMergeTool';
 import { mergeLaterNotice, type MergeLaterNotice } from './merge-later-anchors-notice';
 import { aggregate, history, leafTile } from '../../domain/deletion/fixtures';
 import { getCalendar } from '../../domain/time/calendar';
@@ -59,6 +60,7 @@ import { childIdsIn } from '../../domain/hierarchy/fixtures-existence';
 
 const color = createColorInfo(true, '#90caf9', '#ffb300', '#0d47a1');
 const ANCHOR = timePointYear(1000);
+const EMPTY_PARENT_TREE: MergeParentTree = { features: [], absentIds: new Set(), eligibility: () => null };
 
 /**
  * Two edge-adjacent leaves (the merge targets) PLUS one separate top-level aggregate
@@ -319,6 +321,8 @@ describe('MergeOptionsDialog — FR-52 上位領域・属性継承元の選択�
     const newParent = proposal.snapshot.nextFeatures.find((f) => f.id === result.parentId);
     expect(newParent?.kind).toBe('aggregate');
     expect(newParent?.attributes.name).toBe('新しい連邦');
+    expect(newParent?.kindLabel).toBeUndefined();
+    expect(newParent?.parentId).toBeUndefined();
   });
 
   it('引き継ぎ元に 2 番目の対象を選ぶと結果プロパティがその対象になる (propertyInherit 経路)', () => {
@@ -382,6 +386,7 @@ describe('MergeOptionsDialog — 共有モーダル a11y (useModalKeydown, revie
     });
     return render(
       <MergeOptionsDialog
+        parentTree={EMPTY_PARENT_TREE}
         at={timePointYear(1200)}
         parentCandidates={CANDIDATES}
         propertyCandidates={CANDIDATES}
@@ -451,6 +456,7 @@ describe('MergeOptionsDialog — 親が後の年に居なくなる予告（B146�
     const notice = vi.fn((id: FeatureId) => (id === asFeatureId('leaf-a') ? '上位領域「leaf-a」は1600年で終了して存在しなくなるため、その年も所属先にこの上位領域を指定している地物は最上位になります' : null));
     render(
       <MergeOptionsDialog
+        parentTree={EMPTY_PARENT_TREE}
         at={timePointYear(1200)}
         parentCandidates={CANDIDATES}
         propertyCandidates={CANDIDATES}
@@ -481,6 +487,7 @@ describe('MergeOptionsDialog — 置き場が集約地物と直轄領に変わ�
   function renderWith(onConfirm = vi.fn(), at = timePointYear(1200)) {
     render(
       <MergeOptionsDialog
+        parentTree={EMPTY_PARENT_TREE}
         at={at}
         parentCandidates={CANDIDATES}
         propertyCandidates={CANDIDATES}
@@ -583,6 +590,7 @@ describe('MergeOptionsDialog — 自動で消える上位領域の予告', () =>
     );
     render(
       <MergeOptionsDialog
+        parentTree={EMPTY_PARENT_TREE}
         at={timePointYear(1200)}
         parentCandidates={CANDIDATES}
         propertyCandidates={CANDIDATES}
@@ -620,6 +628,7 @@ describe('MergeOptionsDialog — 結合で消える地物の後の年の錨（B2
   it('後の年の錨の一覧の行と、消える地物が結合した年で終わることを言う 1 文を出す。扱いは選ばせない', () => {
     render(
       <MergeOptionsDialog
+        parentTree={EMPTY_PARENT_TREE}
         at={timePointYear(1200)}
         parentCandidates={CANDIDATES}
         propertyCandidates={CANDIDATES}
@@ -642,6 +651,7 @@ describe('MergeOptionsDialog — 結合で消える地物の後の年の錨（B2
   it('結果地物が引き継ぐ変化の行を別の欄に出し、結合した年で終わることを言う 1 文は 1 回だけ出す', () => {
     const dialog = (laterAnchorLines: readonly string[]) => (
       <MergeOptionsDialog
+        parentTree={EMPTY_PARENT_TREE}
         at={timePointYear(1200)}
         parentCandidates={CANDIDATES}
         propertyCandidates={CANDIDATES}
@@ -667,6 +677,7 @@ describe('MergeOptionsDialog — 結合で消える地物の後の年の錨（B2
   it('断りがあるときは、上位領域を選んでも、確定した後のことを言う文と直轄領の名前の欄を出さない', () => {
     const dialog = (refusal: string | undefined) => (
       <MergeOptionsDialog
+        parentTree={EMPTY_PARENT_TREE}
         at={timePointYear(1200)}
         parentCandidates={[{ featureId: asFeatureId('p'), displayName: '国 P', absent: true }]}
         propertyCandidates={CANDIDATES}
@@ -691,6 +702,7 @@ describe('MergeOptionsDialog — 結合で消える地物の後の年の錨（B2
   it('後の年の錨が無ければ、欄ごと出さない', () => {
     render(
       <MergeOptionsDialog
+        parentTree={EMPTY_PARENT_TREE}
         at={timePointYear(1200)}
         parentCandidates={CANDIDATES}
         propertyCandidates={CANDIDATES}
@@ -747,6 +759,7 @@ describe('B1303: 同文の予告を別の行として保つ', () => {
     const sameLine = '「同じ国」には、3500年からの歴史の錨があります。';
     const nextLine = '「同じ国」には、3600年からの歴史の錨があります。';
     const dialog = (lines: readonly string[]) => <MergeOptionsDialog
+        parentTree={EMPTY_PARENT_TREE}
       at={timePointYear(1200)}
       parentCandidates={candidates}
       propertyCandidates={candidates}
@@ -808,6 +821,7 @@ it('B1303: 同名の2つの集約地物を結合するとき、実際の予告�
   function Harness(): JSX.Element {
     const [carry, setCarry] = useState<CarryAcrossAbsence>(CARRY_ACROSS_ABSENCE.Carry);
     return <MergeOptionsDialog
+        parentTree={EMPTY_PARENT_TREE}
       at={at}
       parentCandidates={[]}
       propertyCandidates={candidates}
