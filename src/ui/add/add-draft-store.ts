@@ -79,6 +79,9 @@ export class AddDraftStore {
   private fieldsIdentity = {};
   /** 名前の欄のいまの中身。欄が変わるたびに覚えるだけで、購読者には知らせない。 */
   private name = '';
+  private inputChanged = false;
+  readonly inputModified = (modified: boolean): void => { this.inputChanged = modified; };
+  hasModifiedInput(): boolean { return this.prompt !== null && this.inputChanged; }
   readonly fieldsChanged = (name: string): void => {
     this.fieldsIdentity = {};
     this.name = name;

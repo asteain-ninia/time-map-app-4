@@ -8,6 +8,8 @@ import { useStore } from 'zustand';
 import { EditProcessHost, type StartEditProcess } from './EditProcessHost';
 import { readAddDrawingSelectionBaseline, readProjectDrawing, usePausedChange, useProjectDrawing } from './shell/project-drawing';
 import { ImpactConfirmDialog } from './shell/ImpactConfirmDialog';
+import { readHistoryToolInput, useHistoryToolDraftGuard, type HistoryToolInput } from './shell/history-tool-draft';
+import { HistoryToolDraftConfirm } from './shell/HistoryToolDraftConfirm';
 import { activeHeldDrawingTarget, selectionDisplacesDrawing } from './shell/draft-selection';
 
 import { createSessionStore, type MoveTime } from './state/store';
@@ -15,6 +17,7 @@ import { EDIT_MODE, type ToolId } from './state/session';
 import { TOOL_ID, isAddTool } from './shell/tools';
 import {
   APP_STRINGS,
+  DRAFT_DISCARD_STRINGS,
   STATUS_STRINGS,
 } from './shell/strings';
 import { resolveGoverningSeries } from './time/governing-series';
@@ -982,8 +985,23 @@ export function App(): JSX.Element {
       }),
     [store, askBeforeDraftOwnerVanishes],
   );
+  const readHistoryInput = useCallback((): HistoryToolInput | null => {
+    const tool = store.getState().activeTool;
+    if (tool === TOOL_ID.EditKnife || tool === TOOL_ID.EditDrill) {
+      const target = activeHeldDrawingTarget(endHereDrawingTarget.current, tool);
+      const revision = addDraftStore.readReplacementFields();
+      if (target !== null && revision !== null && addDraftStore.hasModifiedInput()) {
+        return { tool, targets: [target.id], revision, held: DRAFT_DISCARD_STRINGS.held(
+          tool === TOOL_ID.EditKnife ? DRAFT_DISCARD_STRINGS.historyCut : DRAFT_DISCARD_STRINGS.historyDrill, true, addDraftStore.typedName(),
+        ) };
+      }
+    }
+    return readHistoryToolInput(store, tool);
+  }, [store, addDraftStore]);
+  const historyToolGuard = useHistoryToolDraftGuard(store, calendar, statusMessageStore, readHistoryInput);
   useUndoRedoCommands({
     askBeforeDraftOwnerVanishes,
+    askBeforeHistoryToolInputVanishes: historyToolGuard.ask,
     historyRef,
     lastCommittedDomainRef,
     store,
@@ -2184,6 +2202,11 @@ export function App(): JSX.Element {
               propertyDraftStatus={propertyDraftStatus}
               closeBulkKindLabel={closeBulkKindLabel}
             />
+            {historyToolGuard.pending !== null && (
+              <HistoryToolDraftConfirm pending={historyToolGuard.pending}
+                onKeep={historyToolGuard.keep} onDiscard={historyToolGuard.discard}
+                onModalChange={toolModalChange('history-tool-draft')} />
+            )}
             <FileOpsController
               store={store}
               propertyDraftStatus={propertyDraftStatus}
