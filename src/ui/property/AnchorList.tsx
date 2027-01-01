@@ -728,6 +728,7 @@ function AnchorIntervalEditor(props: {
           )}
           onConfirm={() => {
             setConfirmingDelete(null);
+            if (confirmingDelete.approvalStillCurrent?.() === false) return;
             onDeleteRefusal(null);
             editing.onDeleteAnchor(buildDeleteAnchorIntent(featureId, anchorId), (message) => {
               if (mountedRef.current) onDeleteRefusal(message);
