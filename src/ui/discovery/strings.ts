@@ -71,6 +71,7 @@ export const ERROR_HANDLING_STRINGS = {
   fallbackTitle: '表示中に問題が発生しました',
   reportHint: REPORT_HINT,
   unexpectedLead: '予期しないエラーが発生しました。',
+  commitContext: '編集の確定処理',
 } as const;
 
 export const DIAGNOSTICS_STRINGS = {

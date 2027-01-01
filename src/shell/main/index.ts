@@ -31,6 +31,7 @@ import {
   pruneDiagnosticLogs,
 } from '../io';
 import type { DiagnosticLogEnv, SaveEnv } from '../io';
+import { errorText } from '../io/write-failure';
 import {
   devToolsBindingEnabled,
   installApplicationMenu,
@@ -422,6 +423,36 @@ function buildDiagnosticLogEnv(): DiagnosticLogEnv {
   };
 }
 
+/** 起動途中では IPC やログの接続が済んでいないこともある。記録と知らせを試みたあと終了する。 */
+async function finishFailedStartup(error: unknown): Promise<void> {
+  try {
+    const cause = (error instanceof Error ? error.stack : undefined) ?? errorText(error);
+    // ログの置き場を作れない場合も、標準エラー出力には残す。
+    console.error(SHELL_MAIN_STRINGS.logStartupFailure, cause);
+    try {
+      await appendDiagnosticLog(diagnosticLogEnv ?? buildDiagnosticLogEnv(), {
+        level: 'error',
+        message: SHELL_MAIN_STRINGS.logStartupFailure,
+        recordedAtMs: Date.now(),
+        context: { cause },
+      });
+    } catch {
+      // ログの置き場も作れない場合がある。知らせと終了を続ける。
+    }
+    if (!isHeadlessRun(HEADLESS_FLAGS)) {
+      try {
+        dialog.showErrorBox(SHELL_MAIN_STRINGS.startupFailureTitle, SHELL_MAIN_STRINGS.startupFailureMessage);
+      } catch {
+        // 知らせも出せない場合がある。終了は下で必ず行う。
+        console.error(SHELL_MAIN_STRINGS.startupFailureMessage);
+      }
+    }
+  } finally {
+    if (SMOKE_TEST) smokeFail(SHELL_MAIN_STRINGS.logStartupFailure);
+    else app.quit();
+  }
+}
+
 function wireIpc(): void {
   const currentPath: CurrentPathRef = {
     get: () => currentDocumentPath,
@@ -605,7 +636,7 @@ function wireApplicationMenu(): void {
 
 // 2 つ目の起動なら、ウィンドウを作らずに終わる。
 if (shouldBootApp) {
-  app.whenReady().then(() => {
+  void app.whenReady().then(() => {
     // 最初のウィンドウより先に、既定のメニューを外す。
     wireApplicationMenu();
     blockSpellCheckDownloads(session.defaultSession);
@@ -617,13 +648,7 @@ if (shouldBootApp) {
         createWindow();
       }
     });
-  }, (error: unknown) => {
-    if (SMOKE_TEST) {
-      smokeFail(`whenReady rejected: ${String(error)}`);
-      return;
-    }
-    app.quit();
-  });
+  }).catch(finishFailedStartup);
 }
 
 // `app.quit()` でも、各ウィンドウの close が来て、未保存の確認を通る。ここでは、終了によるものだと
