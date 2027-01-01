@@ -481,10 +481,11 @@ describe('makeCommand finding5 — split created set includes the new feature', 
     if (result.status !== PROCESS_STATUS.Committed) return;
 
     const cmdResult = result.command.execute(root).result;
-    // 触れた集合は提案の地物（継承先）だけを鍵にするが、新しい地物も `created` に入る。
+    // 新しい地物は `created`、継承先は `survived` に入り、触れた集合はその両方である。
     expect(cmdResult.created.has(newSide.feature.id)).toBe(true);
     expect(cmdResult.survived.has(inheritor.feature.id)).toBe(true);
     expect(cmdResult.created.has(inheritor.feature.id)).toBe(false);
+    expect(cmdResult.touched).toEqual(new Set([inheritor.feature.id, newSide.feature.id]));
     const undoResult = result.command.undo(result.state).result;
     expect(undoResult.deleted.has(newSide.feature.id)).toBe(true);
 
