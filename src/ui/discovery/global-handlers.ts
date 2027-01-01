@@ -51,14 +51,14 @@ export function installGlobalErrorHandlers(
       typeof event === 'object' && event !== null && 'error' in event
         ? (event as { error: unknown }).error
         : event;
-    notify(options, ERROR_ORIGIN.Event, cause, 'window error');
+    notify(options, ERROR_ORIGIN.Event, cause, ERROR_HANDLING_STRINGS.windowErrorContext);
   };
   const onRejection = (event: unknown): void => {
     const cause =
       typeof event === 'object' && event !== null && 'reason' in event
         ? (event as { reason: unknown }).reason
         : event;
-    notify(options, ERROR_ORIGIN.Async, cause, 'unhandled rejection');
+    notify(options, ERROR_ORIGIN.Async, cause, ERROR_HANDLING_STRINGS.unhandledRejectionContext);
   };
 
   target.addEventListener('error', onErrorEvent);

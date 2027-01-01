@@ -56,6 +56,14 @@ describe('installGlobalErrorHandlers (全経路網羅, 教訓 5.6)', () => {
     expect(opts.notifications).toHaveLength(2);
     expect(opts.notifications[0]?.origin).toBe(ERROR_ORIGIN.Event);
     expect(opts.notifications[1]?.origin).toBe(ERROR_ORIGIN.Async);
+    // 操作の要約だけ日本語にする。原因と作中時刻は失わない。
+    const logs = opts.logger.snapshot();
+    const eventLog = logs.find((entry) => entry.context.cause?.includes('sync boom') && !entry.context.cause.includes('async boom'));
+    const asyncLog = logs.find((entry) => entry.context.cause?.includes('async boom'));
+    expect(eventLog?.context.summary).toBe('画面のエラー');
+    expect(asyncLog?.context.summary).toBe('非同期処理の未処理エラー');
+    expect(eventLog?.context.cause).toContain('Error: sync boom');
+    expect(asyncLog?.context.cause).toContain('Error: async boom');
     // both recorded with the作中時刻 context (教訓 5.15)
     expect(opts.logger.snapshot()[0]?.context.contextTime).toBe('前27年');
 
