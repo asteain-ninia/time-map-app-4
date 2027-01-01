@@ -14,6 +14,7 @@ import {
   constrainSetSlide,
   constrainSlide,
   parentContainsSnapCandidate,
+  singleParentContainmentAt,
   decideSnap,
   discardDrag,
   RELEASE_OUTCOME,
@@ -315,11 +316,13 @@ export function createEditSessionPort<S>(deps: EditSessionAdapterDeps<S>): EditS
     // 単独の穴・飛び地では、滑りで止まった後も親の外の頂点が近くにあることがある（FR-89）。
     // 距離順で選ぶ前に外側の候補を除き、内側・境上の候補があればそちらを使う。
     // 共有・集合移動については、従来の移動量と親の再検査をそのまま使う。
-    const containment = neighbours.containment;
-    const snapCandidates = containment !== undefined && neighbours.checkSharedParentSnap !== true &&
+    const containment = neighbours.checkSharedParentSnap !== true &&
       (movingSet === undefined || movingSet.companions.length === 0)
-        ? neighbours.snapCandidates.filter((candidate) => parentContainsSnapCandidate(candidate.position, containment))
-        : neighbours.snapCandidates;
+        ? singleParentContainmentAt(neighbours.containment, neighbours.origin ?? live.start)
+        : undefined;
+    const snapCandidates = containment === undefined
+      ? neighbours.snapCandidates
+      : neighbours.snapCandidates.filter((candidate) => parentContainsSnapCandidate(candidate.position, containment));
     let snap: SnapDecision | null = decideSnap({
       draggedPosition: slid.position,
       candidates: snapCandidates,

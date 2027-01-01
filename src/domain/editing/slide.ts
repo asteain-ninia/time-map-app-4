@@ -551,6 +551,27 @@ function containmentRegions(containment: ParentContainment | undefined): readonl
   return containment.additional === undefined ? [containment] : [containment, ...containment.additional];
 }
 
+/**
+ * 単一頂点も集合移動と同じく、記録された始点で満たしている親の拘束を別々に使う（B173）。
+ * 既に外にある親のために正しい親での動きまで止めない。ただし丸め幅内の外側判定は、
+ * 従来の始点補正の対象なので棄権しない。確定時の輪の検査は変えない。
+ */
+export function singleParentContainmentAt(
+  containment: ParentContainment | undefined,
+  from: WorldCoordinate,
+): ParentContainment | undefined {
+  if (containment === undefined) return undefined;
+  const recorded = quantizeCoordinate(from);
+  const parents = containmentRegions(containment);
+  const active = parents.filter(parent => {
+    const region = regionWithVertex(parent, recorded);
+    return locate(recorded, region) !== POINT_LOCATION.Outside || edgesWithinRounding(recorded, region).length > 0;
+  });
+  if (active.length === parents.length) return containment;
+  const [first, ...additional] = active;
+  return first === undefined ? undefined : { ...first, additional };
+}
+
 function containmentEdges(containment: ParentContainment): readonly BoundaryEdge[] {
   return containment.additional === undefined ? containment.edges : containmentRegions(containment).flatMap((parent) => parent.edges);
 }
@@ -759,10 +780,11 @@ export function constrainSlide(input: SlideInput): SlideResult {
   // 始点と動く先を、先に目盛りへそろえる。-5e-324 のような極端に小さい値が残ると、交差が無いのに
   // 外側と判定され、離れた所へ飛ぶことがある。
   const pressed = quantizeCoordinate(input.start);
+  const containment = singleParentContainmentAt(input.containment, input.origin ?? pressed);
   const startLegal = (p: WorldCoordinate): boolean => isInsideAnyCandidate(p, candidates) === undefined &&
-    (input.containment === undefined || !isOutsideContainment(p, input.containment));
+    (containment === undefined || !isOutsideContainment(p, containment));
   const origin = input.origin === undefined
-    ? undefined : recordedStart(quantizeCoordinate(input.origin), candidates, input.containment, startLegal);
+    ? undefined : recordedStart(quantizeCoordinate(input.origin), candidates, containment, startLegal);
   const start = origin ?? pressed;
   const outside = (p: WorldCoordinate): boolean => isInsideAnyCandidate(p, candidates) === undefined;
   const passage: Passage = { legal: outside, edges, candidates };
@@ -851,7 +873,6 @@ export function constrainSlide(input: SlideInput): SlideResult {
   if (!outside(pos)) pos = start;
 
   // 穴・飛び地の頂点は、親の中にも留める。ほかの面との制限を通した後に行う。
-  const containment = input.containment;
   if (containment !== undefined) {
     // 親の制限で動いた先が別の面の中になったときに、戻る位置。
     const preContainmentPos = pos;
