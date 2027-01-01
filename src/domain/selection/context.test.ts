@@ -55,4 +55,26 @@ describe('vertex-context classification (FR-81, 教訓 5.10)', () => {
     );
     expect(ctx.kind).toBe(CONTEXT_KIND.Unknown);
   });
+  it('共有頂点の最初の持ち主が異なっても全頂点を持つ地物が1件だけならそこを返す', () => {
+    const lookup = { ...ownerLookupFromMap(owners(['A-v0', 'A'], ['shared', 'B'])),
+      uniqueCommonOwnerOf: () => fid('A') };
+    expect(analyzeVertexContext(vidSet('A-v0', 'shared'), lookup)).toEqual({
+      kind: CONTEXT_KIND.Single, ownerFeatureId: fid('A'),
+    });
+  });
+
+  it('全部を持つ地物が無いか複数なら従来の複数案内を変えない', () => {
+    const lookup = { ...ownerLookupFromMap(owners(['A-v0', 'A'], ['B-v0', 'B'])),
+      uniqueCommonOwnerOf: () => null };
+    expect(analyzeVertexContext(vidSet('A-v0', 'B-v0'), lookup)).toEqual({kind: CONTEXT_KIND.Multi});
+  });
+
+  it('不明や従来の単一判定では共有候補の再検索を行わない', () => {
+    const lookup = { ...ownerLookupFromMap(owners(['A-v0', 'A'], ['A-v1', 'A'])),
+      uniqueCommonOwnerOf: () => { throw new Error('不要な検索'); } };
+    expect(analyzeVertexContext(vidSet('A-v0', 'ghost'), lookup)).toEqual({kind: CONTEXT_KIND.Unknown});
+    expect(analyzeVertexContext(vidSet('A-v0', 'A-v1'), lookup)).toEqual({
+      kind: CONTEXT_KIND.Single, ownerFeatureId: fid('A'),
+    });
+  });
 });

@@ -6,11 +6,12 @@
 // 条件が無いとき（{@link isFilterInert}）は `null` を返し、何も計算しない。深さの計算も、
 // 深さの条件があるときだけ行う。
 
-import { FEATURE_KIND, type Feature } from '../../domain/feature';
+import { FEATURE_KIND, referencedVertexIds, type Feature } from '../../domain/feature';
 import { derivedDepths, isDepthUndefined } from '../../domain/hierarchy/depth';
 import { DISPLAY_VERDICT } from '../../domain/display';
 import { leafDescendantIds, type Forest } from '../../domain/hierarchy/forest';
 import type { FeatureId, VertexId } from '../../domain/ids';
+import type { VertexOwnerLookup } from '../../domain/selection';
 import {
   hiddenReasonOf,
   isEmphasizedByOtherAxis,
@@ -22,7 +23,7 @@ import {
   type ResolvedFeatureDisplay,
 } from '../discovery/index';
 
-import { vertexOwners, type DisplayResolution } from './display-resolution-cache';
+import { lineFullyResolved, vertexOwners, type DisplayResolution } from './display-resolution-cache';
 
 // 階層ごとの、深さの表。`Forest` の参照で使い回す。
 const depthsByForest = new WeakMap<Forest, ReadonlyMap<FeatureId, number>>();
@@ -167,6 +168,57 @@ export function visibleVertexOwners(
   const owners = vertexOwners(resolution.features, visibleGrabbable, resolution.vertices);
   visibleOwnersCache.set(filtered, owners);
   return owners;
+}
+
+const contextLookups = new WeakMap<DisplayResolution, WeakMap<FilterState, VertexOwnerLookup>>();
+
+/**
+ * 頂点選択コンテキストには、最初の持ち主だけでなく、共有頂点を含む全頂点を1件で持つ地物も使う。
+ * 表の持ち主が複数に分かれたときだけ、描画・当たり判定と同じ候補から探す。
+ */
+export function vertexContextLookupUnderFilter(
+  resolution: DisplayResolution,
+  filter: FilterState,
+): VertexOwnerLookup {
+  let lookups = contextLookups.get(resolution);
+  if (lookups === undefined) {
+    lookups = new WeakMap();
+    contextLookups.set(resolution, lookups);
+  }
+  const cached = lookups.get(filter);
+  if (cached !== undefined) return cached;
+  const owners = vertexOwnersUnderFilter(resolution, filter);
+  const filtered = resolveFilteredDisplay(resolution, filter);
+  const uniqueBySelection = new WeakMap<ReadonlySet<VertexId>, FeatureId | null>();
+  const lookup: VertexOwnerLookup = {
+    ownerOf: id => owners.get(id) ?? null,
+    uniqueCommonOwnerOf(ids) {
+      const known = uniqueBySelection.get(ids);
+      if (known !== undefined) return known;
+      let common: FeatureId | null = null;
+      if (ids.size > 0) {
+        for (const feature of resolution.features) {
+          if (!resolution.grabbable.has(feature.id) ||
+              (filtered !== null && !filtered.visibleIds.has(feature.id)) ||
+              (feature.kind === FEATURE_KIND.Line && !lineFullyResolved(feature.vertexIds, resolution.vertices))) continue;
+          const referenced = referencedVertexIds(feature);
+          if (referenced.length < ids.size) continue;
+          // 輪をまたいで同じ番号が出ても、選択された頂点の数は重ねて数えない。
+          const matched = new Set(referenced.filter(id => ids.has(id)));
+          if (matched.size !== ids.size) continue;
+          if (common !== null) {
+            common = null;
+            break;
+          }
+          common = feature.id;
+        }
+      }
+      uniqueBySelection.set(ids, common);
+      return common;
+    },
+  };
+  lookups.set(filter, lookup);
+  return lookup;
 }
 
 const ownersWithOmittedCache = new WeakMap<
