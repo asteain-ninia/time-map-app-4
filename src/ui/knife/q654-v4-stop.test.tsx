@@ -42,9 +42,9 @@ const master: Readonly<Record<string,string>> = {
   "0/gap/point/edge": "9246b3d2ae428550720be9142625417ec7bccb9ceaf048397e2067b1e98cf047",
   "0/gap/point/point": "0bcb2d9bab1e61e46681b66b021aab7d4412856a58537497b1a3ea936d530cec",
   "0/gap/point/gap": "386fb15ca56d45f8ee3e2bee611be96bc632cc98e3e70be0b68a0e1de5ca80f9",
-  "0/gap/gap/edge": "782934e582c0945774c1823b22dc80f9a5e1b1433425e15a6844109835dd4e37",
-  "0/gap/gap/point": "8af0b52d3ec79abcf978883ad7952ccf57c17cd8b81aacbbe31d4ef510006f05",
-  "0/gap/gap/gap": "443606969187427e9d8c2f1e6336e2e59dd771e6c0e96fb51d94f61a1e9ed03d",
+  "0/gap/gap/edge": "1f420067341624b1b8c358854ec17945ddce3300584ad4793a55bd6fc8ba5132",
+  "0/gap/gap/point": "16f9f2cbe5c03dd9c767cd98aaacec3661210148d156b50adaf8292bf98491cf",
+  "0/gap/gap/gap": "a42e2e5c0ab764c3c9125b3fd2bfb0e231fa78ee109eb22ddee5197625f0aa8a",
   "160/edge/edge/edge": "8128af3d985b7951f229a7695a2e39adc5a2bb85b280bdc1a29f59bc7040bde9",
   "160/edge/edge/point": "c739aa263d7de9705001f4b78edefc3c42b10c3a1bb9eef7540ab149738010a8",
   "160/edge/edge/gap": "e12d60509cafc16897e457643ae99b4df4a0629363d93f44b2fdea2dba94c2bf",
@@ -202,7 +202,7 @@ it.each([0, 160, -160])('共有辺・点接触・2目盛り離れた飛び地と
         const key = `${islandRelation}/${holeRelation}/${neighbourRelation}`;
         const w = 20 + (islandRelation === 'gap' ? 2e-7 : 0);
         const top = w + (islandRelation === 'point' ? 2e-7 : 0);
-        const ring = (pts: readonly LonLat[]) => ({ at: pts.map(([x, y]) => [x + shift, y] as const) });
+        const ring = (pts: readonly LonLat[]) => ({ at: pts.map(([x, y]) => [Math.round((x + shift) * 1e7) / 1e7, y] as const) });
         const island = ring([[w, 0], [24, 0], [24, 20], [top, 20]]);
         const hole = holeRelation === 'edge'
           ? ring([[w, 0], [top, 20], [23, 6]])
@@ -222,11 +222,10 @@ it.each([0, 160, -160])('共有辺・点接触・2目盛り離れた飛び地と
             ? locateInWorldArea(createCoordinate(23.5 + shift, 15), whole.world) === POINT_LOCATION.Inside
             : locateInWorldArea(createCoordinate(23.5 + shift, 15), worldAreaOfPlanar(whole.area)) === POINT_LOCATION.Inside) ?? -1;
         // 刃が島の角または辺に触れるときは選択できない。離れていても演算結果と一意に対応しなければ選択しない。
-        // 島が離れていて穴が点で触れる場合は、経度移動によらず選択できる（ix は 0）。
-        // 島も穴も離れている場合は経度移動で ix が変わる（移動なしでは -1、±160 度では 0）ため、
-        // ここでは固定せず、Issue #173 で判断を仰ぐ。
+        // 島が離れている場合は、穴が辺で接するときだけ選択できず（ix は -1）、
+        // 穴が点で触れる場合と離れている場合は経度移動によらず選択できる（ix は 0）。
         if (islandRelation !== 'gap' || holeRelation === 'edge') expect(ix, key).toBe(-1);
-        else if (holeRelation === 'point') expect(ix, key).toBe(0);
+        else expect(ix, key).toBe(0);
         const after = commit(root, line);
         expect(savedHash(after), key).toBe(master[`${shift}/${key}`]);
         const [a, b, neighbour] = ['A', 'NEW1', 'B'].map((id) => landAt(after, id)!);
