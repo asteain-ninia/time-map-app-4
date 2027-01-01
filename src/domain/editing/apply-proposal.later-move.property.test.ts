@@ -50,6 +50,9 @@ import { applySplitProposal } from './apply-carve-proposal';
 import { applyMergeProposal } from './apply-merge-proposal';
 import { createGeoParams } from '../geo/geo-params';
 import { ringCoordinates, ringFlaws } from '../geometry/ring-flaws';
+import { buildForest } from '../hierarchy/forest';
+import { detectTerminalOverlaps } from '../spatial/overlap';
+import { extractTerminalShapes } from '../spatial/terminals';
 import { mergeOnScreen, splitOnScreen } from '../../test-support/screen-proposals';
 
 /** 片の大小と面積を測る惑星（地球の大きさの球。B325）。 */
@@ -569,14 +572,26 @@ function assertNoTJunctions(
  * 統合されないものは、どの歴史の錨にも現れない。
  */
 function assertOriginalIdsKept(
+  before: DomainProject,
   after: DomainProject,
   remap: ReadonlyMap<VertexId, VertexId>,
   pieces: readonly Feature[],
 ): void {
   const heldByPieces = new Set(pieces.flatMap((f) => referencedVertexIds(f)));
+  // 分割前の記録のどこかにある番号は、作り直した番号ではない（同じ座標の既存の番号へ畳む付け替え。
+  // 種を +3 ずらすと q → a0 がこれに当たり、a0 は分割前に A・L・L2 が引いている）。
+  const preexisting = new Set<VertexId>();
+  for (const h of before.histories) {
+    for (const e of h.series.entries) {
+      for (const f of e.anchor.snapshot.features) for (const id of referencedVertexIds(f)) preexisting.add(id);
+      for (const id of e.anchor.snapshot.vertices.byId.keys()) preexisting.add(id);
+    }
+  }
   const sources = new Map<VertexId, number>();
   for (const [from, to] of remap) if (from !== to) sources.set(to, (sources.get(to) ?? 0) + 1);
-  const proposedOnly = [...remap].filter(([from, to]) => from !== to && !heldByPieces.has(to) && sources.get(to) === 1);
+  const proposedOnly = [...remap].filter(
+    ([from, to]) => from !== to && !heldByPieces.has(to) && sources.get(to) === 1 && !preexisting.has(to),
+  );
   for (const h of after.histories) {
     for (const e of h.series.entries) {
       const cited = new Set(e.anchor.snapshot.features.flatMap((f) => referencedVertexIds(f)));
@@ -634,10 +649,28 @@ function aRingCrossesItself(root: DomainProject): boolean {
   );
 }
 
+/**
+ * 歴史の錨のどれかで、末端地物どうしが重なる世界か（読み込みの検査と同じ判定）。
+ * 二つ目の領土がある形は 0 年の時点で A と L が重なり（L の西の頂点が領土の中にある）、
+ * 後の錨で頂点が動くとほかの組も重なることがある。その世界では切り口が隣の辺の途中に
+ * 乗ったまま入らないことがある（種を +14 ずらすと、500 年の L の辺の途中に切り口 (5, 0)
+ * が残って落ちる）。錨の終わりで始まる区間は地物が減るだけなので、始まりの年だけ見る。
+ */
+function terminalOverlapExists(root: DomainProject): boolean {
+  const years = [...new Set(root.histories.flatMap((h) => h.series.entries.map((e) => e.start.year)))];
+  return years.some((year) => {
+    const w = at(root, year);
+    const shapes = extractTerminalShapes(buildForest(w.features), createVertexStore(w.vertices));
+    return detectTerminalOverlaps(shapes, { proveDisjointBeforeKernel: true }).some((pair) => pair.belowGrid !== true);
+  });
+}
+
 describe('後の錨で頂点が動く・名前だけ変わる・隣の面や集約地物の子が共有する・同じ座標の別 id・参照の無い中間の錨・元の面に終わりがある形（性質）', () => {
   it('分ける: ばらつき無し、後の錨の座標はそのまま、隣・継承先との共有は元の地物が終わった後も続く', () => {
     fc.assert(
       fc.property(worldArb, fc.integer({ min: 2, max: 8 }), ({ root, t, years }, cutX) => {
+        // 末端地物どうしが重なる世界は入力から外す（上の terminalOverlapExists の説明）。
+        fc.pre(!terminalOverlapExists(root));
         expect(divergenceCount(root)).toBe(0); // 入力の時点で食い違っていない（生成の確認）
         const w = at(root, t);
         const a = w.features.find((f) => f.id === asFeatureId('A'));
@@ -664,7 +697,7 @@ describe('後の錨で頂点が動く・名前だけ変わる・隣の面や集�
         const owners = new Set<FeatureId>(pieces.map((f) => f.id));
         const times = [t, ...years, ...years.map((y) => y + 10), 2600];
         assertSharingKept(after, owners, new Set(), times, null);
-        assertOriginalIdsKept(after, toEditProposal(proposal, timePointYear(t)).snapshot.vertexRemap, pieces);
+        assertOriginalIdsKept(root, after, toEditProposal(proposal, timePointYear(t)).snapshot.vertexRemap, pieces);
         // L2 は同じ座標の別の頂点 a0・q を 1 つの輪で参照するので、畳む付け替えをより古い年へ入れられず、分けた年に
         // 歴史の錨が作成されることがある。
         assertNeighbourAnchorsKept(root, after, ['B', 'L', 'G', 'C']);
