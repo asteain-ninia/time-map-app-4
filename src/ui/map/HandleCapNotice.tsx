@@ -50,8 +50,6 @@ export function HandleCapNotice(props: HandleCapNoticeProps): null {
   const displayControl = useStore(store, (s) => s.displayControl);
   const filter = useStore(store, (s) => s.filter);
   const cap = useStore(store, (s) => s.appSettings.vertexMarkerCap);
-  const selectedVertexIds = useStore(store, (s) => s.selection.vertexIds);
-  const vertexOwner = useStore(store, (s) => s.selection.vertexOwner);
   // カメラは数え直す契機としてだけ購読する。実際に数えるときはレンダラの現在のカメラを使う。
   const camera = useStore(store, (s) => s.camera);
   const surveying = useStore(store, (s) => s.survey.active);
@@ -72,7 +70,6 @@ export function HandleCapNotice(props: HandleCapNoticeProps): null {
       displayControl,
       cap,
       filter,
-      { selectedVertexIds, ownerFeatureId: vertexOwner },
       view,
     );
     if (counted === null) return null;
@@ -90,8 +87,6 @@ export function HandleCapNotice(props: HandleCapNoticeProps): null {
     displayControl,
     cap,
     filter,
-    selectedVertexIds,
-    vertexOwner,
     camera,
     cameraRef,
   ]);
@@ -105,10 +100,6 @@ export function HandleCapNotice(props: HandleCapNoticeProps): null {
     const featureId = s.activeFeature;
     if (featureId === null) return;
     const { camera: cam, viewport } = ports.readCamera();
-    const selection = {
-      selectedVertexIds: s.selection.vertexIds,
-      ownerFeatureId: s.selection.vertexOwner,
-    };
     const anchor = featureAnchorNearCentre(s.domain, s.currentTime, s.displayControl, featureId, {
       camera: cam,
       viewport,
@@ -126,7 +117,6 @@ export function HandleCapNotice(props: HandleCapNoticeProps): null {
           s.displayControl,
           s.appSettings.vertexMarkerCap,
           s.filter,
-          selection,
           { camera: c, viewport },
         ) !== null,
     });
