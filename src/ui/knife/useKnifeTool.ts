@@ -30,6 +30,7 @@ import {
   prepareSplit,
   fixedCutsOnly,
   islandArrangementProblem,
+  inheritedSplit,
   ISLAND_ARRANGEMENT_PROBLEM,
   idle,
   knifeGuideText,
@@ -68,10 +69,11 @@ export type StartSplitProcess<S> = (
 ) => ProcessResult<S>;
 
 /** 行き先を変えたために成立しなくなった分割の文。 */
-const arrangementRefusal = (result: SplitResult): string | null => {
+const arrangementRefusal = (result: SplitResult, selectedIndex: number): string | null => {
   const problem = islandArrangementProblem(result);
   return problem === ISLAND_ARRANGEMENT_PROBLEM.Empty ? KNIFE_STRINGS.emptyIslandSide
-    : problem === ISLAND_ARRANGEMENT_PROBLEM.Thin ? KNIFE_STRINGS.thinIslandSide : null;
+    : problem === ISLAND_ARRANGEMENT_PROBLEM.Thin ? KNIFE_STRINGS.thinIslandSide
+      : inheritedSplit(result, selectedIndex) === undefined ? SPLIT_REJECT_TEXT.invalidShape : null;
 };
 
 export interface UseKnifeToolOptions<S> {
@@ -344,12 +346,13 @@ export function useKnifeTool<S>(options: UseKnifeToolOptions<S>): UseKnifeTool {
       const inheritIndex = defaultInheritorIndex(result, resolveGeoParams());
       const unavoidable = result.outlines === undefined || result.outlines.geometric === true ? result : arrangeIslands(result, inheritIndex, fixedCutsOnly(result.outlines));
       // 行き先をどう変えても断られる切り口は、選ぶ画面を開く前に断る。
-      const refusal = feature.kind === FEATURE_KIND.Leaf ? cutRefusal?.(feature, unavoidable, inheritIndex) ?? null : null;
+      const refusal = feature.kind === FEATURE_KIND.Leaf && inheritedSplit(unavoidable, inheritIndex) !== undefined
+        ? cutRefusal?.(feature, unavoidable, inheritIndex) ?? null : null;
       if (refusal !== null) {
         setMessage(refusal);
         return s;
       }
-      setMessage(null);
+      setMessage(arrangementRefusal(result, inheritIndex));
       setInheritChosenByUser(false);
       cutShapeKeyRef.current = shapeKeyOf(feature, store);
       return confirmCut(s, result, inheritIndex);
@@ -376,7 +379,7 @@ export function useKnifeTool<S>(options: UseKnifeToolOptions<S>): UseKnifeTool {
   const choose = useCallback(
     (next: KnifeState) => {
       if (next.phase !== KNIFE_PHASE.ChoosingInheritor) return;
-      setMessage(arrangementRefusal(next.result));
+      setMessage(arrangementRefusal(next.result, next.selectedIndex));
       setInheritChosenByUser(
         (next.result.islandPlaces?.size ?? 0) > 0 || next.selectedIndex !== defaultInheritorIndex(next.result, resolveGeoParams()),
       );
@@ -396,7 +399,9 @@ export function useKnifeTool<S>(options: UseKnifeToolOptions<S>): UseKnifeTool {
       if (state.phase !== KNIFE_PHASE.ChoosingInheritor || inheritChosenByUser) return;
       const largest = defaultInheritorIndex(state.result, geoParams);
       if (largest !== state.selectedIndex) {
-        setState((s) => selectInheritorTx(s, largest));
+        const next = selectInheritorTx(state, largest);
+        if (next.phase === KNIFE_PHASE.ChoosingInheritor) setMessage(arrangementRefusal(next.result, next.selectedIndex));
+        setState(next);
       }
     },
     [state, inheritChosenByUser],
@@ -407,8 +412,8 @@ export function useKnifeTool<S>(options: UseKnifeToolOptions<S>): UseKnifeTool {
   const confirmInheritor = useCallback(() => {
     if (state.phase !== KNIFE_PHASE.ChoosingInheritor) return;
     const { result, selectedIndex, targetId } = state;
-    const feature = result.outlines === undefined ? undefined : resolveFeature(targetId);
-    const refusal = arrangementRefusal(result) ?? (feature?.kind === FEATURE_KIND.Leaf ? cutRefusal?.(feature, result, selectedIndex) ?? null : null);
+    const feature = result.outlines !== undefined || result.pieces.length > 2 ? resolveFeature(targetId) : undefined;
+    const refusal = arrangementRefusal(result, selectedIndex) ?? (feature?.kind === FEATURE_KIND.Leaf ? cutRefusal?.(feature, result, selectedIndex) ?? null : null);
     setMessage(refusal);
     if (refusal === null) setState(confirmInheritorTx);
   }, [state, resolveFeature, cutRefusal]);

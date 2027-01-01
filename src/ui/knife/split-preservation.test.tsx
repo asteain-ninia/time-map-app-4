@@ -7,7 +7,7 @@
 //
 // 何を見るか:
 //   - 確定: 元の地物は同じ id のまま、名前・色を保って いちばん大きい片 になる。ほかの 2 片は
-//     新しい地物。3 片は元の面積をちょうど覆い、互いに重ならない（U06 の共通部分で測る）。
+//     飛び地つきの 1 地物。2 地物は元の面積をちょうど覆い、互いに重ならない（U06 の共通部分で測る）。
 //   - 共有頂点: 隣の地物 B の西の辺の (10,0)・(10,10) と、線が共有辺を横切った (10,5) は、
 //     どれも B と片が **同じ頂点 id** で参照する。片と B の間に T 字のつなぎ目ができない。
 //   - 年表: 分割より前の年（1200 年）には元の形がそのまま引ける。元の地物の錨列は「1000 年の錨」
@@ -159,8 +159,8 @@ const vertexIdsOf = (f: LeafFeature): Set<string> =>
 /** 片の頂点が隣の環の辺の途中に乗っている（T 字のつなぎ目）数。 */
 function tJunctions(root: DomainRoot, a: LeafFeature, b: LeafFeature): number {
   const store = verticesAt(root, SPLIT_AT);
-  const coordsOf = (f: LeafFeature): WorldCoordinate[] =>
-    f.shape.rings[0]!.vertexIds.map((id) => getVertex(store, id)!.coordinate);
+  const coordsOf = (f: LeafFeature): WorldCoordinate[][] =>
+    f.shape.rings.map(ring => ring.vertexIds.map(id => getVertex(store, id)!.coordinate));
   const onEdgeInterior = (p: WorldCoordinate, ring: readonly WorldCoordinate[]): boolean => {
     if (ring.some((q) => q.lon === p.lon && q.lat === p.lat)) return false;
     for (let i = 0; i < ring.length; i += 1) {
@@ -178,7 +178,8 @@ function tJunctions(root: DomainRoot, a: LeafFeature, b: LeafFeature): number {
   };
   const ra = coordsOf(a);
   const rb = coordsOf(b);
-  return ra.filter((p) => onEdgeInterior(p, rb)).length + rb.filter((p) => onEdgeInterior(p, ra)).length;
+  return ra.flat().filter(p => rb.some(ring => onEdgeInterior(p, ring))).length +
+    rb.flat().filter(p => ra.some(ring => onEdgeInterior(p, ring))).length;
 }
 
 function saveThenLoad(project: DomainProject): DomainProject {
@@ -201,9 +202,11 @@ function expectSplitWorld(root: DomainRoot, newIds: readonly FeatureId[]): void 
     expect(n.attributes.name).toBe('新しい片');
     expect(n.kindLabel).toBe('入り江');
   }
-  // 形: 3 片で元の面積をちょうど覆い、重ならない。元の地物はいちばん大きい片（根元 42）。
+  // 形: 2 地物で元の面積をちょうど覆い、重ならない。元の地物はいちばん大きい片（根元 42）。
   const pieces = [a, ...news].map((f) => shapeOf(root, f));
   expect(planarArea(pieces[0]!)).toBeCloseTo(42, 6);
+  expect(pieces[1]).toHaveLength(2);
+  expect(planarArea(pieces[1]!)).toBeCloseTo(30, 6);
   expect(pieces.reduce((acc, p) => acc + planarArea(p), 0)).toBeCloseTo(U_AREA, 6);
   for (let i = 0; i < pieces.length; i += 1) {
     for (let j = i + 1; j < pieces.length; j += 1) {
@@ -280,7 +283,7 @@ describe('隣と共有辺を持つ分割の、確定後のデータ保全', () =
     });
     expect(split.inheritorFeatureId).toBe(A_ID);
     const newIds = split.newFeatures.map((f: Feature) => f.id);
-    expect(newIds).toHaveLength(2);
+    expect(newIds).toHaveLength(1);
 
     let k = 0;
     const binding = createLiveKnifeBinding({

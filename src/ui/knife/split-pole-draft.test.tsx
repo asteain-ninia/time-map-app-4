@@ -18,7 +18,7 @@ import { POINT_LOCATION } from '../../domain/geometry/predicates';
 import { resolveLeafShape } from '../../domain/hierarchy/resolve-shape';
 import { shapeCirclesWorld } from '../../domain/ring';
 import { asFeatureId, asRingId, asVertexId } from '../../domain/ids';
-import { KNIFE_PHASE, type KnifeState, checkSplittable, confirmedArea, createClosedKnifeLine, createInheritanceChoiceAt, createOpenKnifeLine, prepareSplit, largestPieceIndex, pieceAreasKm2, smallestPieceIndex, SPLIT_CHECK_STATUS, SPLIT_REJECT, toEditProposal } from '../../domain/knife/index';
+import { KNIFE_PHASE, type KnifeState, type SplitSide, checkSplittable, confirmedArea, createClosedKnifeLine, createInheritanceChoiceAt, createOpenKnifeLine, prepareSplit, largestPieceIndex, pieceAreasKm2, smallestPieceIndex, SPLIT_CHECK_STATUS, SPLIT_REJECT, toEditProposal } from '../../domain/knife/index';
 import { combineWorldAreas } from '../../domain/world-ring/world-area-ops';
 import { sameWorldLand, worldAreaOfPlanar, worldOverlapDeg2 } from '../../domain/world-ring/world-land';
 import { developedArea, locateInWorldArea, oneTurnRings, ordinaryRing, worldAreaDeg2, worldAreaKm2, type WorldArea } from '../../domain/world-ring/world-ring';
@@ -65,6 +65,8 @@ const FACES = {
   極に触れない普通の面: () => project([oneYear(face('A', box(-85, 50, 85, 80)))]),
 };
 const landsOf = (root: DomainRoot): WorldArea[] => piecesAt(root, 'A').map((id) => landAt(root, id)!);
+const rawLand = (side: SplitSide): WorldArea => side.world ?? worldAreaOfPlanar(confirmedArea(side));
+const ownerOf = (rawIndex: number): number => rawIndex <= 0 ? rawIndex : 1;
 
 /** 地図の中と極の上の点を混ぜた線。 */
 function randomLine(pick: (count: number) => number): LonLat[] {
@@ -138,8 +140,10 @@ describe.each(Object.entries(FACES))('%s を極に届く線で分ける', (name,
       if (typeof after === 'string') continue;
       committed += 1;
       const lands = landsOf(after);
-      const pieceAt = (lon: number, lat: number): number =>
-        lands.findIndex((piece) => locateInWorldArea(createCoordinate(lon, lat), piece) === POINT_LOCATION.Inside);
+      expect(lands).toHaveLength(2);
+      const raw = choosing(root, at, false).result.pieces.map(rawLand);
+      const pieceAt = (pieces: readonly WorldArea[], lon: number, lat: number): number =>
+        pieces.findIndex(piece => locateInWorldArea(createCoordinate(lon, lat), piece) === POINT_LOCATION.Inside);
       const drawn = drawnLine(root, at, false);
       drawn.slice(1).forEach((b, k) => {
         const a = drawn[k]!;
@@ -149,10 +153,12 @@ describe.each(Object.entries(FACES))('%s を極に届く線で分ける', (name,
         if (a.lon === b.lon && upright(a.lon) > 1) return;
         const length = Math.hypot(b.lon - a.lon, b.lat - a.lat);
         for (const t of [0.03, 0.31, 0.52, 0.77, 0.97]) {
-          const side = (sign: number): number =>
-            pieceAt(a.lon + (b.lon - a.lon) * t - sign * (b.lat - a.lat) / length * 1e-4, a.lat + (b.lat - a.lat) * t + sign * (b.lon - a.lon) / length * 1e-4);
-          const [left, right] = [side(1), side(-1)];
+          const side = (pieces: readonly WorldArea[], sign: number): number =>
+            pieceAt(pieces, a.lon + (b.lon - a.lon) * t - sign * (b.lat - a.lat) / length * 1e-4, a.lat + (b.lat - a.lat) * t + sign * (b.lon - a.lon) / length * 1e-4);
+          const [left, right] = [side(raw, 1), side(raw, -1)];
           if (left >= 0) expect(right, `${JSON.stringify(at)} の ${String(k)} 本目`).not.toBe(left);
+          // 残す片以外の両側は同じ地物になる。生の片では境であり、確定では所有者だけが変わる。
+          expect([side(lands, 1),side(lands, -1)], JSON.stringify(at)).toEqual([ownerOf(left),ownerOf(right)]);
         }
       });
     }
@@ -174,11 +180,20 @@ describe.each(Object.entries(FACES))('%s を極に届く線で分ける', (name,
       const areas = lands.map((land) => worldAreaKm2(land, GEO));
       const total = areas.reduce((sum, area) => sum + area, 0);
       const { result, labels } = choosing(root, at, closed);
-      pieceAreasKm2(result, GEO).forEach((shown, k) => expect(Math.abs(shown - areas[k]!) / total, JSON.stringify(at)).toBeLessThan(1e-9));
-      expect(areas[largestPieceIndex(result, GEO)]).toBeCloseTo(Math.max(...areas), 2);
-      expect(areas[smallestPieceIndex(result, GEO)]).toBeCloseTo(Math.min(...areas), 2);
-      expect(labels).toHaveLength(lands.length);
-      labels.forEach((p, k) => expect(locateInWorldArea(p, lands[k]!), JSON.stringify(at)).toBe(POINT_LOCATION.Inside));
+      expect(lands).toHaveLength(2);
+      const raw = result.pieces.map(rawLand);
+      const rawAreas = raw.map(land => worldAreaKm2(land, GEO));
+      const shown = pieceAreasKm2(result, GEO);
+      shown.forEach((area, k) => expect(Math.abs(area - rawAreas[k]!) / total, JSON.stringify(at)).toBeLessThan(1e-9));
+      const grouped = [shown[0]!, shown.slice(1).reduce((sum, area) => sum + area, 0)];
+      grouped.forEach((area, k) => expect(Math.abs(area - areas[k]!) / total, JSON.stringify(at)).toBeLessThan(1e-9));
+      expect(rawAreas[largestPieceIndex(result, GEO)]).toBeCloseTo(Math.max(...rawAreas), 2);
+      expect(rawAreas[smallestPieceIndex(result, GEO)]).toBeCloseTo(Math.min(...rawAreas), 2);
+      expect(labels).toHaveLength(raw.length);
+      labels.forEach((p, k) => {
+        expect(locateInWorldArea(p, raw[k]!), JSON.stringify(at)).toBe(POINT_LOCATION.Inside);
+        expect(locateInWorldArea(p, lands[ownerOf(k)]!), JSON.stringify(at)).toBe(POINT_LOCATION.Inside);
+      });
     }
     expect(committed).toBeGreaterThan(100);
   });

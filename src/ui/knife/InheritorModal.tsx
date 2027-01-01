@@ -1,5 +1,5 @@
 // 分けた面のうち、どれが元の地物を引き継ぐかを選ぶ画面。全部の面を図に描き、いちばん小さい面を枠で
-// 囲む。初めは、いちばん大きい面を選んである。選ばなかった面は、次に入れる名前と種別を共に使う。
+// 囲む。初めは、いちばん大きい面を選んである。選ばなかった面は、まとめて新しい地物になる。
 //
 // 後ろの地図は操作できない。Esc はこの画面だけを閉じて分断線へ戻り、［キャンセル］は分割をやめる。
 
@@ -16,6 +16,8 @@ import { KNIFE_DIRECTION_LABEL, KNIFE_STRINGS } from './strings';
 export interface InheritorModalProps {
   /** 分けた面（`SplitResult.pieces` の順）。 */
   readonly pieces: readonly GeoMultiPolygon[];
+  /** 確定後の地物の形。番号札と選択肢は分けた片のまま。 */
+  readonly preview?: readonly { readonly area: GeoMultiPolygon; readonly inherited: boolean }[];
   /** いちばん小さい面の番号。 */
   readonly smallestIndex: number;
   /** 選んでいる面の番号。 */
@@ -103,6 +105,7 @@ export function InheritorModal(props: InheritorModalProps): JSX.Element {
     ),
   );
   const selectedLabel = labels[selectedIndex] ?? labels[0] ?? '';
+  const preview = props.preview ?? pieces.map((area, index) => ({ area, inherited: index === selectedIndex }));
   const dialogRef = useRef<HTMLDivElement | null>(null);
 
   // Esc で戻り、Tab は画面の中で回る。
@@ -164,12 +167,12 @@ export function InheritorModal(props: InheritorModalProps): JSX.Element {
           viewBox={viewBox}
           // 反転の CSS は付けない（理由は `pathFor`）。
         >
-          {pieces.map((mp, i) => (
+          {preview.map(({ area, inherited }, i) => (
             <path
               key={i}
               data-testid={`knife-preview-${i}`}
-              d={pathFor(mp)}
-              fill={selectedIndex === i ? 'rgba(255,193,7,0.5)' : 'rgba(120,144,156,0.4)'}
+              d={pathFor(area)}
+              fill={inherited ? 'rgba(255,193,7,0.5)' : 'rgba(120,144,156,0.4)'}
               fillRule="evenodd"
               stroke="#37474f"
               strokeWidth={strokeWidth}

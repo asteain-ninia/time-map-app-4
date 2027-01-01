@@ -39,6 +39,7 @@ export {
 } from './islands';
 
 export { splitRefusalText } from './refusal-text';
+export { inheritedSplit, inheritedPreview } from './split-inheritance';
 
 export {
   PIECE_DIRECTION,

@@ -188,7 +188,9 @@ describe('決まった種の乱数で作った面と、極の点を持つ分断�
       const cut = prepareSplit(featureByIdAt(before, Y(1000), F('A')) as LeafFeature, verticesAt(before, Y(1000)), lineOf(line, closed)).result!;
       const result = arrangeIslands(cut, 0);
       const lands = piecesAt(root, 'A').map((id) => worldAreaKm2(landAt(root, id)!, GEO));
-      pieceAreasKm2(result, GEO).forEach((km2, k) => expect(km2 / lands[k]!, JSON.stringify(line)).toBeCloseTo(1, 6));
+      const areas = pieceAreasKm2(result, GEO);
+      expect(lands).toHaveLength(2);
+      [areas[0]!, areas.slice(1).reduce((sum, km2) => sum + km2,0)].forEach((km2, k) => expect(km2 / lands[k]!, JSON.stringify(line)).toBeCloseTo(1, 6));
     }
     expect(committed).toBeGreaterThan(25);
   });

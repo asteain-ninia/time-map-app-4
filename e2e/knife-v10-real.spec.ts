@@ -217,7 +217,7 @@ async function saveNewPieces(
  *
  * - 片の数は、この固定入力での正解の数を要求する（「3 以上」では、片が 1 つ欠けても通る）。
  * - 元の地物は同じ id・名前・色・種別のまま残り、歴史の錨の開始年は前のものをすべて保つ。
- * - 新しい片は「片の数 − 1」件で、入力した名前を持つ。
+ * - 選ばなかった片は 1 件の新しい地物になり、入力した名前を持つ。
  * - 全片の面積の合計が元の面積に一致し、どの 2 片も重ならない。
  * - Ctrl+Z 1 回で元の 1 地物に戻る。
  */
@@ -252,9 +252,9 @@ async function splitAlruk(
   await expect(page.getByTestId('knife-beyond-line-note')).toHaveCount(0);
 
   await page.getByTestId('knife-confirm-inheritor').click();
-  // 名前が何片に付くかを、次の一手の先頭で言う（新しい片が 2 つ以上のとき）。
+  // 残りの片が 1 つの新しい地物になることを次の一手の先頭で言う。
   await expect(page.getByTestId('option-bar-next-step')).toContainText(
-    `この名前と種別は ${String(pieceCount - 1)} つすべてに適用されます`,
+    `分かれた ${String(pieceCount - 1)} つが 1 つの新しい地物になります。`,
   );
   const newName = `${label}の新しい片`;
   const { tSave, busySeen } = await saveNewPieces(page, newName);
@@ -264,10 +264,10 @@ async function splitAlruk(
   // 保存の間に進行表示が出ていた（1 コマ描いてから走るので、必ず 1 度は出る）。
   expect(busySeen).toBe(true);
 
-  // 地物が（片の数 − 1）件増えた（一覧の表示）。
+  // 地物が 1 件増えた（一覧の表示）。
   await expect
     .poll(async () => listedFeatureCount(page), { timeout: 15_000 })
-    .toBe(countBefore + pieceCount - 1);
+    .toBe(countBefore + 1);
 
   // ドメインの値で確かめる（表示と独立）。
   const after = await leafReport(page, { ids: [original.id], names: [newName] });
@@ -280,7 +280,7 @@ async function splitAlruk(
   for (const year of original.anchorStartYears ?? []) {
     expect(kept[0]!.anchorStartYears, `錨列の ${String(year)} 年を保つ`).toContain(year);
   }
-  expect(minted, '新しい片は（片の数 − 1）件').toHaveLength(pieceCount - 1);
+  expect(minted, '新しい地物は 1 件').toHaveLength(1);
   for (const e of minted) expect(e.name).toBe(newName);
   expect(Math.abs(after.totalAreaKm2 - originalArea) / originalArea).toBeLessThan(1e-6);
   expect(after.maxPairOverlapKm2).toBeLessThan(originalArea * 1e-9);
@@ -386,7 +386,7 @@ test.describe('V10 実データのアルラーク国を分割する', () => {
       // 既定の継承先（いちばん大きい片）のまま確定する。
       await page.getByTestId('knife-confirm-inheritor').click();
       await expect(page.getByTestId('add-property-form')).toBeVisible();
-      await expect(page.getByTestId('option-bar-next-step')).not.toContainText('つすべてに適用されます');
+      await expect(page.getByTestId('option-bar-next-step')).not.toContainText('分かれた ');
       const newName = '湾の切れ端';
       await saveNewPieces(page, newName);
 
