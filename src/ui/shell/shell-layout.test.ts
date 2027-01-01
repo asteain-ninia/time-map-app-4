@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// オプションバーと状態行の寸法をCSSの宣言で固定する。jsdomはレイアウトを持たずpxを測れないため。
+// シェルの各部の寸法をCSSの宣言で固定する。jsdomはレイアウトを持たずpxを測れないため。
 // 固定幅の枠に入れて中身だけ差し替える形が崩れたら赤くなる（行の高さ・折り返し・区画の伸縮・はみ出し）。実寸はE2Eで見る。
 
 import { fileURLToPath } from 'node:url';
@@ -138,7 +138,7 @@ describe('状態行の寸法契約（K-3 と同じ規則, 設計書 §C.8）', (
     expect(decl(ruleBody('.statusbar__frame--saved'), 'flex')).toBe('0 0 176px');
   });
 
-  it('取り消しの枠は 160px を下限に空きへ伸び、足りなければ直前の結果より先に縮む（B597）', () => {
+  it('取り消しの枠は 160px を下限に伸びず、足りなければ直前の結果より先に縮む（B597）', () => {
     const undo = ruleBody('.statusbar__frame--undo');
     expect(decl(undo, 'min-width')).toBe('160px');
     const [grow, shrink, basis] = (decl(undo, 'flex') ?? '').split(' ');
@@ -159,7 +159,7 @@ describe('状態行の寸法契約（K-3 と同じ規則, 設計書 §C.8）', (
 describe('シェルの行割り（オプションバーは地図セルの外のシェル行, K-4 / 結合点 #1）', () => {
   it('.app-shell は 5 行で、アプリバー・オプションバー・状態行の高さが固定（増分 5a）', () => {
     // アプリバーを `auto` にすると中身が増えるたび段が増え、地図の上端が飛ぶ。
-    // 時刻レールも固定し、可変なのはオプションバー行と主行だけにする。
+    // 時刻レールの高さも中身では変えず、可変なのはオプションバー行と主行だけにする。
     expect(decl(ruleBody('.app-shell'), 'grid-template-rows')).toBe(
       'var(--shell-appbar-h) auto minmax(0, 1fr) var(--shell-timeline-h) var(--shell-status-h)',
     );

@@ -490,7 +490,7 @@ describe('分ける — 新しい年の歴史の錨へ付け替えを引き継�
     expect(ringIdsAt(after, 'A', 1000)).toContain('s1');
     expect(ringIdsAt(after, 'A', 1000)).toContain(newS1);
     expect(historyOf(after, 'L').series.entries.map((e) => e.start.year)).toEqual([0, 700, 1000]);
-    // a0 は継承先だけが参照するので、別の id は割り当てない。
+    // a0 は新しい片が参照しないので、別の id は割り当てない。
     expect(ringIdsAt(after, 'L', 700)[1]).toBe(ringIdsAt(after, 'L', 500)[1]);
     expect(ringIdsAt(after, 'L', 1000)[1]).toBe(ringIdsAt(after, 'L', 500)[1]);
     expect(ringIdsAt(after, 'A', 1000)).toContain(ringIdsAt(after, 'L', 500)[1]);
@@ -1146,7 +1146,7 @@ describe('分ける — 継承先の次の錨の後も、隣と継承先は角�
       ]),
     ]);
     const { after } = splitAt(root, 'A', 500, [c(6, -1), c(6, 11)]);
-    // a3 は継承先だけが引くので、どの年も元の id のまま。L は何も変わらない。
+    // a3 は新しい片が参照しないので、どの年も元の id のまま。L は何も変わらない。
     expect(historyOf(after, 'L')).toBe(historyOf(root, 'L'));
     for (const year of [500, 850, 900, 950]) {
       expect(ringIdsAt(after, 'L', year)[1], `${String(year)} 年`).toBe('a3');
