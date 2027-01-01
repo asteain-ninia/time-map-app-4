@@ -363,6 +363,7 @@ export const BASEMAP_ASPECT_STRINGS = {
     `余白を追加するため、画像は${axis}方向に縮んで見え、地図の端の地物と位置が合わなくなることがあります。`,
   axisHorizontal: '横',
   axisVertical: '縦',
+  axisBoth: '縦横両',
   correct: '2:1 に補正する',
   keep: 'このまま使用する',
   cancel: 'キャンセル',

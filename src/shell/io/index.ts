@@ -3,6 +3,7 @@
 export { deflateInThreadPool } from './tmap';
 
 export { nodeFsOps } from './atomic';
+export { nodeCopyBackup } from './backup';
 
 export {
   DEFAULT_AUTO_SAVE_INTERVAL_MS,

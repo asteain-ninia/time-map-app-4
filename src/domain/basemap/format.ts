@@ -116,11 +116,10 @@ export function correctedDimensions(
 ): CorrectedDimensions {
   const ratio = aspectRatio(descriptor);
   if (ratio > EQUIRECTANGULAR_ASPECT) {
-    // 横長なので、幅を維持し、縦横比を半分にするために高さを伸ばす。
-    return {
-      widthPx: descriptor.widthPx,
-      heightPx: Math.round(descriptor.widthPx / EQUIRECTANGULAR_ASPECT),
-    };
+    const heightPx = Math.ceil(descriptor.widthPx / EQUIRECTANGULAR_ASPECT);
+    const padded = { widthPx: descriptor.widthPx, heightPx };
+    // 奇数幅で高さの丸めが許容範囲を超えるときだけ、横にも 1 画素足す。
+    return isFormatAdequate(padded) ? padded : { widthPx: heightPx * EQUIRECTANGULAR_ASPECT, heightPx };
   }
   // 縦長（またはすでに適切で寸法が変わらない場合）なので、高さを維持する。
   return {

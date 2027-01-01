@@ -55,6 +55,31 @@ function px(value: string | undefined, what: string): number {
   return Number(m[1]);
 }
 
+function rootColor(value: string | undefined): string {
+  const variable = /^var\((--c-[a-z-]+)\)$/.exec(value ?? '')?.[1];
+  if (!variable) throw new Error(`色の変数を参照していない: ${String(value)}`);
+  const color = decl(ruleBody(':root'), variable);
+  if (!color) throw new Error(`色が未定義: ${variable}`);
+  return color;
+}
+
+describe('B103: 注意や操作の色を共通の変数から引く', () => {
+  it.each([
+    ['../property/property.css', '.property-panel__save-reason', 'color', '#c0392b'],
+    ['../property/property.css', '.property-panel__danger > summary', 'color', '#a33'],
+    ['../help-tools/help-tools.css', '.settings-dialog__errors', 'color', '#842029'],
+    ['../file-ops/basemap-aspect.css', '.basemap-aspect-dialog__refusal', 'color', '#b00020'],
+    ['../conflict/conflict.css', '.conflict-dialog__paused', 'background', '#fff3cd'],
+    ['../knife/knife.css', '.knife-choice--selected', 'background', '#fff8e1'],
+    ['shell.css', '.impact-confirm-dialog__confirm', 'background', '#b3261e'],
+    ['shell.css', ".toolbar button[aria-pressed='true']", 'color', '#fff'],
+  ])('%s の %s の色を保つ', (file, selector, property, color) => {
+    const css = readCssRules(readSourceText(resolve(here, file)));
+    const value = decl(ruleBody(selector, css), property);
+    expect(rootColor(value)).toBe(color);
+  });
+});
+
 describe('オプションバーの寸法契約（K-3, 設計書 §C.4 / §B.4）', () => {
   it('行は 40px 固定・折り返さない・はみ出さない', () => {
     const bar = ruleBody('.option-bar');
@@ -782,6 +807,6 @@ describe('選ばれている行の補助の字（B943）', () => {
     ".jump-palette__item[aria-pressed='true'] .jump-palette__item-note",
   ])('%s は、青い地の上でコントラスト比 4.5 以上', (selector) => {
     const accent = decl(ruleBody(':root'), '--c-accent')!;
-    expect(contrast(decl(ruleBody(selector), 'color')!, accent)).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(rootColor(decl(ruleBody(selector), 'color')), accent)).toBeGreaterThanOrEqual(4.5);
   });
 });

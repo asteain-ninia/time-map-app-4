@@ -93,11 +93,8 @@ export interface BasemapReplacePorts {
   readonly notify?: (message: string) => void;
   /** 画像の検査。省けば、描画と同じ {@link checkBaseMapImageBytes}。 */
   readonly checkBytes?: (bytes: Uint8Array) => BaseMapImageCheck;
-  /**
-   * 画像として読めるかを試す。{@link checkBytes} は先頭しか見ないので、途中で切れた画像を
-   * 見落とす。省けば {@link probeImageDecodable}。
-   */
-  readonly decodeProbe?: (bytes: Uint8Array, mimeType: string) => Promise<boolean>;
+  /** 描画時の寸法を返す。読めなければ null。 */
+  readonly decodeProbe?: typeof decodeImageSize;
   /** 2:1 でない画像のときに、利用者に聞く。無ければ聞かずにそのまま使う。 */
   readonly confirmAspect?: (question: BasemapAspectQuestion) => Promise<BasemapAspectChoice>;
   /** 余白を足して 2:1 にする。null なら、差し替えをやめる。 */
@@ -110,24 +107,22 @@ export interface BasemapReplacePorts {
   readonly correctFailedNotice?: string;
 }
 
-/**
- * {@link BasemapReplacePorts.decodeProbe} の既定。`createImageBitmap` で読んでみる。
- * その機能が無い環境（単体テスト）では true を返す。例外は投げない。
- */
-export async function probeImageDecodable(
+/** 向きの情報で縦横が入れ替わるため、描画と同じ方法で読む。 */
+async function decodeImageSize(
   bytes: Uint8Array,
-  mimeType: string,
-): Promise<boolean> {
-  if (typeof createImageBitmap !== 'function') return true;
+  header: Extract<BaseMapImageCheck, { ok: true }>,
+): Promise<{ widthPx: number; heightPx: number } | null> {
+  if (typeof createImageBitmap !== 'function') return header;
   try {
     // 大きなバッファーの一部かもしれないので、写してから渡す。
     const copy = new Uint8Array(bytes.length);
     copy.set(bytes);
-    const bitmap = await createImageBitmap(new Blob([copy], { type: mimeType }));
-    (bitmap as { close?: () => void }).close?.();
-    return true;
+    const bitmap = await createImageBitmap(new Blob([copy], { type: header.mimeType }));
+    const size = { widthPx: bitmap.width, heightPx: bitmap.height };
+    bitmap.close();
+    return size;
   } catch {
-    return false;
+    return null;
   }
 }
 
@@ -164,8 +159,8 @@ export async function runBasemapReplace(
   }
 
   // 先頭の検査だけでは、途中で切れた画像を見落とす。実際に読めることを確かめてから渡す。
-  const decodable = await (ports.decodeProbe ?? probeImageDecodable)(bytes, check.mimeType);
-  if (!decodable) {
+  const size = await (ports.decodeProbe ?? decodeImageSize)(bytes, check);
+  if (size === null) {
     ports.notify?.(BASEMAP_REPLACE_TEXT.rejectNotice);
     return {
       status: BASEMAP_REPLACE_OUTCOME.Rejected,
@@ -176,7 +171,7 @@ export async function runBasemapReplace(
   // 2:1 でない画像は、そのまま使うと歪むので、利用者に聞く。
   let adopted = bytes;
   let aspect: BasemapAspectHandling = 'unchecked';
-  const question = basemapAspectQuestion(check);
+  const question = basemapAspectQuestion(size);
   if (ports.confirmAspect !== undefined) {
     aspect = 'adequate';
     if (question !== null) {

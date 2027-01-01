@@ -124,6 +124,13 @@ describe('atomicWrite success path (受け入れ基準2)', () => {
 });
 
 describe('atomicWrite failure paths preserve the existing file (受け入れ基準2 / 教訓5.22)', () => {
+  it('一時ファイルを開けなければ同名のファイルを消さない', async () => {
+    const path = tempPathFor(TARGET, 'tok');
+    const rec: Recording = { events: [], files: new Map([[path, DATA]]) };
+    expect((await atomicWrite(makeFakeFs(rec, 'open'), TARGET, DATA, 'tok')).ok).toBe(false);
+    expect(rec.files.get(path)).toBe(DATA);
+  });
+
   it('on write failure: returns ok:false, cleans temp, leaves existing target intact', async () => {
     const rec: Recording = { events: [], files: new Map() };
     // An existing target file is present before the write.
@@ -301,7 +308,7 @@ describe('nodeFsOps.write finishes SHORT writes (Codex UC2 — 受け入れ基�
 
     await nodeFsOps.write(handle, empty);
 
-    // Nothing to write: the `w` open already truncated the temp file.
+    // The newly created file is already empty.
     expect(calls).toEqual([]);
   });
 

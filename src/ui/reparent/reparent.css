@@ -127,7 +127,7 @@
   font-size: 12px;
 }
 .reparent-options-dialog__warning {
-  color: #a33;
+  color: var(--c-danger-text);
 }
 /* 何が起きるかの説明。選ぶ部分の外に置き、いつも見えるようにする。長くなったら、ウィンドウの
    高さの 4 割で止め、中をスクロールさせる。 */
@@ -145,7 +145,7 @@
 .reparent-options-dialog__message {
   flex: 0 0 auto;
   margin: 0 0 8px;
-  color: #a33;
+  color: var(--c-danger-text);
   font-size: 12px;
 }
 .reparent-options-dialog__progress {

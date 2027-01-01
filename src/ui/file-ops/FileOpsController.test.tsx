@@ -188,6 +188,27 @@ async function dispatchSave(
 }
 
 describe('保存中の編集は dirty を失わない (finding 2: lost-edit guard)', () => {
+  it('初回保存中に編集してもう一度保存すると、決まった保存先に編集分を書く', async () => {
+    const store = makeStore();
+    const registry = new CommandRegistry();
+    let finish!: (result: SaveResponse) => void;
+    const api = makeApi({
+      saveAs: vi.fn(() => new Promise<SaveResponse>((resolve) => { finish = resolve; })),
+    });
+    render(<FileOpsController store={store} registry={registry} api={api} calendar={CAL} />);
+    await dispatchSave(registry);
+    await waitFor(() => expect(api.saveAs).toHaveBeenCalledOnce());
+    await touch(store);
+    await dispatchSave(registry);
+    expect(api.save).not.toHaveBeenCalled();
+    await act(async () => { finish({ ok: true, path: '/tmp/p.gimoza' }); });
+    expect(api.saveAs).toHaveBeenCalledOnce();
+    expect(api.save).toHaveBeenCalledOnce();
+    expect(vi.mocked(api.save).mock.calls[0]![0].manifest)
+      .not.toEqual(vi.mocked(api.saveAs).mock.calls[0]![0].manifest);
+    expect(store.getState().projectDirty).toBe(false);
+  });
+
   it('an edit landing DURING the async save keeps projectDirty after onSaved', async () => {
     const store = makeStore();
     const registry = new CommandRegistry();

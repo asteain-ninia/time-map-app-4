@@ -81,13 +81,13 @@ export function basemapAspectQuestion(dims: {
   }
 }
 
-/**
- * 補正したときに、画像が縮んで見える向き。縦長の画像は左右に余白を足すので横に、横長の画像は縦に
- * 縮んで見える。
- */
+/** 余白が増える向きに画像が縮んで見える。 */
 export function correctShiftAxis(question: BasemapAspectQuestion): string {
   const corrected = question.corrected;
   if (corrected === null) return BASEMAP_ASPECT_STRINGS.axisHorizontal;
+  if (corrected.widthPx > question.widthPx && corrected.heightPx > question.heightPx) {
+    return BASEMAP_ASPECT_STRINGS.axisBoth;
+  }
   return corrected.widthPx > question.widthPx
     ? BASEMAP_ASPECT_STRINGS.axisHorizontal
     : BASEMAP_ASPECT_STRINGS.axisVertical;
@@ -109,16 +109,17 @@ export async function padImageToTarget(
     const copy = new Uint8Array(bytes.length);
     copy.set(bytes);
     const bitmap = await createImageBitmap(new Blob([copy], { type: mimeType }));
-    const canvas = new OffscreenCanvas(target.widthPx, target.heightPx);
-    const ctx = canvas.getContext('2d');
-    if (ctx === null) {
+    let canvas: OffscreenCanvas;
+    try {
+      canvas = new OffscreenCanvas(target.widthPx, target.heightPx);
+      const ctx = canvas.getContext('2d');
+      if (ctx === null) return null;
+      const dx = Math.round((target.widthPx - bitmap.width) / 2);
+      const dy = Math.round((target.heightPx - bitmap.height) / 2);
+      ctx.drawImage(bitmap, dx, dy);
+    } finally {
       bitmap.close();
-      return null;
     }
-    const dx = Math.round((target.widthPx - bitmap.width) / 2);
-    const dy = Math.round((target.heightPx - bitmap.height) / 2);
-    ctx.drawImage(bitmap, dx, dy);
-    bitmap.close();
     const blob = await canvas.convertToBlob({ type: 'image/png' });
     return new Uint8Array(await blob.arrayBuffer());
   } catch {

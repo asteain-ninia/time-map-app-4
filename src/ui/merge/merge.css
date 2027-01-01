@@ -78,11 +78,11 @@
 }
 .merge-options-dialog__message {
   margin: 0 0 8px;
-  color: #a33;
+  color: var(--c-danger-text);
   font-size: 12px;
 }
 .merge-options-dialog__confirm {
   background: var(--c-accent);
-  color: #fff;
+  color: var(--c-on-solid);
   border-color: var(--c-accent);
 }

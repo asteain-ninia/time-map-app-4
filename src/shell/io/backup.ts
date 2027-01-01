@@ -3,6 +3,8 @@
 // 新旧は、ファイル名に入れた時刻と連番で決める。更新時刻は、コピーなどで変わるので使わない。
 // 連番は、同じミリ秒に 2 回保存したときのため。
 
+import { open } from 'node:fs/promises';
+import { pipeline } from 'node:stream/promises';
 import { countFeaturesInTmap, MAX_TMAP_BYTES } from './tmap';
 
 /** 世代数の上限の既定値。設定で上書きできる。 */
@@ -12,13 +14,13 @@ export const DEFAULT_MAX_GENERATIONS = 10;
 const BACKUP_INFIX = '.bak.';
 
 /**
- * 世代のファイル名。時刻と連番は桁をそろえるので、文字の順が古い順になる。
+ * 世代のファイル名。時刻と連番は最小の桁数まで 0 で埋める。
  *
  * 形: `<baseName>.bak.<ts16>-<seq4>`（例: `world.gimoza.bak.0001718870400000-0003`）
  */
-export function backupName(baseName: string, timestampMs: number, sequence: number): string {
+export function backupName(baseName: string, timestampMs: number, sequence: number | bigint): string {
   const ts = String(Math.trunc(timestampMs)).padStart(16, '0');
-  const seq = String(Math.trunc(sequence)).padStart(4, '0');
+  const seq = String(typeof sequence === 'bigint' ? sequence : Math.trunc(sequence)).padStart(4, '0');
   return `${baseName}${BACKUP_INFIX}${ts}-${seq}`;
 }
 
@@ -53,9 +55,9 @@ export function compareBackupNames(baseName: string, a: string, b: string): numb
   if (ka === undefined && kb === undefined) return a < b ? -1 : a > b ? 1 : 0;
   if (ka === undefined) return 1;
   if (kb === undefined) return -1;
-  if (ka.ts !== kb.ts) return ka.ts < kb.ts ? -1 : 1;
-  if (ka.seq !== kb.seq) return ka.seq < kb.seq ? -1 : 1;
-  return 0;
+  // 桁が増えても、連番を決めるときと同じ整数で比べる。
+  const diff = BigInt(ka.ts) - BigInt(kb.ts) || BigInt(ka.seq) - BigInt(kb.seq);
+  return diff < 0n ? -1 : diff > 0n ? 1 : 0;
 }
 
 /**
@@ -106,23 +108,23 @@ export function parseBackupFileName(
  * 世代のファイル名の形式。桁数も確認する。確認しないと `計画.bak.2024-10` のような名前まで
  * 世代とみなし、「1970 年の世代」と表示されてしまう。
  */
-const BACKUP_NAME_PATTERN = /^(.+)\.bak\.(\d{16,})-(\d{4,})$/;
+const BACKUP_NAME_PATTERN = /^(.+)\.bak\.(\d{16,})-(\d{4,})$/s;
 
 /** 同じミリ秒の世代があれば、いちばん大きい連番 + 1。無ければ 0。 */
 export function nextSequence(
   baseName: string,
   existing: readonly string[],
   timestampMs: number,
-): number {
-  const ts = String(Math.trunc(timestampMs)).padStart(16, '0');
-  let max = -1;
+): bigint {
+  const ts = BigInt(Math.trunc(timestampMs));
+  let max = -1n;
   for (const name of existing) {
     const key = backupKeyOf(baseName, name);
-    if (key === undefined || key.ts !== ts) continue;
-    const seq = Number.parseInt(key.seq, 10);
-    if (Number.isFinite(seq) && seq > max) max = seq;
+    if (key === undefined || BigInt(key.ts) !== ts) continue;
+    const seq = BigInt(key.seq);
+    if (seq > max) max = seq;
   }
-  return max + 1;
+  return max + 1n;
 }
 
 // --- 世代の一覧 ------------------------------
@@ -280,13 +282,33 @@ export function memoizedFeatureCount(
 export interface BackupFsOps {
   /** `dir` 内のファイル名の一覧を取得する。フルパスではない。 */
   listDir: (dir: string) => Promise<readonly string[]>;
-  /** すでに原子的に書き込み済みの元ファイルを `destPath` にコピーする。 */
-  copyFile: (sourcePath: string, destPath: string) => Promise<void>;
+  /** 写しを新規作成したときだけ onCreated を呼ぶ。同名のファイルがあれば EEXIST で失敗する。 */
+  copyFile: (sourcePath: string, destPath: string, onCreated: () => void) => Promise<void>;
   /** 指定したフルパスのバックアップファイルを削除する。 */
   remove: (path: string) => Promise<void>;
   /** ファイルの更新時刻（エポックミリ秒）。ファイルが無ければ `undefined` を返す。 */
   modifiedAt: (path: string) => Promise<number | undefined>;
 }
+
+export const nodeCopyBackup: BackupFsOps['copyFile'] = async (source, dest, onCreated) => {
+  // コピーのエラーだけでは、写しを作る前と途中の失敗を区別できない。
+  const input = await open(source, 'r');
+  try {
+    const { mode, size } = await input.stat();
+    const output = await open(dest, 'wx', mode);
+    try {
+      onCreated();
+      // 途中で元が短くなっても読み取りは正常に終わる。増え続ける場合も 1 バイト余分に読めば分かる。
+      const writer = output.createWriteStream();
+      await pipeline(input.createReadStream({ end: size, highWaterMark: 1024 * 1024 }), writer);
+      if (writer.bytesWritten !== size) throw new Error('Backup source size changed during copy');
+    } finally {
+      await output.close();
+    }
+  } finally {
+    await input.close();
+  }
+};
 
 /** バックアップ実行の結果。 */
 export type BackupResult =
@@ -315,20 +337,24 @@ export async function runBackup(
   try {
     const before = await fs.listDir(dir);
     const seq = nextSequence(baseName, before, timestampMs);
-    const newName = backupName(baseName, timestampMs, seq);
-    // 足す分を 1 つ見込んで選ぶので、終わったときの数はちょうど `maxGenerations` になる。
-    const toDelete = selectBackupsToDelete(baseName, before, maxGenerations, keep)
-      // 今回作成したばかりの世代は最新のため、念のため削除対象から外す。
-      .filter((name) => name !== newName);
-    // 1) 新しい世代を作る。終わるまで待つ。
-    const newPath = joinPath(dir, newName);
-    try {
-      await fs.copyFile(joinPath(dir, baseName), newPath);
-    } catch (error) {
-      const leftover = await fs.remove(newPath).then(() => null, reasonOf);
-      return { ok: false, created, message: [reasonOf(error), ...(leftover === null ? [] : [leftover])].join(' / ') };
+    const source = joinPath(dir, baseName);
+    for (const number of [seq, seq + 1n]) {
+      const newPath = joinPath(dir, backupName(baseName, timestampMs, number));
+      let started = false;
+      try {
+        await fs.copyFile(source, newPath, () => { started = true; });
+        break;
+      } catch (error) {
+        if (!started) {
+          if (number === seq && (error as NodeJS.ErrnoException | null)?.code === 'EEXIST') continue;
+          throw error;
+        }
+        const leftover = await fs.remove(newPath).then(() => null, reasonOf);
+        return { ok: false, created, message: [reasonOf(error), ...(leftover === null ? [] : [leftover])].join(' / ') };
+      }
     }
     created = true;
+    const toDelete = selectBackupsToDelete(baseName, before, maxGenerations, keep);
     // 2) 古い世代を消す。消せない世代があっても、ほかは消す。失敗の理由は、まとめて診断ログへ渡す。
     const failures: string[] = [];
     for (const name of toDelete) {
