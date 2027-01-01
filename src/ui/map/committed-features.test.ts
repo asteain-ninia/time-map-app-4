@@ -414,7 +414,8 @@ describe('必ず描く道筋の重ね順（設計書 §D.6 の規則 3）', () =
     const ids = areas.map((f) => f.id);
     expect(ids[ids.length - 1]).toBe('mali');
     expect(areas[areas.length - 1]?.selected).toBe(true);
-    if (ids.includes('fc')) expect(ids.indexOf('fc')).toBeLessThan(ids.indexOf('mali'));
+    expect(ids).toContain('fc');
+    expect(ids.indexOf('fc')).toBeLessThan(ids.indexOf('mali'));
   });
 
   // 名前の重なりと、選んだ面の輪郭の白い線に使う印。

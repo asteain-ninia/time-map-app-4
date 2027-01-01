@@ -411,8 +411,8 @@ const CHANGE_PATHS: readonly ChangePath[] = [
     canChange: (mode) => runFromJumpPalette(mode, COMMAND_ID.ToolsAddFace),
   },
   {
-    // 打ちかけの無い欄では大域の打鍵を通す緩和（`data-pristine`）で、権限のチェックまで通らないことを見る。
     // F2 は保存ファイルへ書く操作なので、読むだけでは実行されてはいけない。
+    // 打ちかけの無い欄（`data-pristine`）からの F2 は、下の専用の検査で見る。
     name: '⑯ 一覧の F2（その場で名前を変える）',
     canChange: (mode) => {
       const registry = new CommandRegistry();
@@ -574,6 +574,50 @@ describe('K-6 — 「読むだけ」では変更経路がひとつも編集を�
       expect(canChange(editableMode ?? EDIT_MODE.Edit)).toBe(true);
     },
   );
+});
+
+// 打ちかけの無い欄（`data-pristine="true"`）では、決めた少数の打鍵だけが大域へ通る
+// （`useShortcuts.ts` の緩和）。その緩和で権限のチェックまで通らないことを見る。
+// F2 は緩和の対象ではないので、欄から押しても「直せる」でも始まらない。
+// 緩和そのものが生きていることは、対象である Ctrl+Z で確かめる（対象でない打鍵が
+// 通らないことだけでは、欄の作り方が壊れていても緑になるため）。
+
+function renderWithPristineField(mode: EditMode, registry: CommandRegistry): HTMLElement {
+  render(
+    <>
+      <AppShellForTest store={sessionStore(mode)} registry={registry} />
+      <input data-testid="pristine-field" data-pristine="true" />
+    </>,
+  );
+  const input = screen.getByTestId('pristine-field');
+  input.focus();
+  return input;
+}
+
+describe('K-6 — 打ちかけの無い欄からの打鍵', () => {
+  it.each([EDIT_MODE.View, EDIT_MODE.Edit])(
+    '欄に焦点があるときの F2 は名前の変更を始めない（%s）',
+    (mode) => {
+      const registry = new CommandRegistry();
+      const run = vi.fn();
+      registry.register(COMMAND_ID.ListRename, { run });
+      const input = renderWithPristineField(mode, registry);
+      fireEvent.keyDown(input, { key: 'F2' });
+      expect(run).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    [EDIT_MODE.Edit, 1],
+    [EDIT_MODE.View, 0],
+  ] as const)('欄からの Ctrl+Z は緩和を通るが、「読むだけ」では取り消しが走らない（%s）', (mode, expected) => {
+    const registry = new CommandRegistry();
+    const run = vi.fn();
+    registry.register(COMMAND_ID.EditUndo, { run });
+    const input = renderWithPristineField(mode, registry);
+    fireEvent.keyDown(input, { key: 'z', ctrlKey: true });
+    expect(run.mock.calls.length).toBe(expected);
+  });
 });
 
 describe('K-6 — 「読むだけ」でも読むための部品は使える（所有者裁定: 選べる・読める・直せない）', () => {
