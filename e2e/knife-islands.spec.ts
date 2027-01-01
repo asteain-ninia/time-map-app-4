@@ -101,6 +101,37 @@ test('本土を通り抜けて飛び地の中で折り返す線は、確定を�
   });
 });
 
+test('本土と飛び地の間だけを通る線を断る文は、帯で切れても全文を地図に出す（B1333）', async () => {
+  await withApp(async (page) => {
+    await drawCut(page, [[0, -30], [0, 40]]);
+    await page.getByTestId('knife-confirm-cut').click();
+    const text = page.locator('.option-bar__next-text');
+    const notice = page.getByTestId('clipped-notice');
+    await expect(text).toHaveText(SPLIT_REJECT_TEXT.doesNotPierce);
+    await expect(page.getByTestId('knife-inheritor-dialog')).toHaveCount(0);
+    for (const width of [800, 1280, 1920]) {
+      await page.setViewportSize({ width, height: 800 });
+      const dimensions = await text.evaluate(el => ({ available: el.clientWidth, required: el.scrollWidth }));
+      await test.info().attach(`B1333-${String(width)}px`, {
+        body: JSON.stringify(dimensions), contentType: 'application/json',
+      });
+      if (dimensions.required > dimensions.available) {
+        await expect(notice).toBeVisible();
+        await expect(notice).toHaveText(SPLIT_REJECT_TEXT.doesNotPierce);
+        expect(await notice.evaluate(el => {
+          const r = el.getBoundingClientRect();
+          const range = document.createRange();
+          range.selectNodeContents(el);
+          const t = range.getBoundingClientRect();
+          return t.left >= r.left && t.right <= r.right && t.top >= r.top && t.bottom <= r.bottom;
+        })).toBe(true);
+      } else {
+        await expect(notice).toHaveCount(0);
+      }
+    }
+  });
+});
+
 test('飛び地だけを通る線では、本土は割れずに行き先の一覧に出て、元の地物に残る', async () => {
   await withApp(async (page) => {
     await drawCut(page, [[0, 0], [60, 0]]);
