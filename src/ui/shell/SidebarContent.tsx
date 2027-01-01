@@ -384,8 +384,8 @@ function PropertyPanelHost<S>(props: {
 
   // 選んだ頂点を持つ地物を調べる関数。頂点だけを選んだときも、その地物のプロパティを出せる。
   //
-  // 当たり判定と描画が使うのと同じ `vertexOwnersUnderFilter` を使うので、クリックで選べた頂点は、
-  // 必ず見つかる。記録・年・深さ・絞り込みが変わったときだけ、作り直す。
+  // 当たり判定と描画が使う持ち主の表に、全頂点を1件で持つ地物の判定を加える。
+  // 記録・年・深さ・絞り込みが変わったときだけ、作り直す。
   const ownerLookup = useMemo<VertexOwnerLookup>(
     () =>
       propertyOwnerLookup(getRoot(), getTime(), displayControl, filter),

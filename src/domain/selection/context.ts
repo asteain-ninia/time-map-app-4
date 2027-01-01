@@ -58,5 +58,10 @@ export function analyzeVertexContext(
     };
   }
 
-  return { kind: CONTEXT_KIND.Multi };
+  // 表の最初の持ち主が異なっても、共有境界を含む全頂点を1件の地物が持つことがある。
+  // 全部を持つ地物が複数のときと、従来どおり全頂点が同じ持ち主に引けるときは変えない。
+  const commonOwner = lookup.uniqueCommonOwnerOf?.(vertexIds) ?? null;
+  return commonOwner === null
+    ? { kind: CONTEXT_KIND.Multi }
+    : { kind: CONTEXT_KIND.Single, ownerFeatureId: commonOwner };
 }

@@ -26,6 +26,8 @@ import {
   projectOf,
 } from '../../domain/persistence/fixtures';
 import { timePointYear } from '../../domain/time/time-point';
+import { history, leafTile } from '../../domain/deletion/fixtures';
+import { analyzeVertexContext, CONTEXT_KIND } from '../../domain/selection';
 import { createVertex, createVertexStore } from '../../domain/vertex';
 import {
   DEFAULT_FILTER_STATE,
@@ -50,6 +52,7 @@ import {
   computeFilteredDisplay,
   isFeatureVisibleUnderFilter,
   resolveFilteredDisplay,
+  vertexContextLookupUnderFilter,
 } from './filtered-display';
 
 const COLOR = createColorInfo(true, '#102030', '#405060', '#708090');
@@ -261,4 +264,31 @@ describe('resolveFilteredDisplay — memo identity (単一 COMPUTATION)', () => 
     expect(resolveFilteredDisplay(resolution, DEFAULT_FILTER_STATE)).toBeNull();
     expect(resolveFilteredDisplay(resolution, DEFAULT_FILTER_STATE)).toBeNull();
   });
+});
+
+// 同じ共有角でも、表の先頭の持ち主は上下の別地物になる場合がある。
+it('共有頂点を全て持つ地物は描かれている候補に限り、検索結果を使い回す（B1329）', () => {
+  const a = leafTile('a', 0, 0, 20, 20);
+  const b = leafTile('b', 20, 0, 20, 20, undefined, [a]);
+  const c = leafTile('c', 20, 20, 20, 20, undefined, [a, b]);
+  const d = leafTile('d', 20, -20, 20, 20, undefined, [a, b]);
+  const root = projectOf([c,d,b,a].map(t => history(String(t.feature.id), [
+    { year: 1000, features: [t.feature], vertices: t.vertices },
+  ])));
+  const resolution = computeDisplayResolution(root, timePointYear(1100), N1);
+  const shared = new Set([asVertexId('v-a-1'), asVertexId('v-a-2')]);
+  const all = new Set(a.vertices.map(v => v.id));
+  const lookup = vertexContextLookupUnderFilter(resolution, DEFAULT_FILTER_STATE);
+  expect(lookup.ownerOf(asVertexId('v-a-1'))).toBe(asFeatureId('d'));
+  expect(lookup.ownerOf(asVertexId('v-a-2'))).toBe(asFeatureId('c'));
+  expect(analyzeVertexContext(shared, lookup)).toEqual({ kind: CONTEXT_KIND.Multi });
+  expect(analyzeVertexContext(all, lookup)).toEqual({ kind: CONTEXT_KIND.Single, ownerFeatureId: asFeatureId('a') });
+  const hideB = setIndividualHidden(DEFAULT_FILTER_STATE, asFeatureId('b'), true);
+  const shown = vertexContextLookupUnderFilter(resolution, hideB);
+  expect(shown).toBe(vertexContextLookupUnderFilter(resolution, hideB));
+  expect(analyzeVertexContext(shared, shown)).toEqual({ kind: CONTEXT_KIND.Single, ownerFeatureId: asFeatureId('a') });
+  const hideBoth = setIndividualHidden(hideB, asFeatureId('a'), true);
+  const neither = vertexContextLookupUnderFilter(resolution, hideBoth);
+  expect(analyzeVertexContext(shared, neither)).toEqual({ kind: CONTEXT_KIND.Multi });
+  expect(analyzeVertexContext(all, neither)).toEqual({ kind: CONTEXT_KIND.Unknown });
 });
