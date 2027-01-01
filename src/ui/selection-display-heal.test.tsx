@@ -1,18 +1,9 @@
 // 選んだ頂点の持ち主が、表示の切り替えで引けないまま残らないことを見る。
 //
-// 素性欄は、選んだ頂点の持ち主を表示の解決（`display-resolution-cache` の `vertexOwners`。いま描いていて
-// つかめる地物だけが頂点を持つ）から引く。表示の深さを下げる・注目をやめると、持ち主が上位領域へまとまって
-// つかめなくなる。選択をそのまま残すと、素性欄は「どの地物のものか特定できない」（`CONTEXT_KIND.Unknown`）と
-// 表示する。だから選択は、時点の変更や取り消しと同じように、表示の切り替えでも見直す。
-//
-// 本物のストア・つかめるかの判定（`resolveDisplayFor`）・素性欄の `decideDisplay` を、上位領域と末端のある
-// プロジェクトで通して、次を見る。
-//   1. 見直さないと Unknown になる条件（どの表示の切り替えで起きるか）。
-//   2. ストアが見直して、引けない選択を外すので、ふつうの操作では Unknown に届かない（文は守りとして残す）。
-//
-// 見る範囲: ストアの `displayControl` は深さと注目だけである。種別の非表示・個別の非表示（`src/ui/discovery`）は
-// 別の仕組みで、`resolveDisplayFor` の `grabbable`・`owners` に入らないので、この Unknown を起こさない。
-
+// 素性欄は持ち主を表示の解決（いま描いていてつかめる地物だけが頂点を持つ）から引く。
+// 深さを下げる・注目をやめると持ち主が引けなくなり Unknown になるので、選択は表示の
+// 切り替えでも見直す。種別の非表示・個別の非表示は `resolveDisplayFor` の
+// `grabbable`・`owners` に入らないので、この Unknown を起こさない。
 
 import { act, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -59,13 +50,12 @@ import { EDIT_MODE, type DisplayControl } from './state/session';
 import { TOOL_ID } from './shell/tools';
 import { createSessionStore, TIME_CHANGE_SOURCE } from './state/store';
 
-/** 頂点を選んでいられるのは「頂点」のツールのあいだだけ（B114）。 */
+/** 頂点を選んでいられるのは「頂点」のツールのあいだだけ。 */
 const VERTEX_TOOL = { mode: EDIT_MODE.Edit, activeTool: TOOL_ID.EditVertex } as const;
 
 const TIME = timePointYear(10);
 
-// richValidProject: aggregate `agg-1` over child leaves `leaf-a` / `leaf-b` (parented),
-// present at year 10. `leaf-a` is a square whose 4 ring vertices are leaf-a-0..3.
+// richValidProject: `agg-1` over parented `leaf-a` / `leaf-b` at year 10; leaf-a-0..3.
 const AGG = asFeatureId('agg-1');
 const CHILD_A = asFeatureId('leaf-a');
 const CHILD_A_VERTS = ['leaf-a-0', 'leaf-a-1', 'leaf-a-2', 'leaf-a-3'].map(asVertexId);
@@ -90,8 +80,7 @@ afterEach(() => {
   clearDisplayResolutionCache();
 });
 
-/** The property-panel decision for a selection under a display control, using the SAME
- *  owner-lookup (resolveDisplayFor's `owners`) the live app feeds decideDisplay. */
+/** Panel decision using the SAME owner-lookup (`owners`) the live app feeds `decideDisplay`. */
 function panelDecisionUnder(
   root: DomainProject,
   control: DisplayControl,
@@ -117,20 +106,15 @@ describe('選択 heal の対称性: displayControl change → owner unresolvable
       new Set(CHILD_A_VERTS),
     );
 
-    // EXPANDED: child A draws its own shape → its vertices resolve to leaf-a → editable.
     const expanded = panelDecisionUnder(root, EXPANDED, selection);
     expect(expanded.kind).toBe(DISPLAY_KIND.ContextFeature);
     if (expanded.kind === DISPLAY_KIND.ContextFeature) {
       expect(expanded.targetFeatureId).toBe(CHILD_A);
     }
 
-    // AGGREGATED (globalDepth 0): child A is rolled up into agg-1, so the display
-    // owner-lookup no longer owns its vertices → 「所有地物を特定できません」(Unknown).
-    // This is the raw symptom the heal must prevent from persisting.
     const aggregated = panelDecisionUnder(root, AGGREGATED, selection);
     expect(aggregated.kind).toBe(DISPLAY_KIND.Unknown);
 
-    // Dropping a FOCUS reproduces the same raw Unknown (child grabbable only under focus).
     const focused = panelDecisionUnder(root, FOCUSED, selection);
     expect(focused.kind).toBe(DISPLAY_KIND.ContextFeature);
   });
@@ -148,21 +132,17 @@ describe('選択 heal の対称性: displayControl change → owner unresolvable
       },
     });
 
-    // Sanity: while EXPANDED the selection is valid + editable.
     expect(
       panelDecisionUnder(root, EXPANDED, store.getState().selection).kind,
     ).toBe(DISPLAY_KIND.ContextFeature);
 
-    // Lower the depth so child A rolls up into the aggregate. The store re-validates the
-    // vertex selection against the SAME resolveDisplayFor grabbable set the renderer uses.
+    // The store re-validates against the SAME `resolveDisplayFor` grabbable set the renderer uses.
     store.getState().setGlobalDepth(0);
 
     const healed = store.getState().selection;
     expect(healed.vertexOwner).toBeNull();
     expect(healed.vertexIds.size).toBe(0);
 
-    // The property panel now reads Empty (nothing selected) — NOT Unknown. The user no
-    // longer sees「所有地物を特定できません」on the normal path.
     const decision = panelDecisionUnder(root, AGGREGATED, healed);
     expect(decision.kind).toBe(DISPLAY_KIND.Empty);
     expect(decision.kind).not.toBe(DISPLAY_KIND.Unknown);
@@ -180,12 +160,10 @@ describe('選択 heal の対称性: displayControl change → owner unresolvable
         vertexSelection: { ownerFeatureId: CHILD_A, vertexIds: new Set(CHILD_A_VERTS) },
       },
     });
-    // Valid under the focus.
     expect(
       panelDecisionUnder(root, FOCUSED, store.getState().selection).kind,
     ).toBe(DISPLAY_KIND.ContextFeature);
 
-    // Drop the focus → child A is omitted again → the selection is pruned.
     store.getState().clearDisplayFocus();
 
     const healed = store.getState().selection;
@@ -194,14 +172,9 @@ describe('選択 heal の対称性: displayControl change → owner unresolvable
   });
 });
 
-// =============================================================================
-// 本番の結線（FR-81 / 技術方針.md §6.3）: 本物のサイドバー（buildSidebarContent → PropertyPanelHost →
-// PropertyPanel）。
-//
-// 持ち主は `resolveDisplayFor(...).owners` から引く。地図のクリックがつかむ相手を決めるのと同じ参照元なので
-// （教訓 5.29）、引ける頂点ならその地物の属性を表示し（FR-81）、本当に持ち主の無い頂点だけが Unknown の文に
-// なる。`ownerLookup` を渡し忘れると、頂点だけの選択が全部 Unknown になる。
-// =============================================================================
+// 本番の結線: 本物のサイドバーを通す。持ち主は地図のクリックがつかむ相手を決めるのと
+// 同じ `resolveDisplayFor(...).owners` から引く。`ownerLookup` を渡し忘れると、頂点だけの
+// 選択が全部 Unknown になる。
 
 describe('S4b 本番結線: PropertyPanelHost の ownerLookup (FR-81 貫通)', () => {
   function renderProductionPanel(opts: {
@@ -235,10 +208,8 @@ describe('S4b 本番結線: PropertyPanelHost の ownerLookup (FR-81 貫通)', (
   }
 
   it('頂点のみ選択で所有者が引ける → ContextFeature: その地物のプロパティが表示され編集可 (FR-81)', () => {
-    // leaf-a's vertices selected, leaf-a grabbable (EXPANDED). Through the REAL host
-    // wiring the panel must resolve the owner and show leaf-a's basic info — NOT the
-    // unknownOwner guidance the un-wired (empty-lookup) host showed for EVERY
-    // vertex-only selection.
+    // Through the REAL host wiring the panel must resolve the owner — without
+    // `ownerLookup`, every vertex-only selection showed the unknownOwner guidance.
     renderProductionPanel({
       root: richValidProject(),
       displayControl: EXPANDED,
@@ -247,16 +218,14 @@ describe('S4b 本番結線: PropertyPanelHost の ownerLookup (FR-81 貫通)', (
 
     expect(screen.queryByTestId('property-guidance')).not.toBeInTheDocument();
     expect(screen.getByTestId('basic-info')).toBeInTheDocument();
-    // The owner feature's own properties (leaf-a = 'A国'), editable in Edit mode.
     const nameInput = screen.getByLabelText(PROPERTY_STRINGS.nameLabel);
     expect(nameInput).toHaveValue('A国');
     expect(nameInput).toBeEnabled();
   });
 
   it('所有者が引けない頂点だけが Unknown ガイダンスに到達する (防御表示は残置)', () => {
-    // A truly dangling vertex id (owned by nothing drawn this frame). The heal does
-    // not fire (no displayControl change), so this exercises the retained defensive
-    // guidance through the REAL wiring: Unknown is still shown — but ONLY here.
+    // No displayControl change, so the heal does not fire: this exercises the
+    // retained defensive Unknown guidance through the REAL wiring.
     renderProductionPanel({
       root: richValidProject(),
       displayControl: EXPANDED,
@@ -270,10 +239,7 @@ describe('S4b 本番結線: PropertyPanelHost の ownerLookup (FR-81 貫通)', (
   });
 
   it('両輪 end-to-end: 深度変更で heal が選択を prune → パネルは Empty 案内 (Unknown ではない)', () => {
-    // Start with a valid, owner-resolvable selection (panel shows leaf-a). Lower the
-    // depth: the S4 heal prunes the now-un-grabbable selection in the SAME set() as
-    // the displayControl write, and the re-rendered panel shows the EMPTY guidance —
-    // the Unknown message is unreachable on this normal path.
+    // The heal prunes in the SAME set() as the displayControl write.
     const store = renderProductionPanel({
       root: richValidProject(),
       displayControl: EXPANDED,
@@ -291,26 +257,16 @@ describe('S4b 本番結線: PropertyPanelHost の ownerLookup (FR-81 貫通)', (
   });
 });
 
-// =============================================================================
-// 選択の見直しは displayControl の変更だけでなく、表示の解決の入力 (root, time, control) のどれが変わる経路でも走る。
-//
-//   - setCurrentTime: 時刻の変更で持ち主の末端が集約の子になって描かれなくなっても、存在だけを見る見直しでは
-//     残る。表示の見直しが無いと、持ち主の引けない頂点の選択が残って Unknown になる。
-//   - applyCommandResult / applyUndoRedoResult: ルートの入れ替えで階層が変わる場合も同じ。見直しは、入れ替えた
-//     後のルートを見る。
-//   - 共有頂点: 最初の持ち主だけが描かれなくなっても、頂点を別の持ち主経由で描画・選択できるなら選択を保ち、
-//     vertexOwner をその持ち主へ書き換える。
-// =============================================================================
+// 選択の見直しは displayControl の変更だけでなく、表示の解決の入力 (root, time, control) の
+// どれが変わる経路でも走る。存在だけを見る見直しでは残る選択も、入れ替え後のルートで
+// 見直す。共有頂点は別の持ち主経由で描けるなら保ち、`vertexOwner` を書き換える。
 
 const TEST_COLOR = createColorInfo(true, '#123456', '#654321', '#0f0f0f');
 
-/**
- * leaf-c is TOP-LEVEL until year 50, then becomes a CHILD of aggregate agg-2 — a
- * hierarchy change over TIME with the SAME feature id + vertices (one history whose
- * two anchors carry the different parentage). At N=0: year<50 → leaf-c Real
- * (grabbable), year≥50 → leaf-c rolled up into agg-2 (Omit, not grabbable) while it
- * still EXISTS (time-existence keeps the selection — only the display heal prunes it).
- */
+/** leaf-c is TOP-LEVEL until year 50, then a CHILD of agg-2 — same feature id + vertices,
+ *  different parentage across two anchors. At globalDepth 0: year<50 Real (grabbable),
+ *  year≥50 rolled up into agg-2 (Omit) while it still EXISTS, so only the display heal
+ *  prunes the selection. */
 function hierarchyShiftOverTimeProject(): DomainProject {
   const c = squareLeaf('leaf-c', 'C国', 40, 0);
   const aggId = asFeatureId('agg-2');
@@ -365,13 +321,10 @@ function parentedRoot(): DomainProject {
   ]);
 }
 
-/**
- * Shared-vertex fixture (Codex [MED]): leaf-d (child of agg-3) and TOP-LEVEL leaf-e
- * SHARE vertex `leaf-d-1` ((10,0) — a corner of d's square and of e's triangle).
- * At N=5 both are Real; owners first-wins gives `leaf-d-1` → leaf-d (feature order).
- * At N=0 leaf-d is rolled up (Omit) while leaf-e stays Real → `leaf-d-1` re-resolves
- * to leaf-e; d's other three vertices resolve to nothing.
- */
+/** leaf-d (child of agg-3) and TOP-LEVEL leaf-e SHARE vertex `leaf-d-1` ((10,0)).
+ *  At globalDepth 5 both are Real; owners first-wins gives `leaf-d-1` → leaf-d
+ *  (feature order). At 0 leaf-d is Omit while leaf-e stays Real, so `leaf-d-1`
+ *  re-resolves to leaf-e and d's other three vertices resolve to nothing. */
 function sharedVertexProject(): DomainProject {
   const d = squareLeaf('leaf-d', 'D国', 0, 0); // verts leaf-d-0..3; leaf-d-1 = (10,0)
   const aggId = asFeatureId('agg-3');
@@ -414,14 +367,10 @@ describe('S4c 対称性完成: root/time 変更でも display 再検証 (Codex f
         vertexSelection: { ownerFeatureId: LEAF_C, vertexIds: new Set(LEAF_C_V2) },
       },
     });
-    // Sanity: at year 10 the owner resolves (top-level Real) → editable ContextFeature.
     expect(
       panelDecisionUnder(root, AGGREGATED, store.getState().selection).kind,
     ).toBe(DISPLAY_KIND.ContextFeature);
 
-    // Move time to year 60: leaf-c still EXISTS (revalidateForTime keeps it) but is now
-    // agg-2's child → Omit at N=0 → its vertices vanish from owners. Without the display
-    // heal on the TIME branch the stale selection lingers and the panel reads Unknown.
     store.getState().setCurrentTime(timePointYear(60), TIME_CHANGE_SOURCE.NumericJump);
 
     const healed = store.getState().selection;
@@ -453,10 +402,9 @@ describe('S4c 対称性完成: root/time 変更でも display 再検証 (Codex f
   it('[HIGH undo/redo] 階層が変わる undo 適用後に heal が LIVE root を見て prune する', () => {
     const before = topLevelRoot();
     const after = parentedRoot();
-    // The resolver reads the LIVE committed domain (mirrors App wiring getRoot =
-    // store.getState().domain): a subscription keeps it in lock-step, so the heal sees
-    // `after` ONLY once the store actually committed it — proving the heal runs
-    // post-commit (same order as the commit).
+    // The resolver reads the LIVE committed domain (mirrors App wiring): the
+    // subscription keeps `liveRoot` in lock-step, so the heal sees `after` only
+    // once committed — proving it runs post-commit.
     let liveRoot: DomainProject = before;
     const store = createSessionStore<DomainProject>({
       initialDomain: before,
@@ -472,8 +420,7 @@ describe('S4c 対称性完成: root/time 変更でも display 再検証 (Codex f
       liveRoot = s.domain;
     });
 
-    // Undo/redo lands on a domain where leaf-c is a child (everything SURVIVED by id —
-    // reresolveAfterStructureChange prunes nothing, and time-existence keeps leaf-c).
+    // Everything SURVIVED by id, so only the display heal prunes the selection.
     store.getState().applyUndoRedoResult(
       after,
       createCommandResult({ survived: new Set([LEAF_C, ...LEAF_C_V2]) }),
@@ -530,19 +477,15 @@ describe('S4c 対称性完成: root/time 変更でも display 再検証 (Codex f
         },
       },
     });
-    // Sanity: EXPANDED では全4頂点が leaf-d に解決 (共有頂点も first-wins で leaf-d)。
     expect(
       panelDecisionUnder(root, EXPANDED, store.getState().selection).kind,
     ).toBe(DISPLAY_KIND.ContextFeature);
 
-    // N=0: leaf-d は agg-3 に丸められ Omit、leaf-e は top-level のまま Real。共有頂点 leaf-d-1 は
-    // leaf-e 経由で描画・選択できるため、すべて除外せず、所有者を書き換えて保持する。
     store.getState().setGlobalDepth(0);
 
     const healed = store.getState().selection;
     expect([...healed.vertexIds]).toEqual([asVertexId('leaf-d-1')]);
     expect(healed.vertexOwner).toBe(asFeatureId('leaf-e'));
-    // パネルは leaf-e の ContextFeature (Unknown でも Empty でもない)。
     expect(panelDecisionUnder(root, AGGREGATED, healed).kind).toBe(
       DISPLAY_KIND.ContextFeature,
     );
