@@ -1,9 +1,3 @@
-// P0-A — the committed-feature → U19 render-input bridge (CONVERGE-2).
-//
-// A COMMITTED feature resolved at the
-// current time becomes a U19 `EvaluatedFeature`, and moving the current time
-// changes which features appear. Built from the REAL domain factories via the
-// persistence fixtures (教訓 5.39: instantiate, never hand-write literals).
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -57,18 +51,12 @@ import { buildLedgerFeatures } from '../discovery/ledger-source';
 import { buildLedgerRows } from '../discovery/ledger';
 import { featuresAt } from '../live-lookup';
 
-// Default display control: global depth 0 (top-level rollup), no focus. A root
-// leaf with no children draws directly at N=0 (it IS its own top-level区).
+// Depth 0, no focus: a root leaf draws directly at N=0 (it is its own top-level区).
 const DISPLAY: DisplayControlInput = {
   globalDepth: 0,
   focus: { originId: null, depth: 0, emphasize: false },
 };
 
-/**
- * A project with a point existing from year 0 and a leaf existing from year 100.
- * At year 0 only the point is effective; at year 100 BOTH are — so the resolved
- * set MUST change with the current time (the property the wiring must preserve).
- */
 function project(): DomainProject {
   const pt = pointFeature('pt-1', '首都', 50, 30);
   const leaf = squareLeaf('leaf-1', 'A国', 0, 0, 10);
@@ -107,21 +95,18 @@ describe('buildCommittedFeatures', () => {
     const atYear0 = buildCommittedFeatures(root, timePointYear(0), null, DISPLAY);
     const atYear100 = buildCommittedFeatures(root, timePointYear(100), null, DISPLAY);
 
-    // At year 0 only the point exists; at year 100 the leaf has come into being.
     expect(new Set(atYear0.map((f) => f.id))).toEqual(new Set(['pt-1']));
     expect(new Set(atYear100.map((f) => f.id))).toEqual(new Set(['pt-1', 'leaf-1']));
 
     const leaf = atYear100.find((f) => f.id === 'leaf-1');
     expect(leaf?.kind).toBe('area');
     if (leaf && leaf.kind === 'area') {
-      // The leaf resolves to a non-empty multipolygon (one territory piece).
       expect(leaf.shape.length).toBeGreaterThan(0);
       expect(leaf.shape[0]?.[0]?.length).toBe(4); // square outer ring
     }
   });
 
   it('rolls aggregate children up via U34 at global depth 0 (FR-42 集約形状)', () => {
-    // An aggregate parent over two disjoint leaves, all in ONE anchor snapshot.
     const a = squareLeaf('leaf-a', 'A国', 0, 0, 10);
     const b = squareLeaf('leaf-b', 'B国', 20, 0, 10);
     const aggColor = createColorInfo(true, '#abcdef', '#fedcba', '#012345');
@@ -145,24 +130,19 @@ describe('buildCommittedFeatures', () => {
 
     const features = buildCommittedFeatures(root, timePointYear(0), null, DISPLAY);
 
-    // At depth 0 the children roll up to the aggregate: ONE area drawn, for the
-    // aggregate, NOT one per leaf (FR-42 非干渉 / 集約形状).
     const areaIds = features.filter((f) => f.kind === 'area').map((f) => f.id);
     expect(areaIds).toEqual(['agg-1']);
     const aggArea = features.find((f) => f.id === 'agg-1');
     if (aggArea && aggArea.kind === 'area') {
       expect(aggArea.label).toBe('連邦');
       expect(aggArea.style.fill).toBe('#abcdef'); // the aggregate's own color
-      // The union carries BOTH leaves' pieces (教訓 5.1 全片保持).
       expect(aggArea.shape.length).toBe(2);
     }
   });
 
   it('HB3-13: folds a translucent fill opacity into the rendered fill color (rgba); opaque stays hex', () => {
-    // A leaf whose ColorInfo carries the HB3-13 新規地物 default (fillOpacity 0.7, selected
-    // opaque). The render bridge must bake the alpha into the fill color string the canvas
-    // fills with — #abcdef = rgb(171,205,239) → rgba(...,0.7) — while the opaque selected
-    // color stays its hex form (no rgba churn for opacity 1).
+    // Bake fillOpacity 0.7 into the fill (#abcdef = rgb(171,205,239) → rgba(...,0.7));
+    // the opaque selected color stays hex (no rgba churn for opacity 1).
     const leaf = squareLeaf('leaf-t', 'T国', 0, 0, 10);
     const translucent = {
       ...leaf.feature,
@@ -179,11 +159,8 @@ describe('buildCommittedFeatures', () => {
   });
 
   it('HB-14/FR-07: unwraps a seam-crossing line into a continuous run [179,181]', () => {
-    // A line whose two vertices are stored as representatives either side of the
-    // antimeridian (lon 179 and lon -179, a 2° hop across +180). The render layer's
-    // EvaluatedLine.points contract requires CONTINUOUS longitudes; buildCommittedFeatures
-    // must unwrap them so the polyline is one short segment, not a 358° span drawn the
-    // long way round (which made it vanish / misdraw on near-seam zoom-in).
+    // EvaluatedLine.points requires continuous longitudes: unwrap 179/-179 across
+    // +180 to [179,181], not a 358° span drawn the long way round.
     const va = createVertex(asVertexId('seam-a'), createCoordinate(179, 0));
     const vb = createVertex(asVertexId('seam-b'), createCoordinate(-179, 0));
     const lf = createLineFeature(
@@ -199,19 +176,14 @@ describe('buildCommittedFeatures', () => {
     const line = features.find((f) => f.id === 'seam-line');
     expect(line?.kind).toBe('line');
     if (line && line.kind === 'line') {
-      // First vertex kept as-is; second unwrapped to +181 (the short way), not -179.
       expect(line.points.map((p) => p.lon)).toEqual([179, 181]);
       expect(line.points.map((p) => p.lat)).toEqual([0, 0]);
     }
   });
 
   it('does NOT emit a 1-vertex line (描画されない＝EvaluatedLine にもしない, clip⊇draw⊇hit)', () => {
-    // A degenerate single-vertex line (corrupt load / mid-edit transient) is
-    // structurally valid but renders to NOTHING — feature-layer.buildLinePrimitives
-    // needs ≥2 points. If the bridge dropped a line only when raw.length===0, a
-    // 1-vertex line would become an EvaluatedLine that the renderer never draws yet
-    // the hit-test offers its (invisible) vertex for selection. The bridge mirrors
-    // the renderer's minimum-vertex rule and emits NO line for a sub-2-vertex line.
+    // buildLinePrimitives needs ≥2 points; emitting a 1-vertex line would offer its
+    // invisible vertex to hit-test. Mirror the renderer's minimum-vertex rule.
     const v = createVertex(asVertexId('solo-v'), createCoordinate(10, 10));
     const lf = createLineFeature(
       asFeatureId('solo-line'),
@@ -223,7 +195,6 @@ describe('buildCommittedFeatures', () => {
       singleAnchorHistory('solo-line', [lf], createVertexStore([v]), 0),
     ]);
     const features = buildCommittedFeatures(root, timePointYear(10), null, DISPLAY);
-    // The 1-vertex line contributes NO drawable: not as a line, and not as anything.
     expect(features.find((f) => f.id === 'solo-line')).toBeUndefined();
     expect(features.filter((f) => f.kind === 'line')).toHaveLength(0);
   });
@@ -247,8 +218,7 @@ describe('buildCommittedFeatures', () => {
     if (line && line.kind === 'line') expect(line.points).toHaveLength(2);
   });
 
-  // B128 / 設計案 §2.2 の案 A: 選んでいる地物の上位領域は、今の深さで描かれて
-  // いないときは枠線だけで示す（塗らない）。今の深さで描かれているものは選択によって覆われない。
+  // 今の深さで描かれている上位領域は、選択によって覆われない。
   describe('B128: 深さで開いている上位領域は枠線だけ', () => {
     const aggColor = createColorInfo(true, '#abcdef', '#fedcba', '#012345');
     function twoLevel(): DomainProject {
@@ -288,7 +258,6 @@ describe('buildCommittedFeatures', () => {
       expect(drawn.find((f) => f.id === 'agg-1')?.style).toMatchObject({ stroke: '#012345' });
       expect(fills['leaf-b']).toBe(LEAF_FILL);
       expect(fills['leaf-a']).toBe(LEAF_SELECTED);
-      // 枠線は横の州より上、選んだ州はさらにその上（道筋の中は根が下、選んだ地物が上）。
       expect(order(drawn, 'agg-1')).toBeGreaterThan(order(drawn, 'leaf-b'));
       expect(order(drawn, 'leaf-a')).toBeGreaterThan(order(drawn, 'agg-1'));
     });
@@ -314,7 +283,6 @@ describe('buildCommittedFeatures', () => {
     });
   });
 
-  // B332: 表示条件で非表示にした上位領域は、下位領域を選んでいるあいだも塗らず、枠線だけで示す。
   describe('B332: 非表示にした上位領域は枠線だけ', () => {
     const agg = asFeatureId('agg-1');
     const a = asFeatureId('leaf-a');
@@ -377,12 +345,10 @@ describe('buildCommittedFeatures', () => {
 });
 
 // 重ね順を誤ると、選んだ面が上の集約地物の面に隠れて色が付かない。
-// 必ず描く道筋（設計書 §D.6 の規則 1）の重ね順は「本来の深さから導出した順」（規則 3）なので、
 // 上位領域ほど下、選んだ地物がいちばん上でなければならない。
 describe('必ず描く道筋の重ね順（設計書 §D.6 の規則 3）', () => {
   /**
-   * 共同体 → 連邦 → 2 国 の 3 段。連邦は所属変更の「新しい上位領域を作る」で後から
-   * 作られた形にするため、地物の並びでは 2 国より後ろに置く（見本 04 のマリ連邦と同じ）。
+   * 連邦は後から作られた形にするため、地物の並びでは2国より後ろに置く。
    */
   function nested(): DomainProject {
     const sen = squareLeaf('sen', 'セネガル', 0, 0, 10);
@@ -426,13 +392,10 @@ describe('必ず描く道筋の重ね順（設計書 §D.6 の規則 3）', () =
       (f) => f.kind === 'area',
     );
     const ids = areas.map((f) => f.id);
-    // 選んだ面がいちばん上（列の最後）に、選択の色で描かれる。
     expect(ids[ids.length - 1]).toBe('sen');
     expect(areas[areas.length - 1]?.selected).toBe(true);
-    // 手前に描くものの中は、ルートに近いほど下にする。手前に描くのは、選んだ地物そのものと、現在の
-    // 深さで描かれていないために追加した経路上の地物だけである（B128 で定義を変更した。現在の深さで
-    // 描かれている上位領域は、選んでいないときの元の順序のまま描き、手前には移さない）。手前に
-    // 描くものは描画リストの末尾に並ぶ。
+    // 手前に描くのは、選んだ地物と、現在の深さで描かれていないために追加した経路上の地物だけである。
+    // 現在の深さで描かれている上位領域は元の順序のまま描く。手前に描くものは末尾に、ルートに近いほど下に並ぶ。
     const drawnWithoutSelection = new Set(
       buildCommittedFeatures(nested(), timePointYear(0), null, atDepth(depth)).map((f) => f.id),
     );
@@ -454,7 +417,7 @@ describe('必ず描く道筋の重ね順（設計書 §D.6 の規則 3）', () =
     if (ids.includes('fc')) expect(ids.indexOf('fc')).toBeLessThan(ids.indexOf('mali'));
   });
 
-  // 名前の重なり（B327）と、選んだ面の輪郭の白い線に使う印。
+  // 名前の重なりと、選んだ面の輪郭の白い線に使う印。
   it('選んだ地物と、その上位領域・下位領域にだけ印が付く', () => {
     const roles = (sel: FeatureId | null) =>
       Object.fromEntries(
@@ -475,7 +438,6 @@ describe('必ず描く道筋の重ね順（設計書 §D.6 の規則 3）', () =
       mali: SELECTION_ROLE.Selected,
       fc: SELECTION_ROLE.Ancestor,
     });
-    // いちばん上の地物を選んだときも付く。
     expect(roles(asFeatureId('fc'))).toEqual({
       sen: SELECTION_ROLE.Descendant,
       sud: SELECTION_ROLE.Descendant,
@@ -483,7 +445,6 @@ describe('必ず描く道筋の重ね順（設計書 §D.6 の規則 3）', () =
     });
     expect(roles(null)).toEqual({ sen: undefined, sud: undefined });
   });
-
 
   it('B327: 固定名の上下の優先は実際の経路で決め、描画順を替えても近い領域を残す', () => {
     const fs=buildCommittedFeatures(nested(),timePointYear(0),asFeatureId('sen'),atDepth(2))
@@ -518,9 +479,8 @@ describe('必ず描く道筋の重ね順（設計書 §D.6 の規則 3）', () =
     }
   });
 
-  // ラベルの重なり（共同体と連邦のラベルが同じ位置に出る）は、上位領域と下位の地物が一緒に
-  // 描かれるときだけ起きる。選んでいなければ、どの深さでも上位領域とその下位の地物は一緒に
-  // 描かれない。
+  // ラベルの重なりは、上位領域と下位の地物が一緒に描かれるときだけ起きる。
+  // 選んでいなければ、どの深さでも一緒に描かれない。
   it.each([
     [0, ['fc']],
     [1, ['mali']],
@@ -533,14 +493,9 @@ describe('必ず描く道筋の重ね順（設計書 §D.6 の規則 3）', () =
   });
 });
 
-// A camera-only frame must NOT rebuild the EvaluatedFeature[] batch.
-// `ports.redraw()` re-reads the committed-features getter once per drawn frame; during a
-// sustained pan/zoom (FR-110 caps the rate, not the cost) the four inputs (root / time /
-// selectedId / displayControl) are all unchanged immutable store references, so the built
-// batch — including the per-line `unwrapLonSequence` allocations and the presentation
-// mapping (`toEvaluatedAreas`) — must be served from the memo, not re-derived. We spy on
-// the presentation-mapping step that should run only on a real rebuild and assert it runs
-// ONCE across many same-input calls, then re-runs only on an input identity change.
+// A camera-only frame must NOT rebuild the batch: ports.redraw() re-reads the getter
+// per frame with unchanged inputs, so serve it from the memo. Spy on toEvaluatedAreas
+// as the rebuild marker.
 describe('buildCommittedFeatures output memo (bughunt2: camera-only frames reuse the batch)', () => {
   it('reuses the SAME batch across repeated same-input frames (no rebuild)', () => {
     const root = project();
@@ -548,12 +503,9 @@ describe('buildCommittedFeatures output memo (bughunt2: camera-only frames reuse
     const spy = vi.spyOn(displayBridge, 'toEvaluatedAreas');
 
     const first = buildCommittedFeatures(root, time, null, DISPLAY);
-    // Three more camera-only frames at the SAME generation (a pan/zoom redraw burst).
     const second = buildCommittedFeatures(root, time, null, DISPLAY);
     const third = buildCommittedFeatures(root, time, null, DISPLAY);
 
-    // The area presentation mapping built the batch exactly ONCE — the later frames hit
-    // the memo and returned the SAME array object (identity reuse, not a copy).
     expect(spy).toHaveBeenCalledTimes(1);
     expect(second).toBe(first);
     expect(third).toBe(first);
@@ -568,7 +520,6 @@ describe('buildCommittedFeatures output memo (bughunt2: camera-only frames reuse
     const unselected = buildCommittedFeatures(root, time, null, DISPLAY);
     const withSelection = buildCommittedFeatures(root, time, selected, DISPLAY);
 
-    // A selection change is a miss → a fresh rebuild, and the new batch reflects it.
     expect(spy).toHaveBeenCalledTimes(2);
     expect(withSelection).not.toBe(unselected);
     expect(unselected.find((f) => f.id === 'leaf-1')?.selected).toBe(false);
@@ -588,50 +539,37 @@ describe('buildCommittedFeatures output memo (bughunt2: camera-only frames reuse
     const atYear100 = buildCommittedFeatures(root, timePointYear(100), null, DISPLAY);
 
     expect(spy).toHaveBeenCalledTimes(2);
-    // The batches differ — year 0 has only the point, year 100 adds the leaf area.
     expect(new Set(atYear0.map((f) => f.id))).toEqual(new Set(['pt-1']));
     expect(new Set(atYear100.map((f) => f.id))).toEqual(new Set(['pt-1', 'leaf-1']));
   });
 });
 
-// The area-presentation by-id
-// lookup is SELECTION-INDEPENDENT, so it must come from the resolution cache (keyed on
-// root/time/displayControl) and be REUSED across selection toggles — not re-allocated as a
-// fresh O(n) Map on each toggle's draw-cache miss. With 5000 area features and a rapid
-// hover cycle (a selectedId change per pointer-move), rebuilding it would allocate a
-// 5000-entry Map every move. A selection toggle re-runs the draw but shares the SAME
-// lookup Map object, while still painting the new selection correctly.
+// The area by-id lookup is selection-independent: reuse the resolution cache's Map
+// across selection toggles instead of allocating a fresh O(n) Map per toggle
+// (5000 entries per pointer-move in a hover cycle).
 describe('buildCommittedFeatures area lookup (bughunt3: no Map rebuild per selection toggle)', () => {
   it('reuses the SAME area by-id lookup Map across a selection toggle', () => {
     const root = project();
     const time = timePointYear(100); // the leaf area is effective (it has a by-id entry)
 
-    // Frame 1: no selection — the draw path resolves (and caches) the resolution bundle.
     buildCommittedFeatures(root, time, null, DISPLAY);
     const mapBefore = resolveDisplayFor(root, time, DISPLAY).areaFeaturesById;
 
-    // A selection toggle: a different selectedId → the selection-keyed output memo MISSES
-    // and the draw presentation re-runs (without rebuilding the lookup Map).
     const selected = 'leaf-1' as unknown as FeatureId;
     const withSelection = buildCommittedFeatures(root, time, selected, DISPLAY);
 
-    // The resolution bundle (and its by-id lookup) is selection-independent, so the toggle
-    // hit the resolution cache and reused the EXACT same Map object — no re-allocation.
     const mapAfter = resolveDisplayFor(root, time, DISPLAY).areaFeaturesById;
     expect(mapAfter).toBe(mapBefore);
 
-    // ...and the selection is still applied correctly.
     expect(withSelection.find((f) => f.id === 'leaf-1')?.selected).toBe(true);
 
-    // Toggling back is again a reuse of the same lookup, with selection cleared.
     const cleared = buildCommittedFeatures(root, time, null, DISPLAY);
     expect(resolveDisplayFor(root, time, DISPLAY).areaFeaturesById).toBe(mapBefore);
     expect(cleared.find((f) => f.id === 'leaf-1')?.selected).toBe(false);
   });
 });
 
-// FR-113 表示制御フィルタ — the draw batch culls hidden features and composes opacity, and
-// the DEFAULT (inert) filter is a complete short-circuit (byte-identical batch, perf 鉄則).
+// The DEFAULT filter is a complete short-circuit (byte-identical batch).
 describe('buildCommittedFeatures — FR-113 display filter', () => {
   const YEAR = timePointYear(100); // both pt-1 (point) and leaf-1 (area) effective
 
@@ -639,7 +577,6 @@ describe('buildCommittedFeatures — FR-113 display filter', () => {
     const root = project();
     const noArg = buildCommittedFeatures(root, YEAR, null, DISPLAY);
     const explicitDefault = buildCommittedFeatures(root, YEAR, null, DISPLAY, DEFAULT_FILTER_STATE);
-    // Same inert key ⇒ the SAME memoized array reference — the filter path never ran.
     expect(explicitDefault).toBe(noArg);
     expect(new Set(noArg.map((f) => f.id))).toEqual(new Set(['pt-1', 'leaf-1']));
   });
@@ -660,7 +597,6 @@ describe('buildCommittedFeatures — FR-113 display filter', () => {
     expect(new Set(buildCommittedFeatures(root, YEAR, null, DISPLAY, off).map((f) => f.id))).toEqual(
       new Set(['leaf-1']),
     );
-    // Re-enabling (back to a value-equal default) draws the point again.
     const back = setKindVisible(off, FEATURE_KIND_AXIS.Point, true);
     expect(new Set(buildCommittedFeatures(root, YEAR, null, DISPLAY, back).map((f) => f.id))).toEqual(
       new Set(['pt-1', 'leaf-1']),
@@ -683,7 +619,6 @@ describe('buildCommittedFeatures — FR-113 display filter', () => {
       const filter = setIndividualHidden(DEFAULT_FILTER_STATE, fid, true);
       const drawn = buildCommittedFeatures(root, YEAR, fid, DISPLAY, filter).find((f) => f.id === id);
       expect(drawn?.style).toEqual(base.find((f) => f.id === id)?.style);
-      // 選択を外せば描かない。
       const ids = buildCommittedFeatures(root, YEAR, null, DISPLAY, filter).map((f) => f.id);
       expect(ids).not.toContain(id);
     }
@@ -715,19 +650,16 @@ describe('buildCommittedFeatures — FR-113 display filter', () => {
     expect(buildLedgerRows({ features, forest: buildForest(all), expanded: new Set(), query: 'A国', tree: false }).matchedIds).toContain('leaf-1');
   });
 
-  // FR-113 Phase 2 強調の表示ルール: 「強調したものが目立ち、それ以外が淡くなる」は不透明度
-  // (opacity) の低下だけで表現する。強調地物を selectedColor で塗り直すと、パネルで面を種別強調した
-  // 瞬間に全ての面が選択色になり「今どれが選択中か」が分からなくなる (FR-82 と衝突)。
+  // 強調は不透明度の低下だけで表す。強調地物を selectedColor で塗り直すと、全ての面が
+  // 選択色になり「今どれが選択中か」が分からなくなる。
   it('FR-113 強調は他を淡くするだけで、強調地物を選択色に塗り替えない (FR-82 と混同しない)', () => {
     const root = project();
     const filter = setFeatureEmphasized(DEFAULT_FILTER_STATE, 'leaf-1' as unknown as FeatureId, true);
     const drawn = buildCommittedFeatures(root, YEAR, null, DISPLAY, filter);
     const leaf = drawn.find((f) => f.id === 'leaf-1');
     const pt = drawn.find((f) => f.id === 'pt-1');
-    // 選択していないのだから、強調しても highlight フラグは立たない.
     expect(leaf?.selected).toBe(false);
     expect(pt?.selected).toBe(false);
-    // 強調側は素の塗りのまま / 非強調側だけが DIM_OPACITY_FACTOR で淡くなる.
     const plain = buildCommittedFeatures(root, YEAR, null, DISPLAY);
     expect(leaf?.style.fill).toBe(plain.find((f) => f.id === 'leaf-1')?.style.fill);
     expect(pt?.style.fill).not.toBe(plain.find((f) => f.id === 'pt-1')?.style.fill);
@@ -735,7 +667,6 @@ describe('buildCommittedFeatures — FR-113 display filter', () => {
 
   it('種別強調で全ての面が選択色になったりしない — 選択中の地物だけが選択色 (退行ロック)', () => {
     const root = project();
-    // 面を種別強調 ON + 点を選択中: 選択色を持つのは選択中の点だけ.
     const filter = setKindEmphasized(DEFAULT_FILTER_STATE, FEATURE_KIND_AXIS.Area, true);
     const drawn = buildCommittedFeatures(
       root,
@@ -749,7 +680,6 @@ describe('buildCommittedFeatures — FR-113 display filter', () => {
     const pt = drawn.find((f) => f.id === 'pt-1')!;
     expect(leaf.selected).toBe(false);
     expect(pt.selected).toBe(true);
-    // 実際に塗られる色: 面は素の塗り、選択中の点だけが selectedColor.
     expect(fills['leaf-1']).toBe(leaf.style.fill);
     expect(fills['pt-1']).toBe(pt.style.selectedColor);
     expect(fills['leaf-1']).not.toBe(leaf.style.selectedColor);
@@ -765,7 +695,6 @@ describe('buildCommittedFeatures — FR-113 display filter', () => {
     expect(leaf.selected).toBe(true);
     expect(fills['leaf-1']).toBe(leaf.style.selectedColor);
     expect(fills['leaf-1']).not.toBe(leaf.style.fill);
-    // 非選択地物は素の塗り (不透明度が焼き込まれた fill).
     expect(fills['pt-1']).toBe(pt.style.fill);
   });
 });

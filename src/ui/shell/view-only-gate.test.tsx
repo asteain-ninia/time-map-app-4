@@ -1,30 +1,12 @@
-// 「読むだけ」（表示専用モード）で、**変更経路がひとつも編集を通さない**ことと、**読むための
-// 部品はそのまま使える**ことを、1 本の表で固定する（設計書 §A.1 の K-6）。
+// 「読むだけ」で変更経路が編集を通さず、読むための部品は使えることを、経路ごとの表で固定する。
+// 判定が `permissions.ts` の `canEdit(mode)` 1本でも、経路がその判定を通らなければ編集が残るため、
+// 申告ではなく経路ごとに実際に試す。表の行を増やすことが、新しい編集経路を足したときの手続きになる。
+// 設定はプロジェクト設定（保存ファイルの中身）を止め、アプリ全体設定は止めない（所有者裁定）。
 //
-// 教訓 5.13「表示専用モードでは編集経路を一括無効化する」(引用):「表示専用モードでは、編集
-// UI・編集メニュー項目・編集ショートカットを同じ権限判定で一括無効化する。**部品ごとに個別
-// 判定を書くと、見た目だけ非表示でショートカットや右クリック操作が残る。** モード境界は共通
-// ヘルパーまたは状態機械で表現する。」
-//
-// 教訓 5.36「プロジェクト設定とアプリ全体設定の境界を先に定義する」(引用):「プロジェクト固有
-// 設定とアプリ全体設定の境界を先に定義し、保存先と反映先を一貫させる。…」
-//
-// 適用: 判定は `permissions.ts` の `canEdit(mode)` 1 本に寄せる。ただし判定が 1 本でも、
-// 経路がその判定を通らなければ編集が残る（N-03: 値を変える入力 10 個が全部 disabled でも、
-// いちばん取り返しのつかない「地物を削除」が押せれば削除できてしまう）ので、申告ではなく
-// **経路ごとの実測**で固定する。表の行を増やすことが、新しい編集経路を足したときの
-// 手続きになる。設定まわりは
-// 教訓 5.36 の区分をそのまま境界に使う: プロジェクト設定（＝保存ファイルの中身）は止め、
-// アプリ全体設定は止めない（所有者裁定）。
-//
-// 表は 2 方向に読む。
-//   - 禁止側: 「読むだけ」で編集が **通らない** / 「直せる」で編集が **通る**
-//     （後者が無いと、全部 false を返す壊れ方でも表は緑のまま通ってしまう）
-//   - 許可側: 「読むだけ」でも読むための部品は **使える**（禁止側を広げすぎて、
-//     読むことまで巻き添えにしていないかを同じ表で見る）
-//
-// 経路の件数は検査しない。経路を増やすと落ちる検査になり、表を育てる妨げになる。代わりに、表が空でない
-// ことだけを固定する（`it.each([])` は 1 件も実行せずに通る）。
+// 禁止側は「読むだけ」で通らないことと「直せる」で通ることの両方を見る（後者が無いと、全部
+// false を返す壊れ方でも緑になる）。許可側は「読むだけ」でも使えることを見る。
+// 経路の件数は固定しない（増やすと落ちる検査になり、表を育てる妨げになる）。空でないことだけ固定する
+// （`it.each([])` は1件も実行せずに通る）。
 
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import type { StoreApi } from 'zustand/vanilla';
@@ -82,8 +64,6 @@ import { CommandRegistry, COMMAND_ID, type CommandId } from './commands';
 import { canEdit, resolveCommandEnabled } from './permissions';
 import { MENU_ITEM_LABELS } from './strings';
 import { TOOL_ID } from './tools';
-
-// --- 素性欄の道具立て（最小の 1 地物 + 錨 1 本） ----------------------------
 
 const cal = getCalendar('gregorian');
 const color = createColorInfo(true, '#111111', '#222222', '#333333');
@@ -149,12 +129,8 @@ function renderPanel(mode: EditMode, wiring: PanelWiring = {}): void {
   );
 }
 
-// --- 設定ダイアログの道具立て（本物の結線をそのまま通す） --------------------
-//
-// 設定まわりの行は `SettingsDialog` を直接描かず、**合成ルートと同じ経路**で開く:
-// HelpToolsController が「設定を開く」コマンドを登録し、そこで store のモードから
-// `canEdit` を解いてダイアログへ渡す。ダイアログに canEdit を手で渡してしまうと
-// 「誰も渡していない」という一番ありがちな結線漏れを、この表が見逃す（教訓 5.7）。
+// 設定まわりは `SettingsDialog` を直接描かず、合成ルートと同じ経路で開く。手で `canEdit` を
+// 渡すと「誰も渡していない」結線漏れを見逃す。
 
 function projectStore(mode: EditMode): StoreApi<SessionStore<DomainProject>> {
   return createSessionStore<DomainProject>({
@@ -163,7 +139,6 @@ function projectStore(mode: EditMode): StoreApi<SessionStore<DomainProject>> {
   });
 }
 
-/** 設定ダイアログを「ツール → 設定」コマンド経由で開く。戻り値は覗いている store。 */
 function openSettingsDialog(
   mode: EditMode,
   wiring: { readonly onRequestBasemapReplace?: () => void } = {},
@@ -216,7 +191,7 @@ const EDITING_MENU_ITEMS: ReadonlySet<string> = new Set<string>([
   MENU_ITEM_KIND.Delete,
   MENU_ITEM_KIND.DeleteVertex,
   MENU_ITEM_KIND.EditProperties,
-  // FR-57「この年に歴史の錨を作成」も保存形式を書き換えるので編集項目に数える。
+  // 「この年に歴史の錨を作成」も保存形式を書き換えるので編集項目に数える。
   MENU_ITEM_KIND.CreateAnchorHere,
   MENU_ITEM_KIND.Unshare,
   MENU_ITEM_KIND.Split,
@@ -224,12 +199,8 @@ const EDITING_MENU_ITEMS: ReadonlySet<string> = new Set<string>([
   MENU_ITEM_KIND.Merge,
 ]);
 
-// --- 表 ---------------------------------------------------------------------
-
 interface ChangePath {
-  /** 利用者から見た経路の名前。 */
   readonly name: string;
-  /** そのモードで「変更が通るか」を実際に試して返す。 */
   readonly canChange: (mode: EditMode) => boolean;
   /** 「通る」側を試すモード。既定は編集モード（道具の経路だけ追加モード）。 */
   readonly editableMode?: EditMode;
@@ -273,10 +244,8 @@ const CHANGE_PATHS: readonly ChangePath[] = [
     },
   },
   {
-    // **この行は純関数だけを見ている**。
-    // 実 UI（`MapContextMenu` を実際に開く）を経由していないので、合成ルートが
-    // `composeContextMenu` を通さずに `registry.dispatch` を直に呼ぶ迂回があっても
-    // ここは緑のまま通る。**右クリックの中身を触るときは、実 UI 経由へ寄せること。**
+    // この行は純関数だけを見ている。実 UI を経由しないので、合成ルートが `composeContextMenu` を
+    // 通さずに直に呼ぶ迂回があっても緑のまま通る。右クリックの中身を触るときは実 UI 経由へ寄せること。
     name: '④ 右クリック（地図の文脈メニュー）',
     canChange: (mode) => {
       const model = composeContextMenu({
@@ -305,8 +274,7 @@ const CHANGE_PATHS: readonly ChangePath[] = [
         button: POINTER_BUTTON.Left,
         hit: { kind: HIT_KIND.Empty },
       });
-      // 編集処理に届くのは Add（作図）と SelectEdit（選択・頂点ドラッグ）だけ。View は左ボタンが
-      // パンに割り当てられているので、構造的に編集へは進まない。
+      // 編集処理に届くのは Add（作図）と SelectEdit（選択・頂点ドラッグ）だけ。
       return target === DISPATCH_TARGET.Add || target === DISPATCH_TARGET.SelectEdit;
     },
   },
@@ -314,8 +282,7 @@ const CHANGE_PATHS: readonly ChangePath[] = [
     name: '⑥ 道具の確定（面の道具を構える）',
     editableMode: EDIT_MODE.Add,
     canChange: (mode) => {
-      // ②と同じ理由で、「在るか」ではなく「構えられるか」を見る。構えられれば内部の mode は add になる
-      // （設計書 §D.1 の導出式）。
+      // ②と同じ理由で「構えられるか」を見る。構えられれば内部の mode は add になる。
       const store = sessionStore(mode);
       render(<AppShellForTest store={store} />);
       const area = screen.getByTestId(`tool-${TOOL_ID.AddArea}`) as HTMLButtonElement;
@@ -329,18 +296,15 @@ const CHANGE_PATHS: readonly ChangePath[] = [
     canChange: (mode) => {
       const intents: unknown[] = [];
       renderPanel(mode, { editDispatch: { dispatchEdit: (i) => intents.push(i) } });
-      // 錨の行を押すと、現在時刻がその錨の開始時点（1560年1月1日）へ移動する。錨を選ぶこと自体は
-      // 編集ではないので「読むだけ」でもできる。
+      // 錨の行を押すと現在時刻がその錨の開始時点へ移動する。錨を選ぶことは編集ではない。
       fireEvent.click(screen.getByTestId('anchor-row-a1'));
       const save = screen.queryByTestId('save-button') as HTMLButtonElement | null;
       if (save === null) return false;
-      // **値を変えるまで保存ボタンは押せない**。そのため、押せるかどうかを確認するのは
-      // 名前を直した **あと**である。
+      // 値を変えるまで保存ボタンは押せないので、押せるかは名前を直したあとに確認する。
       fireEvent.change(screen.getByLabelText(PROPERTY_STRINGS.nameLabel), {
         target: { value: '羽柴領' },
       });
-      // 押せない保存ボタンだと、押しても処理が動かないので**この行が空振りする**（「読むだけで
-      // 通らない」も「直せるなら通る」も同じ理由で false になってしまう）。
+      // 押せない保存ボタンを押しても処理が動かず、この行が空振りする。
       if (save.disabled) return false;
       fireEvent.click(save);
       return intents.length > 0;
@@ -356,9 +320,7 @@ const CHANGE_PATHS: readonly ChangePath[] = [
           dispatchPropertySave: (steps) => intents.push(...steps),
         },
       });
-      // 存続期間のエディタは **選んでいる錨 1 本ぶんだけ** 一覧の下に出る（行ごとに
-      // 折りたたんだエディタを埋め込むと行の高さが変わり、錨が増えたときに耐えられない）。錨を
-      // 選ぶこと自体は編集ではないので、「読むだけ」でもここまでは進める。
+      // 存続期間のエディタは選んでいる錨1本ぶんだけ出る。錨を選ぶことは編集ではない。
       fireEvent.click(screen.getByTestId('anchor-row-a1'));
       const year = screen.queryByTestId('anchor-interval-start-a1-year');
       const save = screen.queryByTestId('save-button');
@@ -369,8 +331,7 @@ const CHANGE_PATHS: readonly ChangePath[] = [
     },
   },
   {
-    // 作業メモも同じ保存列から確定する。経路として別に残すのは、メモだけを直したときにも編集可否の判定が
-    // 効くことを確認するためである。
+    // 作業メモも同じ保存列から確定するが、メモだけ直したときにも判定が効くかを見るため分ける。
     name: '⑨ 作業メモの保存（素性欄の保存列から）',
     canChange: (mode) => {
       const intents: PropertyEditIntent[] = [];
@@ -401,13 +362,9 @@ const CHANGE_PATHS: readonly ChangePath[] = [
       return deleted.length > 0;
     },
   },
-  // --- ここから プロジェクト設定（＝保存ファイルの中身）を書き換える経路 -------
-  //
-  // 教訓 5.36 の区分で「プロジェクト設定」に分類される鍵は、押しただけで未保存状態に
-  // なり .gimoza に入る。所有者裁定「読むだけの間は保存ファイルの中身を書き換える操作
-  // をすべて止める」に従い、ここも禁止側の表に載せる。アプリ全体設定（FR-110）は
-  // 裁定どおり変更可なので、この表には載せない（別途 SettingsDialog.test.tsx が
-  // 「読むだけでも触れること」を固定している）。
+  // ここからプロジェクト設定（保存ファイルの中身）を書き換える経路。所有者裁定「読むだけの間は
+  // 保存ファイルの中身を書き換える操作をすべて止める」に従い禁止側に載せる。アプリ全体設定は
+  // 変更可なので載せない（別途 SettingsDialog.test.tsx が固定している）。
   {
     name: '⑪ 設定ダイアログの確定（カスタムパレットに色を足す）',
     canChange: (mode) => {
@@ -422,8 +379,7 @@ const CHANGE_PATHS: readonly ChangePath[] = [
   {
     name: '⑫ ベースマップの差し替え（設定ダイアログの差し替えボタン）',
     canChange: (mode) => {
-      // 差し替えの実処理は U39 側にあるので、ここでは「起動要求が飛ぶか」を確認する。要求が
-      // 送られなければ差し替えは絶対に起きない（要求以外の入口がないことは実装で確認済み）。
+      // 差し替えの実処理は別にあるので、ここでは起動要求が飛ぶかを見る（要求以外の入口はない）。
       const requests: number[] = [];
       openSettingsDialog(mode, { onRequestBasemapReplace: () => requests.push(1) });
       const button = screen.getByTestId('settings-basemap-replace') as HTMLButtonElement;
@@ -455,10 +411,8 @@ const CHANGE_PATHS: readonly ChangePath[] = [
     canChange: (mode) => runFromJumpPalette(mode, COMMAND_ID.ToolsAddFace),
   },
   {
-    // **「打ちかけの無い欄では大域の打鍵を通す」緩和（`data-pristine`）がある**ため、その
-    // 緩和で権限のチェックまで通らないことをここで確認する。F2（その場で名前を変える）は
-    // 保存ファイルへ書く操作なので、読むだけでは
-    // 実行されてはいけない。
+    // 打ちかけの無い欄では大域の打鍵を通す緩和（`data-pristine`）で、権限のチェックまで通らないことを見る。
+    // F2 は保存ファイルへ書く操作なので、読むだけでは実行されてはいけない。
     name: '⑯ 一覧の F2（その場で名前を変える）',
     canChange: (mode) => {
       const registry = new CommandRegistry();
@@ -470,8 +424,7 @@ const CHANGE_PATHS: readonly ChangePath[] = [
     },
   },
   {
-    // 素性欄の Enter は保存なので、読むだけでは
-    // **欄そのものが押せない**（`disabled`）ことと、打鍵が保存へ届かないことの両方を見る。
+    // 素性欄の Enter は保存なので、欄が押せないことと打鍵が保存へ届かないことを見る。
     name: '⑰ 素性欄の Enter（保存）',
     canChange: (mode) => {
       const dispatchEdit = vi.fn();
@@ -485,23 +438,15 @@ const CHANGE_PATHS: readonly ChangePath[] = [
   },
 ];
 
-// --- 許可側の表（読むだけでも使えるべき部品） --------------------------------
+// 許可側の表（読むだけでも使えるべき部品）。所有者裁定の「読むだけ」＝選べる・読める・直せないの
+// 前半を固定する。分かれ目は保存ファイルに書くかどうかである。
 //
-// 禁止側だけを増やしていくと、いつか「読むこと」まで巻き添えで塞いでしまう。所有者裁定
-// の「読むだけ」＝**選べる・読める**・直せない、の前半を同じ表で固定する。ここに並ぶのは
-// どれも「保存ファイルに何も書かない」操作である — 分かれ目は「見え方かどうか」ではなく
-// 「保存ファイルに書くかどうか」。
-//
-// **上部バーのグリッド表示トグルは許可側にいる。** **起動直後は常に読むだけ**なので、
-// プロジェクト設定の書き換えとして止めると「開いて眺めるだけの人が一度もグリッドを消せない」
-// 状態になる（裁定の「読める」を損ねる）。編集可否の判定をゆるめず **置き場を分け**、
-// トグルはセッション限りの上書き（`gridVisibleOverride`）だけを書く。保存ファイルへ書く経路
-// （設定ダイアログのグリッド項目）は禁止側のまま。
+// 上部バーのグリッド表示トグルは許可側にいる。起動直後は常に読むだけなので、止めると開いて眺める
+// だけの人がグリッドを消せない。トグルはセッション限りの上書き（`gridVisibleOverride`）だけを書き、
+// 保存ファイルへ書く経路（設定ダイアログのグリッド項目）は禁止側のまま。
 
 interface AllowedPath {
-  /** 利用者から見た部品の名前。 */
   readonly name: string;
-  /** そのモードで「その部品が使えるか」を実際に試して返す。 */
   readonly canUse: (mode: EditMode) => boolean;
 }
 
@@ -526,8 +471,7 @@ function twoAnchorSeries(): AnchorSeries {
 
 const ALLOWED_PATHS: readonly AllowedPath[] = [
   {
-    // 設計書 §I.2 の `U` / §C.3「測るは読むだけでも使える」。`U` は編集可否の判定に
-    // 載せない。載せると、レールの「📏 測る」は押せるのにキー入力だけ効かない食い違いになる。
+    // `U` は編集可否の判定に載せない。載せるとレールの「📏 測る」は押せるのにキー入力だけ効かない。
     name: '打鍵 U（測るを持つ／終える）',
     canUse: (mode) => {
       const registry = new CommandRegistry();
@@ -551,7 +495,6 @@ const ALLOWED_PATHS: readonly AllowedPath[] = [
       const before = store.getState().gridVisibleOverride ?? store.getState().projectSettings.gridVisible;
       fireEvent.click(button);
       const after = store.getState().gridVisibleOverride;
-      // 押せて、見え方が変わり、**保存ファイルにも未保存の印にも触っていない**こと。
       return (
         after === !before &&
         store.getState().projectSettings.gridVisible === true &&
@@ -613,8 +556,6 @@ const ALLOWED_PATHS: readonly AllowedPath[] = [
 ];
 
 describe('K-6 — 「読むだけ」では変更経路がひとつも編集を通さない（教訓 5.13 / 5.36, 設計書 §A.1）', () => {
-  // 表に項目を増やす運用なので件数は固定しない。ただし空の表だと `it.each` が 1 件も実行せずに
-  // 成功してしまうため、その点だけは検証する。
   it('表が空でない（空の表は何も検査せずに緑になる）', () => {
     expect(CHANGE_PATHS.length).toBeGreaterThan(0);
   });

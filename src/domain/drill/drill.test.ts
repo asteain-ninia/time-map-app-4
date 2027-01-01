@@ -445,8 +445,8 @@ describe('隣接地物と外周頂点を共有する末端の穴あけ (data整�
   });
 });
 
-// 新しい地物の錨に引用しない頂点の写しを焼き込むと、後で元の地物がその頂点を動かしたときに
-// 座標が食い違う。新しい地物の錨の頂点表は、自分が引用する id だけに剪定する
+// 新しい地物の錨に参照しない頂点の写しを焼き込むと、後で元の地物がその頂点を動かしたときに
+// 座標が食い違う。新しい地物の錨の頂点表は、自分が参照する id だけに剪定する
 // （merge の pruneVertexStore と対称）。
 describe('穴あけ新地物アンカーの頂点剪定（偽 VertexCoordinateDivergence 防止 / 第10波）', () => {
   const cal = getCalendar('gregorian');
@@ -542,13 +542,13 @@ describe('穴あけ新地物アンカーの頂点剪定（偽 VertexCoordinateDi
     expect(divergence).toBeUndefined();
   });
 
-  // 穴の縁の頂点は両方の地物が引用するので、両方の錨に同じ体で残る。
-  // 引用しない頂点の写しを焼き込むと、後でその頂点を動かしたときに食い違う。
+  // 穴の縁の頂点は両方の地物が参照するので、両方の錨に同じ体で残る。
+  // 参照しない頂点の写しを焼き込むと、後でその頂点を動かしたときに食い違う。
   it('穴の縁の頂点は両方の地物が同じ id で引き、どちらの錨の store も自分が cite する id だけを持つ', () => {
     const { root, res, target } = drilledProject();
     const nf = res.proposal.newFeature;
 
-    // 中に収まる穴なので、新しい地物が引用する頂点はすべて元の地物も引用する。
+    // 中に収まる穴なので、新しい地物が参照する頂点はすべて元の地物も参照する。
     const holedCited = new Set(
       res.proposal.holedShape.rings.flatMap((r) => r.vertexIds.map((v) => v as string)),
     );
@@ -608,7 +608,7 @@ describe('穴あけ新地物アンカーの頂点剪定（偽 VertexCoordinateDi
     expect(mSnap.vertices.byId.get(movedId)!.coordinate.lon).toBeCloseTo(4.2);
     expect(mSnap.vertices.byId.get(movedId)!.coordinate.lat).toBeCloseTo(4.2);
 
-    // 元の地物の穴も同じ頂点を引用するので、同じ座標へ動き、隙間も重なりもできない。
+    // 元の地物の穴も同じ頂点を参照するので、同じ座標へ動き、隙間も重なりもできない。
     const oHist = next.histories.find((h) => h.featureId === target.id)!;
     const oSnap = oHist.series.entries.find((e) => e.start.year === 1500)!.anchor.snapshot;
     expect(oSnap.vertices.byId.get(movedId)!.coordinate.lon).toBeCloseTo(4.2);

@@ -182,7 +182,7 @@ describe(`affiliation — resolveAt coherence + applyPastEdit identity (seed=${S
 // back to `none`; the federation root disappears once it loses all sub-regions.
 
 describe(`affiliation — federate ∘ de-federate inverse (seed=${SEED3})`, () => {
-  it('federating N roots then de-federating each to none restores all to top-level', () => {
+  it('federating 2 roots then de-federating each to none restores all to top-level', () => {
     fc.assert(
       fc.property(validForestArb(), fc.nat(), fc.nat(), (initial, aWhich, bWhich) => {
         let st: AffState = {
