@@ -20,7 +20,7 @@ import { deserialize } from '../persistence/serialize';
 import { createShape } from '../ring';
 import { createVertexStore } from '../vertex';
 
-const COLOR = createColorInfo(true, '#111', '#222', '#333');
+const COLOR = createColorInfo(true, '#111111', '#222222', '#333333');
 const P = asFeatureId('P');
 
 describe('利用者が最上位にした印（topLevelByUser）', () => {
