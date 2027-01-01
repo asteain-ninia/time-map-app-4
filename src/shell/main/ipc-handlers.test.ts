@@ -998,6 +998,7 @@ describe('増分 8D: 世代の一覧と、一覧の id でしか開けない口'
     const [older] = backupsOf(disk);
     mtimes.set(older!, 99);
     const third = await listed(deps);
+    expect(third.find((e) => deps.backupListing.get().get(e.id)?.path === older)).toBeDefined();
     expect(third.find((e) => deps.backupListing.get().get(e.id)?.path === older)?.featureCount).toBeUndefined();
   });
 

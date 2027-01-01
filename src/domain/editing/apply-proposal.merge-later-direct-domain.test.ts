@@ -135,6 +135,7 @@ describe('合体で消える地物の後の年の直轄領（B345）', () => {
     expect(after.histories.some((h) => h.featureId === cDirectDomainId)).toBe(false);
     // E は 2000 年から結果地物の下（それより前は最上位のまま）。
     const at = (year: number): readonly Feature[] => effectiveStateAt(after, Y(year), CAL).features;
+    expect(at(1999).find((f) => f.id === fid('E'))).toBeDefined();
     expect(at(1999).find((f) => f.id === fid('E'))?.parentId).toBeUndefined();
     expect(at(2000).find((f) => f.id === fid('E'))?.parentId).toBe(fid(resultId));
     // 結果地物は 1200 年から末端地物、2000 年から集約地物で、結果地物の形から作った直轄領と E を下位領域に持つ。

@@ -110,6 +110,7 @@ it('削った面情報の輪に、元の輪の id を残す（B682）', () => {
   const leaf = result.project.histories.find((h) => h.featureId === asFeatureId('A'))!.series.entries[0]!.anchor.snapshot.features[0]!;
   if (leaf.kind !== 'leaf') throw new Error('面情報でない');
   const main = leaf.shape.rings.find((ring) => ring.id === asRingId('A-0-r'));
+  expect(main).toBeDefined();
   expect(main?.vertexIds).not.toHaveLength(ADJUSTED.length);
   expect(main?.vertexIds.filter((id) => String(id).startsWith('A-0-v')).length).toBeGreaterThan(0);
 });

@@ -289,6 +289,7 @@ describe('B381 結合の後始末はこれまでの形を守る', () => {
     const after = merge(input, true);
     expectGone(after, n);
     const visible = existingSliceAt(after.histories, Y(50), CAL).features.find((f) => f.id === fid('Z'));
+    expect(visible).toBeDefined();
     expect(visible?.parentId).toBeUndefined();
     expect(visible?.kind).toBe(FEATURE_KIND.Leaf);
     expect(visible).toEqual(leafTile('Z', 100, 40, 5, 5).feature);

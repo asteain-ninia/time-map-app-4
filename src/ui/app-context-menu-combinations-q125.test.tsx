@@ -247,6 +247,7 @@ describe('第125: 地図と一覧の右クリック', () => {
     await waitFor(()=>expect(app.has('bulk-kind-dialog')).toBe(false));
     const at=app.store.getState().currentTime;
     expect(['a','l'].map(id=>featureByIdAt(root(app),at,fid(id))?.kindLabel)).toEqual(['分類','分類']);
+    expect(['p','b'].map(id=>featureByIdAt(root(app),at,fid(id)))).not.toContain(undefined);
     expect(['p','b'].map(id=>featureByIdAt(root(app),at,fid(id))?.kindLabel)).not.toContain('分類');
     expect(app.store.getState().ledger.marked.size).toBe(0);
     act(()=> (document.activeElement as HTMLElement|null)?.blur());

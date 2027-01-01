@@ -118,6 +118,7 @@ describe('coloring 変異検査の穴 — 保つ色の衝突', () => {
       ]),
     );
     expect(plan.get(a)?.fillColor).toBe(keep);
+    expect(plan.get(b)).toBeDefined();
     expect(plan.get(b)?.fillColor).not.toBe(keep);
   });
 
@@ -129,6 +130,7 @@ describe('coloring 変異検査の穴 — 保つ色の衝突', () => {
       new Map([[b, keep]]),
       new Map([[a, keep]]),
     );
+    expect(plan.get(a)).toBeDefined();
     expect(plan.get(a)?.fillColor).not.toBe(keep);
   });
 

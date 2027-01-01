@@ -412,6 +412,7 @@ describe('Q99 anchor edits',()=>{
   const app=await start(project(hs),'d');
   const before=root(app);
   const actual=featureByIdAt(before,y(1300),fid('d'));
+  expect(actual).toBeDefined();
   expect(actual?.directDomain).not.toBe(true);
   expect(actual?.parentId).toBeUndefined();
   expect(app.text('parent-value')).toBe(PROPERTY_STRINGS.parentNone);
@@ -472,6 +473,7 @@ describe('Q99 anchor edits',()=>{
   await open(app,'d',2);
   expect(screen.getByTestId('anchor-edit-parent-older')).toBeEnabled();
   await app.click('anchor-edit-parent-older');await app.click('anchor-edit-confirm');
+  expect(featureByIdAt(root(app),y(1500),fid('d'))).toBeDefined();
   expect(featureByIdAt(root(app),y(1500),fid('d'))?.parentId).toBeUndefined();
   expect(featureByIdAt(root(app),y(1700),fid('d'))?.parentId).toBe(fid('q'));
   await roundTrip(app,before,[y(1000),y(1300),y(1499),y(1700),y(1800)]);

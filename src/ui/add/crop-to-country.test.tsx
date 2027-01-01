@@ -170,6 +170,7 @@ describe('国の土地だけに州を描く（B743）', () => {
     expect(tool.result.current.defaultParentId).toBeNull();
     tool.choose('P');
     const { state, committed } = tool.finish();
+    expect(committed).toBeDefined();
     expect(committed?.cropped).toBeUndefined();
     expect(worldLandDeg2(country(state))).toBeCloseTo(1600);
   });
@@ -367,6 +368,7 @@ describe('国の土地だけに州を描く（B743）', () => {
     expect(tool.result.current.defaultParentId).toBeNull();
     tool.choose('P');
     const { state, committed } = tool.finish();
+    expect(committed).toBeDefined();
     expect(committed?.cropped).toBeUndefined();
     expect(worldLandDeg2(landAt(state, 'C')!)).toBeCloseTo(600);
     // 初期値の最上位のままなら、細い重なりの解決を通り、どちらを残しても湾は残る。

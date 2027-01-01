@@ -205,6 +205,7 @@ describe('editFeatureInterval — 入口の断り方と、記録が残らない�
     if (!result.ok) throw new Error(JSON.stringify(result.reason));
     expect(result.histories.map((h) => String(h.featureId))).toEqual(['c', 'x']);
     expect(result.promoted).toEqual([fid('c')]);
+    expect(featureAt(result.histories, 'c', 1600)).toBeDefined();
     expect(featureAt(result.histories, 'c', 1600)?.parentId).toBeUndefined();
   });
 

@@ -98,6 +98,8 @@ describe('auto-color: 手で塗る面（対象でない面）を挟むとき（F
     // f0-f1 はどちらも対象で隣り合う。f1-f2 も隣り合うが f2 は手塗り。
     const g = graphOf(3, [[0, 1], [1, 2]]);
     const plan = computeColorPlan(g, DEFAULT_PALETTE, new Set<FeatureId>([f(0), f(1)]));
+    expect(plan.get(f(0))).toBeDefined();
+    expect(plan.get(f(1))).toBeDefined();
     expect(plan.get(f(0))?.fillColor).not.toBe(plan.get(f(1))?.fillColor);
   });
 });
@@ -153,6 +155,7 @@ describe('computeColorPlan — 同色が重なったパレットと表記ゆれ'
     for (const pinned of ['#4E79A7', '#f00']) {
       const palette = pinned === '#f00' ? createPalette('t', ['#ff0000', '#00ff00']) : DEFAULT_PALETTE;
       const plan = computeColorPlan(g, palette, new Set([f(0)]), new Map([[f(1), pinned]]));
+      expect(plan.get(f(0))).toBeDefined();
       expect(plan.get(f(0))?.fillColor.toLowerCase()).not.toBe(pinned === '#f00' ? '#ff0000' : '#4e79a7');
     }
   });

@@ -470,8 +470,10 @@ describe('終わりを延ばす確認の材料と、割って所属を書き換�
     if (!built.ok) throw new Error(`build:${built.reason.code}`);
     const after = built.finalState;
     const extended = featureByIdAt(after, timePointYear(1600), fid('a'));
+    expect(extended).toBeDefined();
     expect(extended?.parentId).toBeUndefined();
     expect(extended?.topLevelByUser).toBe(true);
+    expect(featureByIdAt(after, timePointYear(2100), fid('a'))).toBeDefined();
     expect(featureByIdAt(after, timePointYear(2100), fid('a'))?.topLevelByUser).toBeUndefined();
     const material = materialOf(after, 'p');
     const lines = material?.groups.flatMap((g) => g.lines) ?? [];
@@ -488,6 +490,7 @@ describe('終わりを延ばす確認の材料と、割って所属を書き換�
       newEnd: null,
     });
     if (!preview.ok) throw new Error(`preview:${preview.reason.code}`);
+    expect(featureByIdAt(preview.finalState, timePointYear(1600), fid('a'))).toBeDefined();
     expect(featureByIdAt(preview.finalState, timePointYear(1600), fid('a'))?.parentId).toBeUndefined();
   });
 });

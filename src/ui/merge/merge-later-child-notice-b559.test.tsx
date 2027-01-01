@@ -77,6 +77,7 @@ describe('B559: 結合した国の州がより新しい年に外れる／加わ�
     expect(existingFeaturesAt(after, Y(1200)).find((f) => f.id === 'p')?.parentId).toBe('M');
     under(1249, ['q', 'd', 'i']);
     under(1250, ['d', 'i']);
+    expect(existingFeaturesAt(after, Y(1250)).find((f) => f.id === 'q')).toBeDefined();
     expect(existingFeaturesAt(after, Y(1250)).find((f) => f.id === 'q')?.parentId).toBeUndefined();
     under(1299, ['d', 'i']);
     under(1300, ['i']);
@@ -145,6 +146,7 @@ describe('B559: 結合した国の州がより新しい年に外れる／加わ�
     expect(afterFeatures.find((f) => f.id === 'p')?.parentId).toBe('M');
     expect(afterFeatures.find((f) => f.id === 'q')?.parentId).toBe('M');
     expect(afterFeatures.find((f) => f.id === 'r')?.parentId).toBe('N');
+    expect(afterFeatures.find((f) => f.id === 't')).toBeDefined();
     expect(afterFeatures.find((f) => f.id === 't')?.parentId).toBeUndefined();
     expect(afterFeatures.some((f) => f.id === 'd')).toBe(false);
     expect(afterFeatures.filter((f) => isDirectDomainLeaf(f) && f.parentId === 'R')).toHaveLength(1);

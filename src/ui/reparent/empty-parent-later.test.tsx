@@ -146,6 +146,7 @@ describe('所属変更: 空になって消えた上位領域は、下位領域�
     expect(checkConsistency(next, calendar).inconsistencies).toEqual([]);
     const at1600 = new Map(featuresAt(next, 1600).map((f) => [String(f.id), f]));
     expect(at1600.has('P')).toBe(false);
+    expect(at1600.get('C')).toBeDefined();
     expect(at1600.get('C')?.parentId).toBeUndefined();
     // P が居た年の記録はそのまま残る。
     expect(featuresAt(next, 1400).some((f) => String(f.id) === 'P')).toBe(true);
@@ -178,6 +179,7 @@ describe('所属変更: 空になって消えた上位領域は、下位領域�
     const at2600 = new Map(featuresAt(next, 2600).map((f) => [String(f.id), f]));
     expect(at2600.has('P')).toBe(true);
     expect(at2600.get('S')?.parentId).toBe(fid('P'));
+    expect(at2600.get('A')).toBeDefined();
     expect(at2600.get('A')?.parentId).toBeUndefined();
   });
 });

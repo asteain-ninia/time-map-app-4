@@ -69,6 +69,7 @@ describe('国を終わらせてから終了年を消す', () => {
 
   it.each([1200, 1300, 1400])('B720: P を %i 年で終わらせて終了年を消すと、1300 年から最上位にある州も含めて元の記録に戻る', (year) => {
     const root = released();
+    expect(featureByIdAt(root, Y(1300), fid('a'))).toBeDefined();
     expect(featureByIdAt(root, Y(1300), fid('a'))?.parentId).toBeUndefined();
     const back = writeEnd(endHere(root, 'P', year), 'P', 1000, null);
     expect(back.histories).toEqual(root.histories);

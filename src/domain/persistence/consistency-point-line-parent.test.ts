@@ -92,6 +92,7 @@ describe('読み込みの検査: 点情報・線情報を上位領域にして�
     const repaired = repairAndRecheck(root, inc, REPAIR_OPTION.DetachToTopLevel, CAL);
     expect(repaired.resolved).toBe(true);
     expect(checkConsistency(repaired.project, CAL).inconsistencies).toEqual([]);
+    expect(featureAt(repaired.project, 'prov', 0)).toBeDefined();
     expect(featureAt(repaired.project, 'prov', 0)?.parentId).toBeUndefined();
     expect(featureAt(repaired.project, 'city', 0)?.kind).toBe('point');
   });
@@ -131,7 +132,9 @@ describe('読み込みの検査: 点情報・線情報を上位領域にして�
       `${HIERARCHY_DETAIL_POINT_LINE_PARENT}:100`,
     ]);
     const repaired = repairAndRecheck(root, before[0]!, REPAIR_OPTION.DetachToTopLevel, CAL);
+    expect(featureAt(repaired.project, 'prov', 100)).toBeDefined();
     expect(featureAt(repaired.project, 'prov', 100)?.parentId).toBeUndefined();
+    expect(featureAt(repaired.project, 'prov', 0)).toBeDefined();
     expect(featureAt(repaired.project, 'prov', 0)?.parentId).toBeUndefined(); // 正しかった 0 年の所属も外れる
     expect(repaired.resolved).toBe(false);
     expect(repaired.remaining.inconsistencies.map((i) => i.detail)).toEqual([NEVER_EXISTS_DETAIL.Aggregate]);

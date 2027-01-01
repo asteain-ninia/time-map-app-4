@@ -663,6 +663,7 @@ describe('buildCommittedFeatures — FR-113 display filter', () => {
     expect(pt?.selected).toBe(false);
     const plain = buildCommittedFeatures(root, YEAR, null, DISPLAY);
     expect(leaf?.style.fill).toBe(plain.find((f) => f.id === 'leaf-1')?.style.fill);
+    expect(plain.find((f) => f.id === 'pt-1')).toBeDefined();
     expect(pt?.style.fill).not.toBe(plain.find((f) => f.id === 'pt-1')?.style.fill);
   });
 

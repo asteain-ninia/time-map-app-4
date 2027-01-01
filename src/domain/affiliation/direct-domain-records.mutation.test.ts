@@ -69,6 +69,7 @@ it('印外しは区間の中の対象だけを最上位にし、区間の外と�
   ];
   const result = releaseDirectDomainWithin(histories, fid('d'), [{ start: timePointYear(0), end: timePointYear(10) }], calendar);
   const released = featureAt(result, 'd', 5);
+  expect(released).toBeDefined();
   expect(released?.parentId).toBeUndefined();
   expect(released?.directDomain).toBeUndefined();
   expect(featureAt(result, 'd', 15)?.directDomain).toBe(true);
