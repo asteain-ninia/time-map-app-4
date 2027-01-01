@@ -96,7 +96,12 @@ export function settle(result: ProcessResult<DomainRoot>, resolve: (decisions: r
 export function prepare(root: DomainRoot, op: Op, step: number): Prepared | undefined {
   if (op.kind === 'add') return add(root, step, op.year);
   const choices = featuresAt(root, y(op.year)).filter((f): f is LeafFeature => f.kind === FEATURE_KIND.Leaf);
-  const feature = choices[op.target % choices.length];
+  // 穴を消す手は、穴を持つ面がその年に残っていれば必ず選ぶ。対象の位置から順に探すので、
+  // 対象自体が穴持ちならその面のままになる。穴持ちが居なければ従来どおり対象を選んで不成立になる。
+  const feature = op.kind === 'deleteHole'
+    ? choices.map((_, i) => choices[(op.target + i) % choices.length]!)
+      .find((f) => f.shape.rings.some((r) => r.kind === RING_KIND.Hole)) ?? choices[op.target % choices.length]
+    : choices[op.target % choices.length];
   if (feature === undefined) return undefined;
   const ids = access(root, step);
   const store = verticesAt(root, y(op.year));
@@ -215,8 +220,10 @@ export function prepare(root: DomainRoot, op: Op, step: number): Prepared | unde
       const hole = feature.shape.rings.find(r => r.kind === RING_KIND.Hole);
       if (hole === undefined) return undefined;
       const result = deleteHoleRing(feature, hole.id, store);
-      return result.kind === RING_DELETE_OUTCOME.FeatureSurvives
-        ? committed(edit.startProcess(proposal(snapshotForLeaf(result.feature, [])))) : undefined;
+      if (result.kind !== RING_DELETE_OUTCOME.FeatureSurvives) return undefined;
+      // 穴の中に別の地物があると、穴を消した面と重なって聞かれる。画面と同じく解決して確定する。
+      const planned = proposal(snapshotForLeaf(result.feature, []));
+      return settle(edit.startProcess(planned), applyToEnd(edit, planned), [feature.id], step % 2 === 0);
     }
     case 'extend': {
       const history = root.histories.find(h => h.featureId === feature.id)!;

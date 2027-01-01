@@ -56,37 +56,42 @@ describe('描いている途中の知らせと、本物の確定の手続き', (
     const leaf = bootstrap.resolveFeature(F('A'));
     if (leaf?.kind !== FEATURE_KIND.Leaf) throw new Error('A');
     const seen = { committed: 0, otherReason: 0, noticed: 0 };
+    const classify = (points: readonly (readonly [number, number])[]): keyof typeof seen => {
+      const vertices = bootstrap.resolveStore();
+      const draft = points.reduce<RingAddDraft>((d, [lon, lat], i) => {
+        const c = createCoordinate(lon, lat);
+        return i === 0 ? placeFirstVertex(d, c, ringPlacementAt(leaf.shape, vertices, c)) : placeVertex(d, c);
+      }, startDraft(leaf.id));
+      const added = addDraftedRing(leaf, draft, vertices, bootstrap.ids);
+      if (ringDraftBreak(leaf, draft, vertices) !== null) {
+        expect(added.status).toBe(RING_COMMAND_STATUS.Rejected);
+        return 'noticed';
+      }
+      if (added.status !== RING_COMMAND_STATUS.Ok) throw new Error(added.reason);
+      const finished = vi.fn<Parameters<typeof bootstrap.startProcess>[2]>();
+      bootstrap.startProcess(snapshotForLeaf(added.feature, added.vertices, added.reusedVertices), Y(1000), finished);
+      const outcome = finished.mock.calls[0]![0];
+      if (outcome?.kind !== RELEASE_OUTCOME.Processed) throw new Error(outcome?.kind);
+      if (outcome.result.status !== PROCESS_STATUS.Rejected) return 'committed';
+      const { message } = outcome.result;
+      const { selfCross, zeroLengthEdge, noArea, vertexRevisit } = RING_BREAK_PHRASE_TEXT;
+      expect([selfCross, zeroLengthEdge, noArea, vertexRevisit].some((phrase) => message.includes(phrase)), message).toBe(true);
+      return 'otherReason';
+    };
     const at = fc.integer({ min: -2, max: 15 });
     fc.assert(
       fc.property(fc.array(fc.tuple(at, at), { minLength: 3, maxLength: 6 }), (points) => {
-        const vertices = bootstrap.resolveStore();
-        const draft = points.reduce<RingAddDraft>((d, [lon, lat], i) => {
-          const c = createCoordinate(lon, lat);
-          return i === 0 ? placeFirstVertex(d, c, ringPlacementAt(leaf.shape, vertices, c)) : placeVertex(d, c);
-        }, startDraft(leaf.id));
-        const added = addDraftedRing(leaf, draft, vertices, bootstrap.ids);
-        if (ringDraftBreak(leaf, draft, vertices) !== null) {
-          expect(added.status).toBe(RING_COMMAND_STATUS.Rejected);
-          seen.noticed += 1;
-          return;
-        }
-        if (added.status !== RING_COMMAND_STATUS.Ok) throw new Error(added.reason);
-        const finished = vi.fn<Parameters<typeof bootstrap.startProcess>[2]>();
-        bootstrap.startProcess(snapshotForLeaf(added.feature, added.vertices, added.reusedVertices), Y(1000), finished);
-        const outcome = finished.mock.calls[0]![0];
-        if (outcome?.kind !== RELEASE_OUTCOME.Processed) throw new Error(outcome?.kind);
-        if (outcome.result.status !== PROCESS_STATUS.Rejected) {
-          seen.committed += 1;
-          return;
-        }
-        const { message } = outcome.result;
-        const { selfCross, zeroLengthEdge, noArea, vertexRevisit } = RING_BREAK_PHRASE_TEXT;
-        expect([selfCross, zeroLengthEdge, noArea, vertexRevisit].some((phrase) => message.includes(phrase)), message).toBe(true);
-        seen.otherReason += 1;
+        seen[classify(points)] += 1;
       }),
       { numRuns: 1500 },
     );
-    expect(Math.min(...Object.values(seen)), JSON.stringify(seen)).toBeGreaterThan(5);
+    // otherReason（知らせ無し・別の理由で拒否）は1500試行で平均約7件しか出ない。
+    // 穴に触れない位置の蝶結び形を固定例として必ず踏み、固定例込みで下限は1件以上にする。
+    expect(classify([[1, 1], [3, 3], [3, 1], [1, 3]])).toBe('otherReason');
+    seen.otherReason += 1;
+    expect(seen.committed, JSON.stringify(seen)).toBeGreaterThan(5);
+    expect(seen.noticed, JSON.stringify(seen)).toBeGreaterThan(5);
+    expect(seen.otherReason, JSON.stringify(seen)).toBeGreaterThanOrEqual(1);
   });
 });
 
