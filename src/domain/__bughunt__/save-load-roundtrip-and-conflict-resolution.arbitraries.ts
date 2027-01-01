@@ -6,7 +6,7 @@
 // vitest はファイル単位でしか並列に分配しないので、1 本に詰めると全件の待ち時間がその 1 本で決まる。
 // ここには各ファイルが共有する生成器・補助だけを置く。
 
-import { fcSeed } from '../../test-setup';
+import { FAST_CHECK_SEED_OFFSET, fcSeed } from '../../test-setup';
 import fc from 'fast-check';
 import { createAnchor, createAnchorSnapshot } from '../anchor';
 import { createAnchorEntry, changeStart, deleteAnchor, setEnd, applyPastEdit, normalizeSeries, validateSeries, type AnchorSeries, type AnchorEntry } from '../anchor-series';
@@ -492,25 +492,57 @@ export function applyCmd(project: DomainProject, cmd: EditCmd): DomainProject {
       if (vids.length === 0) return project;
       const vid = vids[cmd.anchorIdx % vids.length]!;
       const cur = getVertex(store, vid)!;
-      const moved = withVertexCoordinate(cur, quantizeCoordinate({
+      const movedCoordinate = quantizeCoordinate({
         lon: cur.coordinate.lon + cmd.dLon,
         lat: cur.coordinate.lat + cmd.dLat,
-      }));
-      const newStore = setVertex(store, moved);
-      const newEntries = entries.map((e, i) =>
-        i === eIdx
-          ? {
-              anchor: createAnchor(
-                e.anchor.id,
-                createAnchorSnapshot(e.anchor.snapshot.features, newStore),
-              ),
-              start: e.start,
-              end: e.end,
-              secondary: false,
-            }
-          : e,
-      );
-      return replaceSeries({ entries: newEntries });
+      });
+      // 1つの番号は1つの座標を指す。同じ番号を動かす前と同じ座標で持つほかの記録
+      // （ほかの地物の歴史と、同じ歴史のほかの歴史の錨）にも同じ新しい座標を書く。
+      // 片方の記録だけ書き換えると、共有する頂点の座標が食い違う形になる（第277）。
+      let targetRingBroke = false;
+      let otherRingBroke = false;
+      const newHistories = histories.map((h, hIdx) => {
+        let changed = false;
+        const newEntries = h.series.entries.map((e, i) => {
+          const existing = getVertex(e.anchor.snapshot.vertices, vid);
+          if (
+            existing === undefined ||
+            existing.coordinate.lon !== cur.coordinate.lon ||
+            existing.coordinate.lat !== cur.coordinate.lat
+          ) {
+            return e;
+          }
+          changed = true;
+          const newStore = setVertex(
+            e.anchor.snapshot.vertices,
+            withVertexCoordinate(existing, movedCoordinate),
+          );
+          // 輪が崩れる手の扱いは今までどおり（対象の側が崩れても進む）。ただし
+          // 共有相手の側だけが新たに崩れる場合は、その手を何もしない手にする。
+          const broke = e.anchor.snapshot.features.some(
+            (f) =>
+              f.kind === 'leaf' &&
+              validateRingHierarchy(f.shape, e.anchor.snapshot.vertices).valid &&
+              !validateRingHierarchy(f.shape, newStore).valid,
+          );
+          if (broke) {
+            if (hIdx === hi && i === eIdx) targetRingBroke = true;
+            else otherRingBroke = true;
+          }
+          return {
+            anchor: createAnchor(
+              e.anchor.id,
+              createAnchorSnapshot(e.anchor.snapshot.features, newStore),
+            ),
+            start: e.start,
+            end: e.end,
+            secondary: hIdx === hi && i === eIdx ? false : e.secondary,
+          };
+        });
+        return changed ? { featureId: h.featureId, series: { entries: newEntries } } : h;
+      });
+      if (otherRingBroke && !targetRingBroke) return project;
+      return { ...project, histories: newHistories };
     }
   }
 }
@@ -1575,6 +1607,30 @@ export function corruptThenRepairStep(
   tag: CorruptionTag,
   pick: number,
 ): DomainProject | null {
+  // 前提は、壊す前が読み込み可能な形であること。構造編集が輪の入れ子を崩した形
+  // （穴が外周からはみ出す等）は画面の編集では確定前に止められるが、ここの操作列は
+  // その止め方を通らない。そんな形をさらに壊すと、壊した行が輪の行を隠し、直す途中で
+  // 輪の行が再び出て収束しない（種36019）。読み込みを妨げている行に輪の行があり、
+  // ほかの行が頂点の食い違いだけなら、その回を飛ばす。食い違いだけの形と、
+  // それ以外の行が妨げている形は前提の崩れ方が別なので、飛ばさずに例外にして、
+  // 種と行の種類が分かる形で知らせる。
+  const beforeReport = checkConsistency(project, CAL);
+  if (!loadReadyReport(beforeReport)) {
+    const blocking = beforeReport.inconsistencies.filter((i) => !keepableEmptyAggregate(i));
+    const hasRingRow = blocking.some((i) => i.kind === INCONSISTENCY.RingHierarchyInvalid);
+    const hasOtherRow = blocking.some(
+      (i) =>
+        i.kind !== INCONSISTENCY.RingHierarchyInvalid &&
+        i.kind !== INCONSISTENCY.VertexCoordinateDivergence,
+    );
+    if (hasRingRow && !hasOtherRow) return null;
+    throw new Error(
+      `[stateful] project was not load-ready before corruption "${tag}" ` +
+        `(pick=${pick}, FC_SEED_OFFSET=${FAST_CHECK_SEED_OFFSET}): blocking rows=[${blocking
+          .map((i) => `${i.kind}/${i.detail ?? ''} features=[${i.featureIds.join(',')}]`)
+          .join(', ')}]`,
+    );
+  }
   const inj = corrupt(project, tag, pick);
   if (inj === null) return null;
   const report = checkConsistency(inj.project, CAL);
