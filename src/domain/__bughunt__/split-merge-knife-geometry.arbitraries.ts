@@ -295,8 +295,7 @@ export function applySplit(world: World, cmd: { leafPick: number; frac: number }
   }
   expect(exec).toBeDefined();
   if (exec === undefined) return world;
-  expect(JSON.stringify(exec.pieces[0]!.area)).toBe(JSON.stringify(check.pieces[0]!.area));
-  expect(JSON.stringify(exec.pieces[1]!.area)).toBe(JSON.stringify(check.pieces[1]!.area));
+  expectSamePieces(check.pieces, exec.pieces);
 
   // 全 piece の面積和 ≈ 元の面積（HB3-5/19、片落とし禁止）。凹・多重分割では
   // k+1 piece になり得るため、2 辺でなく全 piece で保存を見る。
@@ -482,6 +481,35 @@ export function leafFilledArea(leaf: LeafFeature, store: VertexStore): number {
   return mpFilledArea(mp);
 }
 
+/** 下見（checkSplittable）と確定（prepareSplit）の片が、数も中身も全部同じこと。片は 2 つ以上あり得る。 */
+export function expectSamePieces(
+  checkPieces: readonly SplitSide[],
+  execPieces: readonly SplitSide[],
+): void {
+  expect(execPieces.length).toBe(checkPieces.length);
+  checkPieces.forEach((piece, i) => {
+    expect(JSON.stringify(execPieces[i]!.area)).toBe(JSON.stringify(piece.area));
+  });
+}
+
+/** 全片の和集合 ≈ 分割前の面積（片落とし禁止）。片は 2 つ以上あり得る。 */
+export function expectPiecesCoverLeaf(
+  leaf: LeafFeature,
+  store: VertexStore,
+  pieces: readonly SplitSide[],
+): void {
+  const beforeArea = leafFilledArea(leaf, store);
+  if (beforeArea <= 0 || pieces.length === 0) return;
+  let reunited = pieces[0]!.area;
+  for (const piece of pieces.slice(1)) {
+    const joined = union(reunited, piece.area);
+    expect(isOk(joined)).toBe(true);
+    if (!isOk(joined)) return;
+    reunited = joined.result;
+  }
+  expect(Math.abs(mpFilledArea(reunited) - beforeArea) / beforeArea).toBeLessThan(1e-3);
+}
+
 export function applySplitOriented(
   world: World,
   cmd: { leafPick: number; frac: number; horizontal: boolean; sideB: boolean },
@@ -521,22 +549,15 @@ export function applySplitOriented(
   }
   expect(exec).toBeDefined();
   if (exec === undefined) return world;
-  expect(JSON.stringify(exec.pieces[0]!.area)).toBe(JSON.stringify(check.pieces[0]!.area));
-  expect(JSON.stringify(exec.pieces[1]!.area)).toBe(JSON.stringify(check.pieces[1]!.area));
+  expectSamePieces(check.pieces, exec.pieces);
 
-  // 継承側によらず、2 辺の和集合 ≈ 分割前の面積。
-  const beforeArea = leafFilledArea(leaf, world.store);
-  const reunited = union(check.pieces[0]!.area, check.pieces[1]!.area);
-  expect(isOk(reunited)).toBe(true);
-  if (isOk(reunited) && beforeArea > 0) {
-    const reArea = mpFilledArea(reunited.result);
-    expect(Math.abs(reArea - beforeArea) / beforeArea).toBeLessThan(1e-3);
-  }
+  // 継承側によらず、全片の和集合 ≈ 分割前の面積。
+  expectPiecesCoverLeaf(leaf, world.store, check.pieces);
 
   const proposal = assembleSplitProposal({
     target: leaf,
     store: world.store.byId,
-    result: { pieces: [check.pieces[0]!, check.pieces[1]!], edgeCuts: exec.edgeCuts },
+    result: { pieces: check.pieces, edgeCuts: exec.edgeCuts },
     choice: createInheritanceChoiceAt(cmd.sideB ? 1 : 0),
     nonInherited: { attributes: ATTRS, color: COLOR },
     ids: idPorts(),
@@ -765,10 +786,12 @@ export function forestSplit(world: ForestWorld, cmd: { leafPick: number; frac: n
     return world;
   }
   if (exec === undefined) return world;
+  expectSamePieces(check.pieces, exec.pieces);
+  expectPiecesCoverLeaf(leaf, world.store, check.pieces);
   const proposal = assembleSplitProposal({
     target: leaf,
     store: world.store.byId,
-    result: { pieces: [check.pieces[0]!, check.pieces[1]!], edgeCuts: exec.edgeCuts },
+    result: { pieces: check.pieces, edgeCuts: exec.edgeCuts },
     choice: createInheritanceChoiceAt(0),
     nonInherited: { attributes: ATTRS, color: COLOR },
     ids: idPorts(),
@@ -1028,8 +1051,7 @@ export function applySplitDiagonal(
   }
   expect(exec).toBeDefined();
   if (exec === undefined) return world;
-  expect(JSON.stringify(exec.pieces[0]!.area)).toBe(JSON.stringify(check.pieces[0]!.area));
-  expect(JSON.stringify(exec.pieces[1]!.area)).toBe(JSON.stringify(check.pieces[1]!.area));
+  expectSamePieces(check.pieces, exec.pieces);
 
   // 全 piece の面積和 ≈ 元の面積（HB3-5/19、片落とし禁止）。
   const beforeArea = leafFilledArea(leaf, world.store);
@@ -1206,10 +1228,12 @@ export function selSplit(world: World, cmd: { leafPick: number; frac: number }):
     return { next: world, remap: new Map() };
   }
   if (exec === undefined) return { next: world, remap: new Map() };
+  expectSamePieces(check.pieces, exec.pieces);
+  expectPiecesCoverLeaf(leaf, world.store, check.pieces);
   const proposal = assembleSplitProposal({
     target: leaf,
     store: world.store.byId,
-    result: { pieces: [check.pieces[0]!, check.pieces[1]!], edgeCuts: exec.edgeCuts },
+    result: { pieces: check.pieces, edgeCuts: exec.edgeCuts },
     choice: createInheritanceChoiceAt(0),
     nonInherited: { attributes: ATTRS, color: COLOR },
     ids: idPorts(),
@@ -1437,8 +1461,7 @@ export function seamApplySplit(world: World, cmd: SeamCmd): World {
   }
   expect(exec).toBeDefined();
   if (exec === undefined) return world;
-  expect(JSON.stringify(exec.pieces[0]!.area)).toBe(JSON.stringify(check.pieces[0]!.area));
-  expect(JSON.stringify(exec.pieces[1]!.area)).toBe(JSON.stringify(check.pieces[1]!.area));
+  expectSamePieces(check.pieces, exec.pieces);
   // 統合し直すと元の面積に戻る。元の面積は seam に揃えた形で測る。代表値のままでは
   // ±360° の折り目で分かれ、平面の面積が意味を持たないため。
   const beforeArea = mpFilled41001(

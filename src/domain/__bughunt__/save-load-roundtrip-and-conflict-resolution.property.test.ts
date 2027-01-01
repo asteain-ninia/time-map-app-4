@@ -38,6 +38,7 @@ import {
   projectArb2,
   repairToFixpoint,
   loadReadyReport,
+  addedInconsistencies,
   reversibleEdit,
   serializeIsCanonical,
   structCmdArb,
@@ -585,13 +586,15 @@ describe('bug hunt #2 / FOURTH exploration (seed 26004) — corrupt-after-edit +
         (initial, cmds, tag, pick) => {
           // First run a GEOMETRY-PRESERVING edit walk (retime / setEnd / delete /
           // insert / recolour — see nonGeometricCmdArb), THEN corrupt. This reaches
-          // series topologies the generator never emits while keeping the
-          // "edit walk alone stays consistent" precondition true.
+          // series topologies the generator never emits.
+          // 期間編集は集約地物と子のどちらか一方の歴史だけに当たるため、集約が
+          // 子を持つ年が無くなり shape-preservation / aggregate-never-exists の
+          // 行が出ることがある。この行は「そのまま残す」だけが許され読み込みを
+          // 完了できるので、前提は行ゼロではなく読み込み可能な形で見る。
           let edited = initial;
           for (const c of cmds) edited = applyCmd(edited, c);
-          // The edited project itself must still be consistent (sanity: edits preserve it).
           const editedReport = checkConsistency(edited, CAL);
-          if (!editedReport.ok) {
+          if (!loadReadyReport(editedReport)) {
             throw new Error(
               `edit walk ALONE produced an inconsistency before corruption: ${editedReport.inconsistencies
                 .map((i) => i.kind)
@@ -601,10 +604,13 @@ describe('bug hunt #2 / FOURTH exploration (seed 26004) — corrupt-after-edit +
           const inj = corrupt(edited, tag, pick);
           if (inj === null) return; // inapplicable to this edited shape — skip.
           const report = checkConsistency(inj.project, CAL);
-          if (report.ok) {
+          // 前提に「そのまま残す」行が残っていると報告全体では検出確認が
+          // その行で通ってしまうため、壊したことで増えた行で見る。
+          const added = addedInconsistencies(editedReport.inconsistencies, report.inconsistencies);
+          if (added.length === 0) {
             throw new Error(`corruption "${tag}" on an EDITED project was NOT detected`);
           }
-          const kinds = new Set(report.inconsistencies.map((i) => i.kind));
+          const kinds = new Set(added.map((i) => i.kind));
           if (!kinds.has(inj.expectKind as Inconsistency['kind'])) {
             throw new Error(
               `corruption "${tag}" (post-edit) expected ${inj.expectKind} but got: ${[...kinds].join(', ')}`,

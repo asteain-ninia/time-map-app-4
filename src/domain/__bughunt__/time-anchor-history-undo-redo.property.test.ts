@@ -1049,7 +1049,10 @@ describe('time-anchor + history undo/redo — seed 24004 multi-feature + inverse
           assertStepInvariants(inserted);
 
           // より古い錨の終端が at より新しい場合、at へ入れるとその終端が at まで短くなる。
-          // 入れた錨を消しても短くなった終端は戻らないため、既にある記録が全て同じ場合にだけ、
+          // 入れた錨を消しても短くなった終端は戻らない。また、入れる年が既にある錨の
+          // 終わりちょうどの場合、入れた錨を消すと前の錨がその先まで延びる（錨の削除は
+          // 前の記録を続ける決まり）。どちらの場合も往復は元に戻らないため、既にある
+          // 記録が全て同じで、入れる年が既存錨の終わりと一致しない場合にだけ、
           // 入れて消す往復が元に戻ることを見る。
           const originalKey = JSON.stringify(
             initial.entries.map((e) => ({ id: e.anchor.id, start: e.start, end: e.end })),
@@ -1060,17 +1063,21 @@ describe('time-anchor + history undo/redo — seed 24004 multi-feature + inverse
               .map((e) => ({ id: e.anchor.id, start: e.start, end: e.end })),
           );
           const noNeighborShortened = originalKey === preservedKey;
+          const insertedAtExistingEnd = initial.entries.some(
+            (e) => e.end !== null && compare(e.end, at, cal) === 0,
+          );
+          const restoresExactly = noNeighborShortened && !insertedAtExistingEnd;
 
           // 入れたあとは記録が2件以上あるので、入れた id の削除は通るはず。
           const back = deleteAnchor(inserted, insertedId, cal);
           expect(back.ok).toBe(true);
           if (back.ok) {
             assertStepInvariants(back.series);
-            if (noNeighborShortened) {
+            if (restoresExactly) {
               expect(viewSeries(back.series)).toEqual(viewSeries(initial));
             }
           }
-          if (!noNeighborShortened) return;
+          if (!restoresExactly) return;
 
           // 同じ入れて消す組を、1つの取り消し単位として履歴へ入れる。
           const cInsert = makeSeriesCommand('pastEdit-insert', initial, inserted);

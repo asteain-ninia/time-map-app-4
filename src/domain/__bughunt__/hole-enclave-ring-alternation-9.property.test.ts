@@ -6,6 +6,7 @@ import { describe, it } from 'vitest';
 
 import { expect } from '../../test-support/fast-expect';
 import { asRingId } from '../ids';
+import { isTopLevelRing } from '../ring';
 import { ringIdFromShapeArb } from '../ring-hierarchy.arbitraries';
 import { deleteRingAndReorganize } from '../ring-hierarchy';
 import {
@@ -168,6 +169,21 @@ describe('alternation (seed=42001): composite place + uniform-scale-any + rekey-
         ),
         ({ shape, store, commands }) => {
           let state: FullState = { shape, store, selected: undefined, anchors: [] };
+          // place-top targets only the initial top-level bands that are still
+          // top-level. Enclaves promoted to top level by a delete are not 80°
+          // apart, so scaling/rotating one can overlap its neighbour — a state
+          // the app cannot produce (place is a test-only operation).
+          const initialTopIds = new Set(
+            shape.rings.filter(isTopLevelRing).map((r) => r.id),
+          );
+          const pickInitialTopId = (current: FullState['shape'], sel: number) => {
+            const tops = current.rings.filter(
+              (r) => isTopLevelRing(r) && initialTopIds.has(r.id),
+            );
+            if (tops.length === 0) return undefined;
+            const idx = Math.min(tops.length - 1, Math.floor(sel * tops.length));
+            return tops[idx]?.id;
+          };
           assertFullStateBundle(state);
           for (const cmd of commands) {
             // METAMORPHIC every step: deleting an absent ring is the identity.
@@ -221,7 +237,7 @@ describe('alternation (seed=42001): composite place + uniform-scale-any + rekey-
                 break;
               }
               case 'place-top': {
-                const targetId = pickTopLevelId(state.shape, cmd.sel);
+                const targetId = pickInitialTopId(state.shape, cmd.sel);
                 if (targetId === undefined) {
                   assertFullStateBundle(state);
                   break;
