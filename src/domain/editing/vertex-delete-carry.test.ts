@@ -75,6 +75,7 @@ describe('deleteVertices（頂点を順に削除する 1 本）', () => {
       { vertexId: asVertexId('a2'), ringId: asRingId('r-out'), removedRingIds: [] },
       { vertexId: asVertexId('h1'), ringId: asRingId('r-h'), removedRingIds: [asRingId('r-h')] },
     ]);
+    if (result.kind === 'feature') expect(result.feature.kind).toBe('leaf');
     if (result.kind === 'feature' && result.feature.kind === 'leaf') {
       expect(result.feature.shape.rings.map((r) => r.vertexIds.join(' '))).toEqual(['a0 a1 a3']);
     }

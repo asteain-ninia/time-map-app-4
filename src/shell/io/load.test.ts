@@ -88,6 +88,7 @@ describe('loadTmapBytes routes through the Zod boundary (受け入れ基準5)', 
       ...manifest,selectionRenames:[{...mark,to:mark.from}],
     }));
     expect(bad.ok).toBe(false);
+    if (!bad.ok) expect(bad.reason).not.toBe('cancelled');
     if (!bad.ok && bad.reason !== 'cancelled') expect(bad.parse?.outcome).toBe(PARSE_OUTCOME.Invalid);
   });
 

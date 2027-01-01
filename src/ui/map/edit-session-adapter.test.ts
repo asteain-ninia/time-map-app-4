@@ -813,6 +813,7 @@ describe('押した時点で新しい番号を予約する（頂点不変化 塊
     });
     second.dispatcher.pointerDown(ptr(1, 10, 10));
     const bareSession = bare.at(-1)!;
+    expect(bareSession.target.tool).toBe(EDIT_TOOL.VertexMove);
     if (bareSession.target.tool === EDIT_TOOL.VertexMove) {
       expect(bareSession.target.movedVertexRenames).toBeUndefined();
     }

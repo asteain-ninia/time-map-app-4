@@ -214,6 +214,7 @@ describe('validateAppSettings (FR-110, 受け入れ基準 2 / 7 / 8)', () => {
 
   it('FPS rejection reason is the FR-110 Japanese message', () => {
     const r = validateAppSettings(appOf({ renderFps: 100 }));
+    expect(r.ok).toBe(false);
     if (!r.ok) expect(r.errors.some((e) => e.message === REJECTION.fpsRange)).toBe(true);
   });
 

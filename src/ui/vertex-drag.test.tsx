@@ -242,6 +242,7 @@ describe('斜めの辺の上に確定した頂点を、その中心を押して�
       const rig = rigFor(world);
       rig.drag(H[0]!, to, steps);
       const at = rig.dragged!.preview;
+      expect(has(rig, 'B', to)).toBe(false);
       if (!has(rig, 'B', to)) expect(rig.drag([at.lon, at.lat], to, steps)).toBe('committed');
       expect(has(rig, 'B', to)).toBe(true);
     });
