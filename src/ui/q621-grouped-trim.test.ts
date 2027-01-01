@@ -7,12 +7,15 @@ import { FEATURE_KIND, withLeafShape } from '../domain/feature';
 import { asRingId, asVertexId } from '../domain/ids';
 import { serialize } from '../domain/persistence/serialize';
 import * as land from '../domain/promotion/land';
+import * as released from '../domain/promotion/direct-domain-released';
 import { loadTmapBytes } from '../shell/io/load';
 import { buildTmap } from '../shell/io/tmap';
 import { createShape, createTerritoryRing, type PoleSide } from '../domain/ring';
 import * as grouped from '../domain/world-ring/grouped-subtraction';
+import * as world from '../domain/world-ring/world-land';
 import { applyToEnd } from '../test-support/apply-to-end';
 import { createLiveAddBinding } from './consistency-binding';
+import * as scheduler from './shell/useDeferredCommit';
 import { featureByIdAt, verticesAt } from './live-lookup';
 import { resolveWorldArea } from '../domain/world-ring/recorded-shape';
 import { F, Y, hist, issues, leafOf, project, reopen, verts } from './fixtures-vanish-shape';
@@ -31,7 +34,7 @@ function shape(id: string, coords: Coords, side?: PoleSide) {
   };
 }
 const square = (x: number, y: number): Coords => [[x, y], [x + 3, y], [x + 3, y + 4], [x, y + 4]];
-function run(seed: number, enabled: boolean, count = 12, coastSize = 3, material?: { readonly clips: readonly Coords[]; readonly coast: Coords }) {
+function run(seed: number, enabled: boolean, count = 12, coastSize = 3, material?: { readonly clips: readonly Coords[]; readonly coast: Coords }, mode?: 'mixed' | 'cancel' | 'progress') {
   let hits = 0;
   let preparations = 0;
   let next = 0;
@@ -101,6 +104,47 @@ function run(seed: number, enabled: boolean, count = 12, coastSize = 3, material
       return { conflictId:id, priorityFeatureId:priority, adjustFeatureId:cap.feature.id };
     });
     if (seed % 4 === 1) choices.reverse();
+    if (mode === 'mixed') {
+      const row = choices[5]!;
+      choices[5] = { ...row, priorityFeatureId: row.adjustFeatureId, adjustFeatureId: row.priorityFeatureId };
+    }
+    if (mode === 'cancel' || mode === 'progress') {
+      let time = 0;
+      const clock = vi.spyOn(performance, 'now').mockImplementation(() => time += 200);
+      const queue: (() => void)[] = [];
+      const schedule = vi.spyOn(scheduler, 'defaultCommitScheduler').mockImplementation((resume) => queue.push(resume));
+      const finished = vi.fn();
+      const overlap = vi.spyOn(world, 'worldOverlap');
+      const checks: number[] = [];
+      let current = true;
+      const before = serialize(root);
+      try {
+        binding.applyResolutionsWithProgressFor(proposal)(choices, {
+          isCurrent: () => current,
+          onProgress: (stage) => {
+            if (stage.stage === 'final-check') checks.push(overlap.mock.calls.length);
+            if (mode === 'cancel' && hits === 4) {
+              expect(stage).toMatchObject({ stage: 'trim', total: count });
+              current = false;
+            }
+          },
+          onFinished: finished,
+        });
+        while (queue.length) queue.shift()!();
+        if (mode === 'cancel') {
+          expect(hits).toBe(4);
+          expect(finished).toHaveBeenCalledWith(undefined);
+        } else {
+          expect(finished).toHaveBeenCalledWith(expect.objectContaining({ status: PROCESS_STATUS.Committed }));
+          expect(checks.some((n) => n > checks[0]! && n < overlap.mock.calls.length)).toBe(true);
+        }
+        expect(serialize(root)).toEqual(before);
+      } finally {
+        overlap.mockRestore();
+        schedule.mockRestore();
+        clock.mockRestore();
+      }
+    }
     const started = process.hrtime.bigint();
     const result = applyToEnd(binding, proposal)(choices);
     const ms = Number(process.hrtime.bigint() - started) / 1e6;
@@ -124,15 +168,48 @@ function run(seed: number, enabled: boolean, count = 12, coastSize = 3, material
     spy.mockRestore();
   }
 }
-it.each([1,2,3,4,5,6])('同じ記録と採番、実バインディング種%s', (seed) => {
+// 途中の輪を作らない分、新しく振った輪の番号だけを出現順にそろえる。
+function comparable(record: ReturnType<typeof serialize> | undefined) {
+  const rings = new Map<string, number>();
+  return JSON.stringify(record, (_, value: unknown) => {
+    if (typeof value !== 'string' || !/^r-\d+$/.test(value)) return value;
+    if (!rings.has(value)) rings.set(value, rings.size);
+    return 'ring-' + String(rings.get(value));
+  });
+}
+
+it('途中の行だけ残す側が違えば、逐次と同じ順で削る', () => {
+  const mixed = (enabled: boolean) => run(2, enabled, 12, 3, undefined, 'mixed');
+  const result = mixed(true);
+  expect(result.hits).toBe(0);
+  expect(result.state).toEqual(mixed(false).state);
+});
+
+it('元の頂点を全部使う穴では、直轄領だけに残る頂点を相手ごとに探さない', () => {
+  const scan = vi.spyOn(released, 'dropReleasedDirectDomainVertices');
+  try {
+    run(2, true);
+    expect(scan).not.toHaveBeenCalled();
+  } finally {
+    scan.mockRestore();
+  }
+});
+
+it('確定直前の一周の輪の検査も、相手を調べる途中に画面へ譲れる', () => {
+  run(2, true, 48, 3, undefined, 'progress');
+});
+
+it('まとめて引く途中にも進捗を表示し、中止してやり直せる', () => {
+  expect(run(2, true, 12, 3, undefined, 'cancel').hits).toBe(16);
+});
+
+it.each([1,2,3,4,5,6])('同じ記録と共有頂点、実バインディング種%s', (seed) => {
   const stock = run(seed, false);
   const cached = run(seed, true);
   expect(cached.preparations).toBe(1);
-  expect(cached.state).toEqual(stock.state);
-  expect(cached.allocations).toEqual(stock.allocations);
-  expect(cached.intermediate.length).toBeGreaterThanOrEqual(12);
-  expect(cached.intermediate).toEqual(stock.intermediate);
-  expect(serialize(cached.state)).toEqual(serialize(stock.state));
+  expect(cached.allocations).toHaveLength(13);
+  expect(cached.intermediate).toHaveLength(1);
+  expect(comparable(serialize(cached.state))).toEqual(comparable(serialize(stock.state)));
   expect(cached.hits).toBe(12);
 },60000);
 
@@ -148,8 +225,7 @@ it.skipIf(process.env.Q621_BINDING_BENCH !== '1')('実際の確定の差の時�
     if (enabled) expect(result.hits).toBe(count);
     if (reference === undefined) reference = result;
     else {
-      expect(result.state).toEqual(reference.state);
-      expect(result.allocations).toEqual(reference.allocations);
+      expect(comparable(serialize(result.state))).toEqual(comparable(serialize(reference.state)));
     }
     (enabled ? b : a).push(result.ms);
   }
@@ -217,7 +293,7 @@ it('合わせて全部覆うかの試算にも、同じ狭い隙間を残す差�
   const stock = nearFull(false);
   const cached = nearFull(true);
   expect(cached.result).toBe(stock.result);
-  expect(cached.record).toEqual(stock.record);
+  expect(comparable(cached.record)).toEqual(comparable(stock.record));
   expect(cached.preparations).toBe(2);
   expect(cached.hits).toBe(16);
 }, 60_000);
@@ -244,4 +320,35 @@ it('細いくびれを含む8面を実際に確定するとき、逐次と穴と
   expect(cached.intermediate).toEqual(stock.intermediate);
   expect(cached.state).toEqual(stock.state);
   expect(cached.hits).toBe(0);
+}, 60_000);
+
+it('離れた穴は一度で組み、逐次と同じ土地と共有頂点を残す', () => {
+  let random = 73;
+  const jitter = () => {
+    random = (Math.imul(random, 1664525) + 1013904223) >>> 0;
+    return random / 4294967296;
+  };
+  for (let seed = 1; seed <= 16; seed++) {
+    const sign = seed % 2 === 0 ? 1 : -1;
+    const clips = Array.from({ length: 12 }, (_, i): Coords => {
+      const x = -150 + i * 25 + jitter();
+      const y = sign * (25 + jitter() * 25);
+      return [[x, y], [x + 4, y + jitter()], [x + 3 + jitter(), y + 4], [x, y + 3]];
+    });
+    const material = { coast: [[-120, 3], [0, 1], [120, 4]] as const, clips };
+    const stock = run(seed, false, 12, 3, material);
+    const batch = run(seed, true, 12, 3, material);
+    for (const year of [1000, 1300]) {
+      const shape = (result: typeof stock) => {
+        const f = featureByIdAt(result.state, Y(year), F('X'));
+        if (f?.kind !== FEATURE_KIND.Leaf) throw Error('面がない');
+        return {
+          land: resolveWorldArea(f.shape, verticesAt(result.state, Y(year))),
+          ids: f.shape.rings.map((r) => r.vertexIds),
+        };
+      };
+      expect(shape(batch)).toEqual(shape(stock));
+    }
+    expect(batch.intermediate).toHaveLength(1);
+  }
 }, 60_000);

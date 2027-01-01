@@ -85,7 +85,7 @@ import { FollowedRingChecks } from './followed-ring-checks';
 import { vertexDivergencesIntroduced } from './vertex-divergence-gate';
 import { rejectionOfThrow } from './rejection-of-throw';
 import { sameShapes } from './same-records';
-import { worldCirclingViolationsIntroduced } from './world-circling-gate';
+import { worldCirclingViolationSteps } from './world-circling-gate';
 import { runProcessSteps, type ProgressRequest } from './shell/process-progress';
 
 /** ツールごとの、確定の口。 */
@@ -279,9 +279,10 @@ export function bindPortsToProposal<Snapshot>(
       const violations = base.checkConstraints(state, trim.joinedRingAt);
       return violations.length > 0 ? violations : unalignedPoleViolations(access.getRoot(), state);
     },
-    checkBeforeCommit: (finalState, trialState) => {
+    checkBeforeCommit: function* (finalState, trialState) {
       const root = access.getRoot();
-      const violations = base.checkBeforeCommit?.(finalState, trialState) ?? [];
+      const check = base.checkBeforeCommit?.(finalState, trialState) ?? [];
+      const violations = 'next' in check ? yield* check : check;
       if (violations.length > 0) return violations;
       const followed = followedRings.violations(finalState);
       if (followed.length > 0) return followed;
@@ -513,10 +514,11 @@ function assembleLiveBinding<Snapshot>(
     const bound = basePortsFor(proposal, stay);
     return {
       ...bound,
-      checkBeforeCommit: (finalState, trialState) => {
-        const shape = bound.checkBeforeCommit?.(finalState, trialState) ?? [];
+      checkBeforeCommit: function* (finalState, trialState) {
+        const check = bound.checkBeforeCommit?.(finalState, trialState) ?? [];
+        const shape = 'next' in check ? yield* check : check;
         if (shape.length > 0) return shape;
-        const circling = worldCirclingViolationsIntroduced(access.getRoot(), finalState);
+        const circling = yield* worldCirclingViolationSteps(access.getRoot(), finalState);
         if (circling.length > 0) return circling;
         return vertexDivergencesIntroduced(access.getRoot(), finalState, proposal.anchorTime, proposal.featureId);
       },

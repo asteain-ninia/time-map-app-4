@@ -6,7 +6,7 @@
 // 効いている錨の地物の顔ぶれを変えないから。探し方（持ち主の系列・その年に居ないので書かない）と、同じ地物に 2 度書く形・錨の差し込みと書き替えの両方を揃えて比べる。
 // 地物が居ない年には、どちらの入口でも何も書かない（空の歴史の錨を足さない。B412）。
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { createAnchor, createAnchorSnapshot } from '../anchor';
 import { createAnchorEntry, type AnchorEntry } from '../anchor-series';
@@ -24,7 +24,9 @@ import { getCalendar } from '../time/calendar';
 import { timePointYear, type TimePoint } from '../time/time-point';
 import { createVertex, createVertexStore } from '../vertex';
 
+import * as records from './containing-history';
 import {
+  colorWriteSpans,
   rewriteFeatureColorAtTime,
   rewriteFeatureColorsAtTime,
   type FeatureColorWrite,
@@ -109,6 +111,25 @@ function sequential(
 const ALL: readonly FeatureId[] = ['A', 'B', 'C1', 'C2', 'G', 'E', 'P', 'ghost'].map((id) =>
   asFeatureId(id),
 );
+
+it('色を書く期間の確認と書き込みで、それぞれ 1 面の記録を 1 回だけ探す', () => {
+  const base = fixture();
+  const ids = ['A', 'B', 'G'].map(asFeatureId);
+  const at = timePointYear(0);
+  const read = vi.spyOn(records, 'recordInSeriesAt');
+  try {
+    expect([...colorWriteSpans(base, ids, at, calendar).keys()]).toEqual(ids.slice(0, 2));
+    const spans = read.mock.calls.length;
+    read.mockClear();
+    const writes = ids.map((featureId) => ({ featureId, color: color('#334455') }));
+    const changed = rewriteFeatureColorsAtTime(base, writes, at, calendar);
+    expect(changed[0]).not.toBe(base[0]);
+    expect(changed[5]).toBe(base[5]);
+    expect([spans, read.mock.calls.length]).toEqual([3, 3]);
+  } finally {
+    read.mockRestore();
+  }
+});
 
 describe('rewriteFeatureColorsAtTime — 1 件ずつ重ねたのと同じ系列（1-2）', () => {
   for (const year of [0, 999, 1000, 1200, 2000, 3000]) {
