@@ -21,7 +21,7 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 
 import { createCoordinate } from '../coordinate';
-import { createAggregateFeature } from '../feature';
+import { createAggregateFeature, withAttributes } from '../feature';
 import { asVertexId } from '../ids';
 import { buildForest } from '../hierarchy/forest';
 import * as forestModule from '../hierarchy/forest';
@@ -40,6 +40,30 @@ import { COLOR, DISJOINT_VERTICES, attrs, disjointForest, disjointStore, fid, sq
 function spyOnUnion() {
   return vi.spyOn(booleanOps, 'settledUnion');
 }
+
+it('末端地物の名前だけが変われば形を使い、頂点の欠落・復帰・移動や輪の変更では捨てる', () => {
+  const cache = createDisplayShapeCache();
+  const leaf = squareLeaf('sqA', ['a0', 'a1', 'a2', 'a3'], 'root');
+  const renamed = withAttributes(leaf, attrs('other'));
+  const draw = (feature: typeof leaf, vertices = DISJOINT_VERTICES) => {
+    const forest = buildForest([feature]);
+    const store = createVertexStore(vertices);
+    const decisions = buildDisplayDecisions({ forest, globalThreshold: 0 });
+    const result = resolveDisplayShapes(forest, store, decisions, cache);
+    expect(result).toEqual(resolveDisplayShapes(forest, store, decisions));
+    return result.shapes[0]?.shape;
+  };
+  const initial = draw(leaf);
+  expect(initial).toBeDefined();
+  expect(draw(renamed)).toBe(initial);
+  expect(draw(renamed, DISJOINT_VERTICES.filter((v) => v.id !== asVertexId('a0')))).toBeUndefined();
+  const restored = draw(renamed);
+  expect(restored).toEqual(initial);
+  const moved = DISJOINT_VERTICES.map((v) => v.id === asVertexId('a0') ? createVertex(v.id, createCoordinate(-1, 0)) : v);
+  expect(draw(renamed, moved)).not.toBe(restored);
+  const other = squareLeaf('sqA', ['b0', 'b1', 'b2', 'b3'], 'root');
+  expect(draw(other, moved)).not.toEqual(initial);
+});
 
 describe('resolveDisplayShapes incremental geometry cache (bughunt3)', () => {
   let unionSpy: ReturnType<typeof spyOnUnion>;

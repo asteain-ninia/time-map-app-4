@@ -4,6 +4,7 @@
 // 輪など）がある。そのまま確定すると、重なった面・直轄領の無い上位領域・空いたままの土地が無言で
 // 残る。一周の輪を持つ面がどの年にも無ければ、面の形を引かずに終える。
 
+import { finishProcessSteps } from '../domain/finish-steps';
 import { distinctAnchorTimes } from '../domain/persistence/consistency';
 import type { DomainProject, FeatureHistory } from '../domain/persistence/serialize';
 import { FEATURE_KIND, isDirectDomainLeaf, type Feature, type LeafFeature } from '../domain/feature';
@@ -130,8 +131,17 @@ export function worldCirclingViolationsIntroduced(
   before: DomainProject,
   after: DomainProject,
 ): RingHierarchyGateViolation[] {
+  return finishProcessSteps(worldCirclingViolationSteps(before, after));
+}
+
+export function* worldCirclingViolationSteps(
+  before: DomainProject,
+  after: DomainProject,
+): Generator<void, RingHierarchyGateViolation[], void> {
   if (before === after) return [];
   if (!after.histories.some(historyCircles) && !before.histories.some(historyCircles)) return [];
+  yield;
+  let pairs = 0;
   const calendar = getCalendar(after.settings.calendarId);
   const priorById = new Map(before.histories.map((h) => [h.featureId, h]));
   const kept = new Set(after.histories);
@@ -186,6 +196,7 @@ export function worldCirclingViolationsIntroduced(
       const others = circles(feature) ? [...now.byId.values()] : circling;
       for (const other of others) {
         if (other.id === id) continue;
+        if (++pairs % 32 === 0) yield;
         if (now.overlapUnknown(id, other.id) && !was.overlapUnknown(id, other.id)) return refuse(feature, RING_BREAK.CirclingOverlap);
       }
     }
