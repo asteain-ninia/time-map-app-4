@@ -816,23 +816,21 @@ describe('seed=21001 — merge parentCreate / parentExisting build a valid fores
       return { inheritor, newLeaf, postStore };
     };
 
-    // 親が結果の葉を子に持ち、保存経路を往復すること。
-    const assertSynced = (mp: { nextFeatures: readonly Feature[]; nextVertices: VertexStore }) => {
+    // 親が結果の葉を直接の子に持ち、集約も含む全体が保存経路を往復すること。
+    const assertSynced = (
+      mp: { nextFeatures: readonly Feature[]; nextVertices: VertexStore },
+      parentId: Feature['id'],
+      resultFeatureId: Feature['id'],
+    ) => {
       const forest = buildForest(mp.nextFeatures);
-      let sawNonEmptyAgg = false;
-      for (const fe of mp.nextFeatures) {
-        if (fe.kind === 'aggregate' && directChildIds(forest, fe.id).length > 0) sawNonEmptyAgg = true;
-      }
-      expect(sawNonEmptyAgg).toBe(true);
+      expect([...directChildIds(forest, parentId)]).toEqual([resultFeatureId]);
 
-      const leaves = mp.nextFeatures.filter((x): x is LeafFeature => x.kind === 'leaf');
-      const world: World = { features: leaves, store: mp.nextVertices };
-      const project = worldToProject(world);
+      const project = worldToProject21003(mp.nextFeatures, mp.nextVertices);
       const reloaded = saveThenLoad(project);
       expect(reloaded).toBeDefined();
-      const manifest = serialize(project);
-      const reparsed = parseManifest(JSON.parse(JSON.stringify(manifest)));
-      expect(isParsed(reparsed)).toBe(true);
+      expect(projectsEqual(project, reloaded!)).toBe(true);
+      const reloadedFeatures = reloaded!.histories[0]!.series.entries[0]!.anchor.snapshot.features;
+      expect(childIdsIn(reloadedFeatures, parentId)).toEqual([resultFeatureId]);
     };
 
     {
@@ -851,7 +849,7 @@ describe('seed=21001 — merge parentCreate / parentExisting build a valid fores
       const agg = mp.nextFeatures.find((x) => x.kind === 'aggregate');
       expect(agg).toBeDefined();
       expect(childIdsIn(mp.nextFeatures, agg!.id)).toEqual([mp.resultFeatureId]);
-      assertSynced(mp);
+      assertSynced(mp, agg!.id, mp.resultFeatureId);
     }
 
     {
@@ -877,7 +875,7 @@ describe('seed=21001 — merge parentCreate / parentExisting build a valid fores
       expect(reAgg?.kind).toBe('aggregate');
       expect(childIdsIn(mp.nextFeatures, existingAggId)).toEqual([mp.resultFeatureId]);
       expect(mp.survivedTouchedIds).not.toContain(existingAggId);
-      assertSynced(mp);
+      assertSynced(mp, existingAggId, mp.resultFeatureId);
     }
   });
 });
