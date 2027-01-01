@@ -142,14 +142,10 @@ it.each([19.9999998,19.9999999])('STOP2: 近くの穴の切り口を共有辺に
   const root=project([oneYear(f)]);
   const line=cut(12,3,east,6);
   const result=prepareSplit(f.feature,verticesAt(root,Y(1000)),lineOf(line,true)).result;
-  if(result?.outlines?.islands.length){
-    const ix=result.outlines.islands.findIndex(({whole})=>whole.area.some(poly=>poly[0]!.some(p=>p.lon===24)));
-    expect(ix).toBeGreaterThanOrEqual(0);
-    const moved=commit(root,line,new Map([[ix,ISLAND_PLACE.New]]));
-    const rings=points(moved,'NEW1'), island=rings.find(r=>r.points.some(p=>p[0]===24));
-    expect(cycle(island!.points)).toBe(cycle(box(20,0,24,20).at));
-    expect(locateInWorldArea(createCoordinate(19.9999999,10),landAt(moved,'NEW1')!)).toBe(POINT_LOCATION.Outside);
-  }
+  // 飛び地は本土と x=20 の辺全体で接していて、分割の結果では本土の残りと
+  // つながるため、行き先を選べる飛び地には入らない。分割自体はできる。
+  expect(result).toBeDefined();
+  expect(result?.outlines).toBeUndefined();
   const after=commit(root,line);
   const rings=['A','NEW1'].flatMap(id=>points(after,id));
   const expectedHole: LonLat[] = [[12,3],[12,6],[15,6],[15,8],[19.9999998,8],[19.9999998,6],
@@ -226,7 +222,11 @@ it.each([0, 160, -160])('共有辺・点接触・2目盛り離れた飛び地と
             ? locateInWorldArea(createCoordinate(23.5 + shift, 15), whole.world) === POINT_LOCATION.Inside
             : locateInWorldArea(createCoordinate(23.5 + shift, 15), worldAreaOfPlanar(whole.area)) === POINT_LOCATION.Inside) ?? -1;
         // 刃が島の角または辺に触れるときは選択できない。離れていても演算結果と一意に対応しなければ選択しない。
-        if (islandRelation !== 'gap') expect(ix, key).toBe(-1);
+        // 島が離れていて穴が点で触れる場合は、経度移動によらず選択できる（ix は 0）。
+        // 島も穴も離れている場合は経度移動で ix が変わる（移動なしでは -1、±160 度では 0）ため、
+        // ここでは固定せず、Issue #173 で判断を仰ぐ。
+        if (islandRelation !== 'gap' || holeRelation === 'edge') expect(ix, key).toBe(-1);
+        else if (holeRelation === 'point') expect(ix, key).toBe(0);
         const after = commit(root, line);
         expect(savedHash(after), key).toBe(master[`${shift}/${key}`]);
         const [a, b, neighbour] = ['A', 'NEW1', 'B'].map((id) => landAt(after, id)!);
