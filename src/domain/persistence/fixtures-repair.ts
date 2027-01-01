@@ -6,7 +6,7 @@
 // 1 回だけ全体を検査し直して受け入れを決めるので、行ごとのこの比べ方は単体の確かめにだけ使う。
 
 import type { Calendar } from '../time/calendar';
-import { checkConsistency, type Inconsistency } from './consistency';
+import { checkConsistency, INCONSISTENCY, type Inconsistency } from './consistency';
 import { applyRepairWithReport, type RepairOptionId } from './repair';
 import type { DomainProject } from './serialize';
 import { resolveAt } from '../anchor-series';
@@ -24,10 +24,21 @@ export interface RepairRecheck {
   readonly remaining: ReturnType<typeof checkConsistency>;
 }
 
-/** 同じ食い違いの行か（種類・詳細・地物 id の並び）。 */
+/** 重複した歴史の行の本数（`detail` の `count:N`）。その行でなければ undefined。 */
+function duplicateCount(inc: Inconsistency): number | undefined {
+  if (inc.kind !== INCONSISTENCY.DuplicateOwnerHistory) return undefined;
+  const match = /^count:(\d+)$/.exec(inc.detail ?? '');
+  return match === null ? undefined : Number(match[1]);
+}
+
+/**
+ * 同じ食い違いの行か（種類・詳細・地物 id の並び）。
+ * 重複した歴史の行だけは本数（`detail` の `count:N`）を比べない。ほかの行の修復で
+ * 重複が 3 本から 2 本に減っても、同じ行が残っているのであって、新しい行ではない。
+ */
 function sameInconsistency(a: Inconsistency, b: Inconsistency): boolean {
   if (a.kind !== b.kind) return false;
-  if (a.detail !== b.detail) return false;
+  if (a.kind !== INCONSISTENCY.DuplicateOwnerHistory && a.detail !== b.detail) return false;
   if (a.featureIds.length !== b.featureIds.length) return false;
   for (let i = 0; i < a.featureIds.length; i += 1) {
     if (a.featureIds[i] !== b.featureIds[i]) return false;
@@ -42,7 +53,19 @@ function sameInconsistency(a: Inconsistency, b: Inconsistency): boolean {
 function hasNewInconsistency(before: readonly Inconsistency[], after: readonly Inconsistency[]): boolean {
   const available = [...before];
   for (const a of after) {
-    const idx = available.findIndex((b) => sameInconsistency(a, b));
+    // 重複の本数が増えた行は、前にあった行では説明がつかない（進んだとは数えない）。
+    // 本数が減った行は、減る前の行と突き合わせる。候補が複数あるときは、
+    // 本数が足りる中でいちばん小さいものを先に使う。
+    const count = duplicateCount(a);
+    let idx = -1;
+    for (let i = 0; i < available.length; i += 1) {
+      const b = available[i]!;
+      if (!sameInconsistency(a, b)) continue;
+      if (count === undefined) { idx = i; break; }
+      const beforeCount = duplicateCount(b);
+      if (beforeCount === undefined || beforeCount < count) continue;
+      if (idx === -1 || beforeCount < duplicateCount(available[idx]!)!) idx = i;
+    }
     if (idx === -1) return true;
     available.splice(idx, 1);
   }

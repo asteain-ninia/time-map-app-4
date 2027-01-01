@@ -600,7 +600,29 @@ function insideAdjustedRange(h: FeatureHistory, i: number, adjusted: ReadonlyMap
   const end = effectiveEnd(h, i);
   return adjusted.get(h.featureId)?.some(r => start < (r.until ?? Infinity) && r.from < end) ?? false;
 }
-function unselectedLater(before: Root, after: Root, year: number, mergeTargets: ReadonlySet<FeatureId>, adjusted: ReadonlyMap<FeatureId, readonly AdjustedRange[]>): Difference[] {
+/**
+ * 分かれた錨の中身が、元の錨と頂点の番号の違いだけで同じか。
+ * 座標・輪（番号と種類と頂点の並び）・名前・種別・色・所属は、載っている地物全部で同じでなければならない。
+ * 頂点が増えるなど、番号の違いだけでは説明できない形は通さない。
+ */
+function sameExceptVertexIds(old: Entry, next: Entry): boolean {
+  const beforeFeatures = old.anchor.snapshot.features;
+  const afterFeatures = next.anchor.snapshot.features;
+  if (beforeFeatures.length !== afterFeatures.length) return false;
+  return beforeFeatures.every(a => {
+    const b = afterFeatures.find(f => f.id === a.id);
+    if (b === undefined || !same(props(a), props(b))) return false;
+    if (a.kind !== FEATURE_KIND.Leaf || b.kind !== FEATURE_KIND.Leaf) return same(a, b);
+    if (a.shape.rings.length !== b.shape.rings.length) return false;
+    return a.shape.rings.every(r => {
+      const n = b.shape.rings.find(s => s.id === r.id);
+      return n !== undefined && same({ ...r, vertexIds: undefined }, { ...n, vertexIds: undefined })
+        && r.vertexIds.length === n.vertexIds.length
+        && same(verticesOf(old, r.vertexIds), verticesOf(next, n.vertexIds));
+    });
+  });
+}
+function unselectedLater(before: Root, after: Root, year: number, mergeTargets: ReadonlySet<FeatureId>, adjusted: ReadonlyMap<FeatureId, readonly AdjustedRange[]>, stats?: { divided: number }): Difference[] {
   const failures: Difference[] = [];
   for (const h of before.histories) {
     if (mergeTargets.has(h.featureId)) continue;
@@ -609,12 +631,41 @@ function unselectedLater(before: Root, after: Root, year: number, mergeTargets: 
       if (e.start.year <= year || insideAdjustedRange(h, i, adjusted)) return;
       const j = next?.series.entries.findIndex(n => n.start.year === e.start.year) ?? -1;
       const n = j < 0 ? undefined : next!.series.entries[j];
-      if (n === undefined) failures.push({ owner: h.featureId, start: e.start.year, kind: 'missing' });
-      else if (n.anchor.id !== e.anchor.id || !protectedShape(e, n, h.featureId) || !addedCornersJustified(before, e, n, h.featureId, after)) {
+      if (n === undefined) { failures.push({ owner: h.featureId, start: e.start.year, kind: 'missing' }); return; }
+      if (n.anchor.id !== e.anchor.id || !protectedShape(e, n, h.featureId) || !addedCornersJustified(before, e, n, h.featureId, after)) {
         failures.push({ owner: h.featureId, start: e.start.year, kind: 'content' });
-      } else if (effectiveEnd(h, i) !== effectiveEnd(next!, j)) {
-        failures.push({ owner: h.featureId, start: e.start.year, kind: 'end' });
+        return;
       }
+      // 主体でない地物の錨は、共有頂点の番号を保つために途中の年で分かれることがある（二次錨）。
+      // その場合は、元の期間を分かれた錨の列が隙間なく覆い、最後の終わりが元の終わりと一致し、
+      // 分かれた全部の錨の中身が頂点の番号の違いだけで元の錨と同じことを見る。
+      const oldEnd = effectiveEnd(h, i);
+      let coveredUntil = e.start.year;
+      let pieces = 0;
+      for (let k = j; k < next!.series.entries.length; k++) {
+        const piece = next!.series.entries[k]!;
+        if (piece.start.year >= oldEnd) break;
+        if (piece.start.year !== coveredUntil) {
+          failures.push({ owner: h.featureId, start: e.start.year, kind: 'end' });
+          return;
+        }
+        pieces++;
+        if (k > j) {
+          if (stats !== undefined) stats.divided++;
+          if (!sameExceptVertexIds(e, piece)) {
+            failures.push({ owner: h.featureId, start: e.start.year, kind: 'content' });
+            return;
+          }
+        }
+        coveredUntil = effectiveEnd(next!, k);
+        if (coveredUntil >= oldEnd) break;
+      }
+      // 分かれた場合は最初の錨も含め、全部の錨が頂点の番号の違いだけで同じでなければならない
+      // （分かれていない錨に許す中間頂点の追加は、分かれた錨では認めない）。
+      if (pieces > 1 && !sameExceptVertexIds(e, n)) {
+        failures.push({ owner: h.featureId, start: e.start.year, kind: 'content' });
+      }
+      if (coveredUntil !== oldEnd) failures.push({ owner: h.featureId, start: e.start.year, kind: 'end' });
     });
   }
   return failures;
@@ -631,7 +682,7 @@ const stepArb = fc.record({
 type Step = typeof stepArb extends fc.Arbitrary<infer T> ? T : never;
 function walk(steps: readonly Step[], shared: boolean) {
   let root = rootOf(shared, true);
-  const counts = { split: 0, merge: 0, applied: 0, keepEdited: 0, keepOther: 0, checked: 0, laterChecked: 0, sharedBorder: 0, landCells: 0, rejected: 0, skipped: 0 };
+  const counts = { split: 0, merge: 0, applied: 0, keepEdited: 0, keepOther: 0, checked: 0, laterChecked: 0, divided: 0, sharedBorder: 0, landCells: 0, rejected: 0, skipped: 0 };
   for (const [i, step] of steps.entries()) {
     const choices = featuresAt(root, y(step.year)).filter(f => f.kind === FEATURE_KIND.Leaf && f.id !== fid('Z'));
     const target = choices[step.pick % choices.length];
@@ -657,7 +708,9 @@ function walk(steps: readonly Step[], shared: boolean) {
     // subjects and all other owners, only the actual losing
     // time span can excuse a geometry difference, not the entire history.
     const mergeTargets = new Set(step.kind === 'merge' ? targets : []);
-    const late = unselectedLater(root, after, step.year, mergeTargets, done.adjustedRanges);
+    const laterStats = { divided: 0 };
+    const late = unselectedLater(root, after, step.year, mergeTargets, done.adjustedRanges, laterStats);
+    counts.divided += laterStats.divided;
     if (late.length) throw Error('later '+JSON.stringify({i,step,targets,late}));
     counts.laterChecked += root.histories.filter(h => !mergeTargets.has(h.featureId))
       .reduce((n,h) => n + h.series.entries.filter((e,i) => e.start.year > step.year && !insideAdjustedRange(h,i,done.adjustedRanges)).length, 0);
@@ -694,7 +747,7 @@ function minimizeFailure(steps: readonly Step[], shared: boolean, failure: unkno
 describe('実際の分割・結合を前後する年に行う列', () => {
   it.each([false, true])('共有=%s: 固定種の操作列の照合', shared => {
     const seed = shared ? 50002 : 50001;
-    const sums = { split: 0, merge: 0, applied: 0, keepEdited: 0, keepOther: 0, checked: 0, laterChecked: 0, sharedBorder: 0, landCells: 0, rejected: 0, skipped: 0 };
+    const sums = { split: 0, merge: 0, applied: 0, keepEdited: 0, keepOther: 0, checked: 0, laterChecked: 0, divided: 0, sharedBorder: 0, landCells: 0, rejected: 0, skipped: 0 };
     fc.sample(fc.array(stepArb, { minLength: 5, maxLength: 15 }), { seed: fcSeed(seed), numRuns: 120 }).forEach((steps, i) => {
       try {
         const result = walk(steps, shared);
@@ -822,6 +875,42 @@ it('照合器が未編集の錨の消失・改名・中間頂点の誤追加・�
   // loss of B's independently authored anchor beyond the end of that conflict.
   expect(unselectedLater(before,futureName,1100,new Set(),new Map([[fid('B'),[{from:1100,until:1200}]]])))
     .toContainEqual({owner:'B',start:1400,kind:'content'});
+});
+
+it('主体でない地物の後年の錨が途中で分かれても、隙間なく覆い中身が頂点の番号だけ違えば通る', () => {
+  const before = rootOf(false);
+  // B の 1200 年の錨（1400 年まで）を 1300 年で分け、後半は頂点 1 つの番号だけを替えたものにする。
+  const dividedAt = (firstEnd: number, shiftLon: number): Root => ({
+    ...before,
+    histories: before.histories.map(h => {
+      if (h.featureId !== fid('B')) return h;
+      const [first, second, third] = h.series.entries as [Entry, Entry, Entry];
+      const leaf = ownLeaf(second, fid('B'));
+      if (leaf?.kind !== FEATURE_KIND.Leaf) throw new Error('expected leaf');
+      const ring = leaf.shape.rings[0]!;
+      const renamed = createVertex(asVertexId('renamed-vertex'), (() => {
+        const p = second.anchor.snapshot.vertices.byId.get(ring.vertexIds[0]!)!.coordinate;
+        return createCoordinate(p.lon + shiftLon, p.lat);
+      })());
+      const piece: Entry = {
+        ...second,
+        start: y(1300),
+        end: y(1400),
+        anchor: anchorOf('B@1200-divided', [
+          withLeafShape(leaf, createShape([withRingVertexIds(ring, [renamed.id, ...ring.vertexIds.slice(1)])])),
+        ], [...second.anchor.snapshot.vertices.byId.values()].map(v => v.id === ring.vertexIds[0] ? renamed : v)),
+      };
+      return { ...h, series: { entries: [first, { ...second, end: y(firstEnd) }, piece, third] } };
+    }),
+  });
+  const stats = { divided: 0 };
+  expect(unselectedLater(before, dividedAt(1300, 0), 1100, new Set(), new Map(), stats)).toEqual([]);
+  expect(stats.divided).toBe(1);
+  // 途中に空きがある形と、分かれた片方の座標が違う形は落ちる。
+  expect(unselectedLater(before, dividedAt(1250, 0), 1100, new Set(), new Map()))
+    .toContainEqual({ owner: 'B', start: 1200, kind: 'end' });
+  expect(unselectedLater(before, dividedAt(1300, 1), 1100, new Set(), new Map()))
+    .toContainEqual({ owner: 'B', start: 1200, kind: 'content' });
 });
 
 describe('関わらない地物に入ってよいのは、共有する境の途中の頂点だけ', () => {

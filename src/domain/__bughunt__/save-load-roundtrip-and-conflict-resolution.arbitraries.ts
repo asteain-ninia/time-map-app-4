@@ -456,7 +456,7 @@ export function applyCmd(project: DomainProject, cmd: EditCmd): DomainProject {
               : entries[0]!.anchor.snapshot;
           return createAnchor(newAnchorId, snap);
         },
-        CAL, 'userEdit',
+        CAL,
       );
       return replaceSeries(series);
     }
@@ -768,10 +768,21 @@ export function loadReadyReport(report: { readonly inconsistencies: readonly Inc
   return report.inconsistencies.every(keepableEmptyAggregate);
 }
 
+/** 重複した歴史の行の本数（`detail` の `count:N`）。その行でなければ undefined。 */
+function duplicateCount(issue: Inconsistency): number | undefined {
+  if (issue.kind !== INCONSISTENCY.DuplicateOwnerHistory) return undefined;
+  const match = /^count:(\d+)$/.exec(issue.detail ?? '');
+  return match === null ? undefined : Number(match[1]);
+}
+
 // 表示名の変更は別の問題と数えない。時刻・対象・欠けの違いは別の行として数える。
+// 重複した歴史の行だけは本数を同一性に入れない（ほかの行の修復で本数が減っても同じ行）。
+// 本数が増えた場合は addedInconsistencies の側で新しい行として数える。
 function issueKey(issue: Inconsistency): string {
   return JSON.stringify([
-    issue.kind, issue.detail, issue.featureIds, issue.atTime, issue.timeRange,
+    issue.kind,
+    issue.kind === INCONSISTENCY.DuplicateOwnerHistory ? undefined : issue.detail,
+    issue.featureIds, issue.atTime, issue.timeRange,
     issue.missingVertexIds, issue.ringId, issue.ringViolations,
   ]);
 }
@@ -781,16 +792,23 @@ export function addedInconsistencies(
   before: readonly Inconsistency[],
   after: readonly Inconsistency[],
 ): readonly Inconsistency[] {
-  const counts = new Map<string, number>();
-  for (const issue of before) {
-    const key = issueKey(issue);
-    counts.set(key, (counts.get(key) ?? 0) + 1);
-  }
+  const available = [...before];
   return after.filter((issue) => {
     const key = issueKey(issue);
-    const count = counts.get(key) ?? 0;
-    if (count === 0) return true;
-    counts.set(key, count - 1);
+    const count = duplicateCount(issue);
+    // 重複の本数が増えた行は新しい行と数える（進んだとは数えない）。
+    // 候補が複数あるときは、本数が足りる中でいちばん小さいものを先に使う。
+    let idx = -1;
+    for (let i = 0; i < available.length; i += 1) {
+      const candidate = available[i]!;
+      if (issueKey(candidate) !== key) continue;
+      if (count === undefined) { idx = i; break; }
+      const beforeCount = duplicateCount(candidate);
+      if (beforeCount === undefined || beforeCount < count) continue;
+      if (idx === -1 || beforeCount < duplicateCount(available[idx]!)!) idx = i;
+    }
+    if (idx === -1) return true;
+    available.splice(idx, 1);
     return false;
   });
 }
@@ -829,7 +847,8 @@ export function repairToFixpoint(project: DomainProject): {
         const targetGone = !applied.remaining.inconsistencies.some(
           (o) =>
             o.kind === inc.kind &&
-            o.detail === inc.detail &&
+            // 重複した歴史の行は本数が減っても同じ行が残っている（消えたとは数えない）。
+            (inc.kind === INCONSISTENCY.DuplicateOwnerHistory || o.detail === inc.detail) &&
             o.featureIds.length === inc.featureIds.length &&
             o.featureIds.every((id, i) => id === inc.featureIds[i]),
         );
