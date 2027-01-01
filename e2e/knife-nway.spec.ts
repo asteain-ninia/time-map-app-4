@@ -3,7 +3,7 @@
 //   - 分割のツールで、面の下の辺を 4 回横切る櫛形の線を描く（3 片になる）。
 //   - 確定すると、引き継ぎ先を選ぶ画面に 3 つ以上の選択肢（knife-choose-0 / -1 / -2）が出る。
 //   - 引き継ぎ先を選んで保存する。
-//   - 地物の数が 2 増える（1 → 3）ことを一覧で確かめ、3 片の見える地図を撮る。
+//   - 地物の数が 1 増える（1 → 2）ことを一覧で確かめ、分けた地物の地図を撮る。
 //
 // 櫛形は、[0,10]² の正方形に対する世界座標 [-1,5],[5,5],[5,-1],[8,-1],[8,5],[11,5] を、確定した面の画面の矩形へ
 // 写したもの。画面と世界の変換は一次式なので、横切り方（3 片になること）は変わらない。
@@ -39,7 +39,7 @@ const shotDir = resolve(projectRoot, 'screenshots');
 mkdirSync(shotDir, { recursive: true });
 
 test.describe('HB3-5/19 — ナイフの n-way 片チューザ: コーム切断で k+1 片が実機で生成される', () => {
-  test('面を1枚作り、4回境界を跨ぐコーム切断 → 継承先モーダルに3片 → 保存で 1→3 地物', async () => {
+  test('面を1枚作り、4回境界を跨ぐコーム切断 → 継承先モーダルに3片 → 保存で 1→2 地物', async () => {
     test.setTimeout(120_000);
     const { app, page } = await launchApp();
     try {
@@ -140,19 +140,19 @@ test.describe('HB3-5/19 — ナイフの n-way 片チューザ: コーム切断�
       await expect(page.getByTestId('knife-choose-0')).toHaveAttribute('aria-pressed', 'true');
       await page.getByTestId('knife-confirm-inheritor').click();
 
-      // The non-inherited pieces share ONE U23 property default (re-uses AddPropertyForm).
+      // The non-inherited pieces form one feature with one U23 property default (re-uses AddPropertyForm).
       // 入力は右パネルで受ける。地図の側の `knife-props` は見えない観測用なので、右パネルに出るフォームを待つ。
       await expect(page.getByTestId('add-property-form')).toBeVisible();
       await page.getByTestId('add-save').click();
 
-      // --- 7. ASSERT the feature count grew by 2 (k+1 = 3 features from 1). ---
+      // --- 7. ASSERT the feature count grew by 1 (all remaining pieces form one feature). ---
       await returnToViewMode(page);
       await expect
         .poll(async () => listedFeatureCount(page), { timeout: 15_000 })
-        .toBe(countBefore + 2);
+        .toBe(countBefore + 1);
 
-      // Screenshot the map showing the 3 pieces (the whole point of HB3-5/19).
-      await page.screenshot({ path: resolve(shotDir, 'knife-nway-3pieces.png') });
+      // Screenshot the map showing the two resulting features.
+      await page.screenshot({ path: resolve(shotDir, 'knife-nway-two-features.png') });
     } finally {
       await app.close();
     }

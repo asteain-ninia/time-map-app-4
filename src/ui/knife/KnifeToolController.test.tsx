@@ -1821,7 +1821,7 @@ describe('増分 8B の手直し — 延ばした先でも切れたら、保存�
 });
 
 describe('増分 8B の手直し — 名前が何片に付くか（設計適合 2-1）と既定の継承先（設計適合 1-7）', () => {
-  it('3 片に分けると、名前を入れる段の次の一手の先頭に「この名前と種別は 2 片すべてに付きます」が出る', () => {
+  it('3 片に分けると、名前を入れる段の次の一手の先頭に「分かれた 2 つが 1 つの新しい地物になります。」が出る', () => {
     const h = mountKnife(committed, uLeaf());
     activateKnife(h.store);
     clickInput(1, 1);
@@ -1832,7 +1832,7 @@ describe('増分 8B の手直し — 名前が何片に付くか（設計適合 
     fireEvent.click(screen.getByTestId('knife-confirm-inheritor'));
     // 帯は 1 行で末尾が切れるので、何片に付くかを行き先の案内より前に置く。
     expect(nextStepText()).toBe(
-      `${KNIFE_STRINGS.sharedNameNote(2)}${KNIFE_STRINGS.nextStepEnterProperties}`,
+      `${KNIFE_STRINGS.groupedPiecesNote(2)}${KNIFE_STRINGS.nextStepEnterProperties}`,
     );
     h.unmount();
   });
@@ -1857,7 +1857,7 @@ describe('増分 8B の手直し — 名前が何片に付くか（設計適合 
     };
     expect(note(0)).toContain('番号 2（');
     expect(note(1)).toContain('番号 1（');
-    expect(note(1, uLeaf())).toContain('番号 1・3の面');
+    expect(note(1, uLeaf())).toContain('番号 1・3 を合わせた 1 つの新しい地物');
   });
 
   it('既定の継承先はいちばん大きい片（赤い枠は今までどおり小さい方を囲む）', () => {
@@ -1965,7 +1965,7 @@ describe('増分 8B の手直し — 3 片でも［保存］で確定が走る',
     fireEvent.click(screen.getByTestId('knife-confirm-cut'));
     fireEvent.click(screen.getByTestId('knife-choose-0'));
     fireEvent.click(screen.getByTestId('knife-confirm-inheritor'));
-    expect(nextStepText().startsWith(KNIFE_STRINGS.sharedNameNote(2))).toBe(true);
+    expect(nextStepText().startsWith(KNIFE_STRINGS.groupedPiecesNote(2))).toBe(true);
     fireEvent.click(screen.getByTestId('add-save'));
     expect(h.startProcess).toHaveBeenCalledTimes(1);
     h.unmount();

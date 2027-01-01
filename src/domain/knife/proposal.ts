@@ -1,5 +1,5 @@
 // 分割の編集案を組み立てる。引き継ぎ先の片は、id・上位領域・歴史の錨をそのままに、形だけが変わる。
-// ほかの片は、新しい id の末端地物になる。確定と、頂点の付け替えの適用は
+// ほかの片をまとめて、新しい id の末端地物にする。確定と、頂点の付け替えの適用は
 // `editing/apply-carve-proposal.ts` が行う。
 
 import { type WorldCoordinate } from '../coordinate';
@@ -26,7 +26,7 @@ import { isAlternationValid, isWholeWorldOutline, minRingVertexCount, type Shape
 import { type VertexRemap } from '../shared-vertex';
 import { type Vertex } from '../vertex';
 import { REUSE_ALWAYS, seedFromGroups, type VertexReuseCheck, type VertexSeed } from '../vertex-reuse';
-import { arrangeIslands } from './islands';
+import { inheritedSplit } from './split-inheritance';
 import type { EdgeCutPoint, SplitResult, SplitSide } from './split-geometry';
 
 /** 元の地物を引き継ぐ片。画面で利用者が選ぶ。 */
@@ -96,8 +96,8 @@ export interface SplitEditProposal {
   readonly inheritorFeatureId: FeatureId;
   /** 引き継ぎ先の新しい形。 */
   readonly inheritorShape: Shape;
-  /** 新しい末端地物。上位領域は、元の地物と同じ。 */
-  readonly newFeatures: readonly LeafFeature[];
+  /** 1 つの新しい末端地物。上位領域は、元の地物と同じ。 */
+  readonly newFeatures: readonly [LeafFeature];
   /** 片が使う新しい頂点の全部。 */
   readonly vertices: readonly Vertex[];
   /** 元の頂点と、分けた後の頂点の対応。 */
@@ -122,22 +122,15 @@ export interface AssembleSplitInput {
 }
 
 /**
- * 分割の編集案を組み立てる。`choice.inheritIndex` の片が元の地物を引き継ぎ、ほかの片は新しい
- * 末端地物になる。
+ * 分割の編集案を組み立てる。`choice.inheritIndex` の片が元の地物を引き継ぎ、ほかの片をまとめて新しい
+ * 末端地物にする。
  */
 export function assembleSplitProposal(input: AssembleSplitInput): SplitEditProposal {
   const { target, store, choice, nonInherited, ids } = input;
 
-  const pieceCount = input.result.pieces.length;
-  // 範囲の外の番号は、ここで直してから使う。直さないと、先頭の片が、引き継ぎ先と新しい地物の
-  // 両方になる。
-  const rawIndex = choice.inheritIndex;
-  const inheritIndex = rawIndex >= 0 && rawIndex < pieceCount ? rawIndex : 0;
-  // 切らない島は引き継ぎ先に付くので、ここで決めた引き継ぎ先で組み直す。
-  const result = arrangeIslands(input.result, inheritIndex);
-  const pieces = result.pieces;
-  const inheritSide = pieces[inheritIndex]!;
-  const newSides = pieces.filter((_, i) => i !== inheritIndex);
+  const split = inheritedSplit(input.result, choice.inheritIndex);
+  if (split === undefined) throw new Error('split remainder does not preserve its land');
+  const { result, inherited: inheritSide, created: newSide } = split;
 
   // 全部の片で 1 つの頂点の表を使い、切り口の同じ座標が同じ id になるようにする。座標の変わらない
   // 元の頂点は、そのまま使う。新しい年の歴史の錨に出てくる頂点は除く。
@@ -150,33 +143,27 @@ export function assembleSplitProposal(input: AssembleSplitInput): SplitEditPropo
     return built;
   };
   const builtInherit = build(inheritSide, priorRingsOf(target.shape, store));
-  const builtNews = newSides.map((side) => build(side));
+  const builtNew = build(newSide);
 
   const inheritorShape = builtInherit.shape;
 
   // 上位領域は、記録の `parentId` をそのまま写す。その年に上位領域が存在しなくても写す。
   // 最上位として書くと、上位領域が戻る年に、片だけが外れる。
   const optional = newFeatureOptional(target.parentId, nonInherited.kindLabel);
-  const newFeatures = builtNews.map((built) =>
-    createLeafFeature(
-      ids.nextFeatureId(),
-      nonInherited.attributes,
-      nonInherited.color,
-      built.shape,
-      optional,
-    ),
+  const newFeature = createLeafFeature(
+    ids.nextFeatureId(), nonInherited.attributes, nonInherited.color, builtNew.shape, optional,
   );
 
   const targetVertexIds = collectVertexIds(target);
   const vertexRemap = buildRemap(store, targetVertexIds, [
     builtInherit.byCoord,
-    ...builtNews.map((b) => b.byCoord),
+    builtNew.byCoord,
   ], pool.endRemap);
 
   // 領土と穴が交互になっているか。
   if (
     !isAlternationValid(inheritorShape) ||
-    builtNews.some((b) => !isAlternationValid(b.shape))
+    !isAlternationValid(builtNew.shape)
   ) {
     throw new Error('split produced an invalid ring hierarchy (FR-24 alternation)');
   }
@@ -184,7 +171,7 @@ export function assembleSplitProposal(input: AssembleSplitInput): SplitEditPropo
   // 穴も含めて、すべての輪の頂点の数を確かめる。
   if (
     !everyRingHasMinVertices(inheritorShape) ||
-    builtNews.some((b) => !everyRingHasMinVertices(b.shape))
+    !everyRingHasMinVertices(builtNew.shape)
   ) {
     // eslint-disable-next-line no-restricted-syntax -- 内部の不変条件が破れたときの開発者向けの例外（英語。画面の文言ではない）
     throw new Error('split produced a degenerate ring (FR-44 最低3頂点)');
@@ -197,11 +184,11 @@ export function assembleSplitProposal(input: AssembleSplitInput): SplitEditPropo
   return {
     inheritorFeatureId: target.id,
     inheritorShape,
-    newFeatures,
+    newFeatures: [newFeature],
     vertices: pool.vertices,
     vertexRemap,
     sharedEdgeCuts,
-    touchedFeatureIds: [target.id, ...newFeatures.map((f) => f.id)],
+    touchedFeatureIds: [target.id, newFeature.id],
   };
 }
 

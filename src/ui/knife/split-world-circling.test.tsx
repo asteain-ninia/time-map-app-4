@@ -9,12 +9,14 @@ import { describe, expect, it } from 'vitest';
 import { PROCESS_STATUS } from '../../domain/consistency/index';
 import { createCoordinate } from '../../domain/coordinate';
 import { createGeoParams } from '../../domain/geo/geo-params';
+import { wrapLonDeg } from '../../domain/geo/longitude';
 import { referencedVertexIds, type LeafFeature } from '../../domain/feature';
 import { asFeatureId, asRingId, asVertexId } from '../../domain/ids';
 import {
   checkSplittable,
   prepareSplit,
   pieceAreasKm2,
+  largestPieceIndex,
   SPLIT_CHECK_STATUS,
   SPLIT_REJECT,
 } from '../../domain/knife/index';
@@ -340,7 +342,7 @@ describe('世界を一周する輪郭を持つ面の分割', () => {
     ['2 点の輪の短いほうの辺', face('A', { at: [[0, 60], [100, 60]], side: N }), BAY, false, [[N], [PLAIN]]],
     ['2 点の輪の長いほうの辺', face('A', { at: [[0, 60], [100, 60]], side: N }), [[-170, 50], [-170, 70], [-150, 70], [-150, 50]], false, [[N], [PLAIN]]],
     ['2 点の輪の両方の辺にかかる線', face('A', { at: [[0, 60], [100, 60]], side: N }), [[50, 50], [50, 70], [170, 70], [170, 50]], false, [[N], [PLAIN]]],
-    ['2 か所を切る線（3 片）', face('A', CAP), [...BAY, [50, 50], [50, 70], [70, 70], [70, 50]], false, [[N], [PLAIN], [PLAIN]]],
+    ['2 か所を切る線（3 片）', face('A', CAP), [...BAY, [50, 50], [50, 70], [70, 70], [70, 50]], false, [[N], [PLAIN, PLAIN]]],
     ['両側が一周する土地を 2 か所で渡る線', face('A', ...BAND), [[10, 30], [10, 70], [100, 70], [100, 30]], false, [[PLAIN], [PLAIN]]],
     ['両側が一周する土地の海岸線の 2 点を結ぶ線', face('A', ...BAND), [[10, 30], [10, 50], [30, 50], [30, 30]], false, [[N, N], [PLAIN]]],
     ['普通の穴を通る線', face('A', CAP, [box(15, 65, 25, 75)]), [[10, 50], [10, 70], [30, 70], [30, 50]], false, [[N], [PLAIN]]],
@@ -365,6 +367,27 @@ describe('世界を一周する輪郭を持つ面の分割', () => {
     expectSound(root, before, 'A');
   });
 
+  it.each([0,170].flatMap(shift => [0,1,2].map(inherit => [shift, inherit] as const)))('B1336: 一周する面の3片（経度移動 %i）で引き継ぐ片 %i のほかを1地物にする', (shift, inherit) => {
+    const a = face('A', CAP);
+    const neighbour = face('B', { at: CAP.at, side: S });
+    const before = project([oneYear(a), oneYear(neighbour)]);
+    const line = ([...BAY, [50,50], [50,70], [70,70], [70,50]] as readonly LonLat[]).map(([lon,lat]) => [lon+shift,lat] as const);
+    const raw = prepareSplit(a.feature, createVertexStore(a.vertices), lineOf(line, false)).result!;
+    expect(raw.pieces).toHaveLength(3);
+    const after = split(before, 'A', line, { inherit });
+    const ids = piecesAt(after, 'A');
+    expect(ids).toHaveLength(2);
+    expect(sameWorldLand(landAt(after,'A')!, raw.pieces[inherit]!.world!)).toBe(true);
+    const other = ids.find(id => id !== 'A')!;
+    expect(sameWorldLand(landAt(after,other)!, raw.pieces.filter((_, i) => i !== inherit).flatMap(p => p.world!))).toBe(true);
+    for (const lon of [10,30,50,70]) {
+      const at: LonLat = [wrapLonDeg(lon+shift),60];
+      const shared = idAt(after, 'B', at);
+      expect(shared).toBeDefined();
+      expect(ids.some(id => idAt(after,id,at) === shared)).toBe(true);
+    }
+    expectSound(after, before, 'A');
+  });
   it.each([
     ['3 点の輪', CAP], ['1 点の円', { at: [[77, 60]], side: N }], ['2 点の輪', { at: [[0, 60], [100, 60]], side: N }],
   ] as const)('海岸線を共有する一周の面にも、切り口の頂点が入る（%s）', (_, ring) => {
@@ -494,7 +517,9 @@ describe('普通の面の分割との対応', () => {
     const root = project([oneYear(f)]);
     const check = checkSplittable(f.feature, createVertexStore(f.vertices), lineOf(line, closed));
     if (check.status !== SPLIT_CHECK_STATUS.Splittable) return check.reason;
-    return kindsOf(split(root, 'A', line, { closed }), 'A').map((rings) => rings.length).sort();
+    // 片の並びは普通の面と一周の面で異なることがある。両方で同じ大きな土地を引き継ぐ。
+    const inherit = largestPieceIndex(prepareSplit(f.feature, createVertexStore(f.vertices), lineOf(line,closed)).result!, EARTH);
+    return { choices: check.pieces!.length, rings: kindsOf(split(root, 'A', line, { closed, inherit }), 'A').map((rings) => rings.length).sort() };
   };
   const TWICE: readonly LonLat[] = [...BAY, [50, 50], [50, 70], [70, 70], [70, 50]];
   const HOLE = box(15, 62, 25, 65);
@@ -525,7 +550,7 @@ describe('普通の面の分割との対応', () => {
   it.each([
     ['海から普通の穴までの線', [[20, 50], [20, 70]], both([box(15, 65, 25, 75)]), [1, 1], SPLIT_REJECT.DoesNotPierce],
   ] as const)('%s: 普通の面は線を延ばして切り、一周の面は描いた範囲だけで切る', (_, line, [plain, circling], extended, drawn) => {
-    expect(outcome(plain, line, false)).toEqual(extended);
+    expect(outcome(plain, line, false)).toEqual({ choices: 2, rings: extended });
     expect(outcome(circling, line, false)).toEqual(drawn);
   });
 

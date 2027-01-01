@@ -6,6 +6,8 @@ import { FEATURE_KIND } from '../feature';
 import { asFeatureId } from '../ids';
 import { isAlternationValid, RING_KIND, type Shape } from '../ring';
 import { POINT_LOCATION, pointInPolygon } from '../geometry/predicates';
+import { resolveLeafShape } from '../hierarchy/resolve-shape';
+import { createVertexStore } from '../vertex';
 import type { Vertex } from '../vertex';
 import { timePointYear } from '../time/time-point';
 import { createOpenKnifeLine } from './knife-line';
@@ -20,6 +22,9 @@ import {
   COLOR,
   freshIdPorts,
   squareWithHoleEnclave,
+  squareLeaf,
+  planarArea,
+  pieceAt,
   unitSquare,
 } from './fixtures';
 import { createGeoParams } from '../geo/geo-params';
@@ -349,7 +354,7 @@ describe('bughunt3 — out-of-range inheritIndex must NOT duplicate a piece (Son
     { area: [[[c(20, 0), c(30, 0), c(30, 10), c(20, 10)]]] },
   ];
 
-  it('clamps an out-of-range inheritIndex to 0 — exactly k new features, no duplicated piece', () => {
+  it('clamps an out-of-range inheritIndex to 0 — exactly one new feature, no duplicated piece', () => {
     const { feature, store } = unitSquare('clamp');
     const pieces = threePieces();
     const proposal = assembleSplitProposal({
@@ -360,18 +365,16 @@ describe('bughunt3 — out-of-range inheritIndex must NOT duplicate a piece (Son
       nonInherited: { attributes: ATTRS, color: COLOR },
       ids: freshIdPorts(),
     });
-    // 3 pieces → 1 inheritor + EXACTLY 2 new features. The bug would yield 3 (all
-    // pieces land in newSides because the filter used the unclamped index 99).
-    expect(proposal.newFeatures).toHaveLength(2);
+    // 3 pieces → 1 inheritor + 1 new feature. None of the inherited land is duplicated.
+    expect(proposal.newFeatures).toHaveLength(1);
     expect(proposal.inheritorFeatureId).toBe(feature.id);
-    // target + 2 new = 3 touched (the bug produced target + 3 = 4).
-    expect(proposal.touchedFeatureIds).toHaveLength(3);
+    expect(proposal.touchedFeatureIds).toHaveLength(2);
     // Each output feature id is distinct (no piece minted twice).
     const ids = [proposal.inheritorFeatureId, ...proposal.newFeatures.map((f) => f.id)];
-    expect(new Set(ids).size).toBe(3);
+    expect(new Set(ids).size).toBe(2);
   });
 
-  it('an in-range inheritIndex selects that piece and makes the OTHER k-1 new (n-way)', () => {
+  it('an in-range inheritIndex selects that piece and joins the other pieces (n-way)', () => {
     const { feature, store } = unitSquare('inrange');
     const pieces = threePieces();
     const proposal = assembleSplitProposal({
@@ -382,7 +385,7 @@ describe('bughunt3 — out-of-range inheritIndex must NOT duplicate a piece (Son
       nonInherited: { attributes: ATTRS, color: COLOR },
       ids: freshIdPorts(),
     });
-    expect(proposal.newFeatures).toHaveLength(2);
+    expect(proposal.newFeatures).toHaveLength(1);
     const longitudeSpan = (shape: Shape) => {
       expect(isAlternationValid(shape)).toBe(true);
       const roots = topLevelTerritoryRings(shape, proposal.vertices);
@@ -391,9 +394,35 @@ describe('bughunt3 — out-of-range inheritIndex must NOT duplicate a piece (Son
       return [Math.min(...longitudes), Math.max(...longitudes)];
     };
     expect(longitudeSpan(proposal.inheritorShape)).toEqual([20, 30]);
-    const newSpans = proposal.newFeatures.map((f) => longitudeSpan(f.shape));
-    expect(newSpans).toContainEqual([0, 10]);
-    expect(newSpans).toContainEqual([10, 20]);
+    expect(longitudeSpan(proposal.newFeatures[0]!.shape)).toEqual([0, 20]);
+  });
+});
+
+
+describe('B1336 — 開いた線の3片は引継ぎの選択に関係なく2地物になる', () => {
+  const outline = [c(0,0), c(10,0), c(10,10), c(7,10), c(7,3), c(3,3), c(3,10), c(0,10)];
+  const probes = [c(1,8), c(5,1), c(9,8)];
+  it.each([0,1,2])('選択 %i: 残りの土地をつなぎ、離れたものは飛び地にする', (choice) => {
+    const { feature, store } = squareLeaf('valley', outline);
+    const result = prepareSplit(feature, store, createOpenKnifeLine([c(-1,5), c(11,5)])).result!;
+    expect(result.pieces).toHaveLength(3);
+    const expected = probes.map((p) => pieceAt(result.pieces.map((side) => side.area), p) === choice);
+    expect(expected.filter(Boolean)).toHaveLength(1);
+    const proposal = assembleSplitProposal({ target: feature, store: store.byId, result,
+      choice: createInheritanceChoiceAt(choice), nonInherited: { attributes: ATTRS, color: COLOR }, ids: freshIdPorts() });
+    expect(proposal.newFeatures).toHaveLength(1);
+    expect(proposal.touchedFeatureIds).toHaveLength(2);
+    const vertices = createVertexStore(proposal.vertices);
+    const retained = resolveLeafShape(proposal.inheritorShape, vertices)!;
+    const created = resolveLeafShape(proposal.newFeatures[0]!.shape, vertices)!;
+    expect(planarArea(retained) + planarArea(created)).toBe(72);
+    expect(probes.map((p) => pieceAt([retained], p) === 0)).toEqual(expected);
+    expect(probes.map((p) => pieceAt([created], p) === 0)).toEqual(expected.map((yes) => !yes));
+    expect(created).toHaveLength(expected[1] ? 2 : 1);
+    if (expected[1]) {
+      // equal-area arms: the west one is mainland according to largestFirst.
+      expect(pieceAt([created.slice(0,1)], probes[0]!)).toBe(0);
+    }
   });
 });
 

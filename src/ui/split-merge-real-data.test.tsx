@@ -170,10 +170,10 @@ describe.skipIf(!existsSync(canonicalPath))('実データ — 分ける・結ぶ
     const split = classifyNewAnchors(root, afterSplit, 3000);
     expect(split.idsOnly).toEqual([]);
     expect(split.nothing).toEqual([]);
-    // 増えるのは、アルラーク国と新しい 4 つの片の計 5 本。切り口が共有辺の途中に入る隣（領域06）は、錨を
-    // 増やさずに既存の錨へ切り口が入る（形は変わらない。B368）。
+    // 増えるのは、アルラーク国と、残りの 4 つの片をまとめた新しい地物の計 2 本。
+    // 切り口が共有辺の途中に入る隣（領域06）は、錨を増やさずに既存の錨へ切り口が入る（形は変わらない。B368）。
     expect(anchorCount(afterSplit) - anchorCount(root)).toBe(split.shapeOrMembers.length);
-    expect(split.shapeOrMembers.length).toBe(5);
+    expect(split.shapeOrMembers.length).toBe(2);
     expect(split.shapeOrMembers).toContain('アルラーク国');
 
     // --- 結ぶ（3200 年、エテ合議国＋テレン合議国。どちらも最上位で、素性はエテ合議国を継ぐ）---

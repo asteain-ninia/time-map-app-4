@@ -128,10 +128,13 @@ describe('できた地物の元の記録', () => {
     expect(lines(state, 'A')).toEqual(['1500年に分割して「B」を作成']);
   });
 
-  it('3 つ以上に分けた分割は、元の側で 1 行にまとめる', () => {
+  it('3 つ以上に分けた分割は、元の側も新しい 1 地物だけを記録する（B1336）', () => {
     const { state } = split(land(country('A', 0)), 'A', 1500, [[3, -5], [3, 15], [6, 15], [6, -5]], 'B');
-    expect(lines(state, 'A')).toEqual(['1500年に分割して「B」と「B」を作成']);
-    expect(lines(state, 'B2')).toEqual(['1500年に「A国」から分割']);
+    expect(lines(state, 'A')).toEqual(['1500年に分割して「B」を作成']);
+    expect(lines(state, 'B1')).toEqual(['1500年に「A国」から分割']);
+    expect(lines(state, 'B2')).toEqual([]);
+    expect(state.origins).toHaveLength(1);
+    expect(featureByIdAt(state, Y(1500), F('B2'))).toBeUndefined();
   });
 
   it('穴あけと合体（結合）', () => {
