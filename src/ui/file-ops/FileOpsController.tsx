@@ -997,8 +997,7 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
         // 「確認済み」が増えると自動保存が動き出せるようになるので、素性を上げ直す。
         publishSaveStatus();
       }
-      // 確認の間に保存先が変わったかもしれないので、今の状態から決め直す。
-      const outcome = await saveCommand(ports, needsSaveAs(contextRef.current));
+      const outcome = await saveCommand(ports);
       // 続く確認でやめたら、上書きの確認も取り消す。残すと、次の自動保存が、確認していない
       // ファイルへ書く。前から確認済みの保存先は外さない。
       if (outcome.kind === SAVE_OUTCOME.Cancelled && newlyConfirmed !== null) {

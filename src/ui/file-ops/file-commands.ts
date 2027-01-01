@@ -94,7 +94,7 @@ export interface FileCommandPorts {
   readonly readReplacement?: () => ReplacementSnapshot;
   readonly guard: UnsavedGuardPorts;
 
-  /** 今の保存先へ保存する。 */
+  /** 順番が来たときの保存先へ保存する。無ければ選ぶ。 */
   readonly save: () => Promise<SaveOutcome>;
   /** 名前を付けて保存する。保存先を選ぶ画面は、メインプロセスが出す。 */
   readonly saveAs: () => Promise<SaveOutcome>;
@@ -188,13 +188,9 @@ export interface ReflectInfo {
   readonly repaired: boolean;
 }
 
-async function doSave(ports: FileCommandPorts, needsSaveAs: boolean): Promise<SaveOutcome> {
-  return needsSaveAs ? ports.saveAs() : ports.save();
-}
-
-/** 保存する。保存先が無ければ、名前を付けて保存になる。 */
-export function saveCommand(ports: FileCommandPorts, needsSaveAs: boolean): Promise<SaveOutcome> {
-  return doSave(ports, needsSaveAs);
+/** 待っている間に保存先が決まることがあるため、ここでは選ばない。 */
+export function saveCommand(ports: FileCommandPorts): Promise<SaveOutcome> {
+  return ports.save();
 }
 
 /** 名前を付けて保存する。 */

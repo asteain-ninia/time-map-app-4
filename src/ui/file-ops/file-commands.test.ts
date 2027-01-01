@@ -43,6 +43,7 @@ import {
   openCommand,
   quitGuard,
   saveCommand,
+  saveAsCommand,
   saveSucceeded,
   SAVE_OUTCOME,
   type FileCommandPorts,
@@ -96,19 +97,19 @@ function makePorts(over: Partial<FileCommandPorts> = {}): FileCommandPorts {
 }
 
 describe('saveCommand (FR-105 保存 / 名前を付けて保存 委譲)', () => {
-  it('saves to the current path when one exists', async () => {
+  it('［保存］は保存先の判断も含めて保存の順番を待つ', async () => {
     const save = vi.fn(() => Promise.resolve(SAVED));
     const saveAs = vi.fn(() => Promise.resolve(SAVED));
-    const outcome = await saveCommand(makePorts({ save, saveAs }), false);
+    const outcome = await saveCommand(makePorts({ save, saveAs }));
     expect(outcome).toEqual(SAVED);
     expect(save).toHaveBeenCalledOnce();
     expect(saveAs).not.toHaveBeenCalled();
   });
 
-  it('delegates to 名前を付けて保存 when the path is undetermined', async () => {
+  it('［名前を付けて保存］は保存先を選ぶ', async () => {
     const save = vi.fn(() => Promise.resolve(SAVED));
     const saveAs = vi.fn(() => Promise.resolve(SAVED));
-    await saveCommand(makePorts({ save, saveAs }), true);
+    await saveAsCommand(makePorts({ save, saveAs }));
     expect(saveAs).toHaveBeenCalledOnce();
     expect(save).not.toHaveBeenCalled();
   });
@@ -118,7 +119,6 @@ describe('saveCommand (FR-105 保存 / 名前を付けて保存 委譲)', () => 
   it('結末は種別で返る（やめた / 書けなかった を取り違えない）', async () => {
     const cancelled = await saveCommand(
       makePorts({ save: () => Promise.resolve({ kind: SAVE_OUTCOME.Cancelled } as const) }),
-      false,
     );
     expect(cancelled.kind).toBe(SAVE_OUTCOME.Cancelled);
     expect(saveSucceeded(cancelled)).toBe(false);
@@ -128,7 +128,6 @@ describe('saveCommand (FR-105 保存 / 名前を付けて保存 委譲)', () => 
         save: () =>
           Promise.resolve({ kind: SAVE_OUTCOME.WriteFailed, message: '書けません' } as const),
       }),
-      false,
     );
     expect(failed).toEqual({ kind: SAVE_OUTCOME.WriteFailed, message: '書けません' });
     expect(saveSucceeded(failed)).toBe(false);
