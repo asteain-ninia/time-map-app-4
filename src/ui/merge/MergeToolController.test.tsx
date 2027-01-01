@@ -692,6 +692,21 @@ describe('MergeToolController — 和が消した頂点を挿し直し、横長�
 
     expect(effectiveCount(h.store)).toBe(1);
     expect(screen.queryByTestId('merge-message')).not.toBeInTheDocument();
+    // 結合後の輪に 340 度の辺が残っていないこと。元の 1 辺は 90 度以下なので、
+    // 隣り合う頂点（閉じる辺を含む）の経度の差も 90 度以下のはず。
+    const { domain, currentTime } = h.store.getState();
+    const merged = featuresAt(domain, currentTime)[0]!;
+    expect(merged.kind).toBe('leaf');
+    if (merged.kind === 'leaf') {
+      const vertices = verticesAt(domain, currentTime);
+      for (const ring of merged.shape.rings) {
+        const lons = ring.vertexIds.map((id) => vertices.byId.get(id)!.coordinate.lon);
+        for (let i = 0; i < lons.length; i += 1) {
+          const next = lons[(i + 1) % lons.length]!;
+          expect(Math.abs(next - lons[i]!)).toBeLessThanOrEqual(90 + 1e-9);
+        }
+      }
+    }
   });
 });
 
