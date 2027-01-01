@@ -397,7 +397,7 @@ export function BasicInfoForm(props: BasicInfoFormProps): JSX.Element {
           <label className="basic-info__field">
             <span>{PROPERTY_STRINGS.borderColorLabel}</span>
             <input
-              type="text"
+              type="color"
               aria-label={PROPERTY_STRINGS.borderColorLabel}
               value={draft.borderColor ?? ''}
               disabled={!editable}

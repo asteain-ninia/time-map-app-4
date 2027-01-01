@@ -29,7 +29,7 @@ import { parentExisting } from './decision';
 import { MSG_AFFILIATION_DIRECT_DOMAIN } from './messages';
 import { buildAffiliationProposalForTargets } from './proposal';
 
-const COLOR = createColorInfo(true, '#111', '#222', '#333');
+const COLOR = createColorInfo(true, '#111111', '#222222', '#333333');
 
 function square(
   id: string,

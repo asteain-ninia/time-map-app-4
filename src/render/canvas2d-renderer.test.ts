@@ -23,6 +23,22 @@ function makeRenderer(camera: Camera, viewport: Viewport = VP): {
   return { r, surface };
 }
 
+describe('FR-116: 背景地図の連続した経度', () => {
+  it('日付変更線をまたぐ正しい範囲は小さい正の幅、東西の逆転は負の幅になる', () => {
+    const draw = (lonEast: number) => {
+      const { r, surface } = makeRenderer({ centerLon: 180, centerLat: 0, zoom: 2 });
+      r.drawBatch({ primitives: [{ kind: 'basemap', image: {} as CanvasImageSource, lonWest: 170, lonEast, latNorth: 10, latSouth: -10 }] });
+      return surface.ctx.drawImages;
+    };
+    const across = draw(190);
+    const reversed = draw(-170);
+    expect(across.length).toBeGreaterThan(0);
+    expect(reversed.length).toBeGreaterThan(0);
+    expect(across.every((d) => d.w === 40 && d.h === 40)).toBe(true);
+    expect(reversed.every((d) => d.w === -680 && d.h === 40)).toBe(true);
+  });
+});
+
 describe('B949: 同じ大きさの名前の折り返し', () => {
   const measuredFonts = new Set<string>();
   function draw(text: string, width: number, lon = 0) {

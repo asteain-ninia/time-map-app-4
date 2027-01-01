@@ -53,7 +53,7 @@ import { childIdsIn } from '../hierarchy/fixtures-existence';
 const fid = (s: string): FeatureId => asFeatureId(s);
 const ATTRS = (name: string, s = 0, e = 100): ReturnType<typeof createBasicAttributes> =>
   createBasicAttributes(name, s, e);
-const COLOR = createColorInfo(true, '#111', '#222', '#333');
+const COLOR = createColorInfo(true, '#111111', '#222222', '#333333');
 
 /** {@link leaf} で置いた頂点（地物の id ごと）。同じ id は同じ場所に置く。 */
 const placed = new Map<string, ReturnType<typeof createVertex>[]>();
