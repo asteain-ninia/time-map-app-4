@@ -30,7 +30,7 @@ const future = 1400;
 const path = '/tmp/b1336.gimoza';
 const samples: readonly LonLat[] = [[4,24], [15,4], [25,24]];
 
-it.each([0,1,2])('B1336: 引き継ぎ選択 %i で地図予告・共有境・将来・保存を確かめる', async (choice) => {
+it.each([0,1,2])('B1336: 引き継ぎ選択 %i で地図予告・共有境・より新しい年・保存を確かめる', async (choice) => {
   let batch: RenderBatch | undefined;
   const draw = Canvas2DMapRenderer.prototype.drawBatch;
   vi.spyOn(Canvas2DMapRenderer.prototype, 'drawBatch').mockImplementation(function (this: Canvas2DMapRenderer, next) {
@@ -122,7 +122,7 @@ it.each([0,1,2])('B1336: 引き継ぎ選択 %i で地図予告・共有境・将
     });
     expect(shared).toHaveLength(1);
   }
-  // FR-44: 同じ形がある将来の錨より先には、新しい地物を残さない。
+  // FR-44: より新しい年に同じ形の錨があれば、その年から新しい地物を残さない。
   expect(featuresAt(root(), Y(future)).map(f => String(f.id)).sort()).toEqual(['A','C']);
   expect(sameWorldLand(landAt(root(),'A',future)!, landAt(start,'A',future)!)).toBe(true);
   const later = (manifest: typeof before) => manifest.histories.find(h => h.featureId === 'A')!.entries.at(-1)!;
