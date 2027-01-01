@@ -76,9 +76,13 @@ describe('buildSurveyPrimitives (FR-15 描画記述)', () => {
 
   it('FR-17: all marker/line sizes are screen-fixed px from the style', () => {
     const prims = buildSurveyPrimitives(withTwoConfirmed());
+    // Two confirmed lines: each gives 2 markers and 2 lines (equirectangular
+    // and great-circle), so both checks below run on 4 primitives each.
+    expect(prims.filter((p) => p.kind === 'point')).toHaveLength(4);
+    expect(prims.filter((p) => p.kind === 'line')).toHaveLength(4);
     for (const p of prims) {
       if (p.kind === 'point') expect(p.radiusPx).toBe(DEFAULT_SURVEY_STYLE.markerRadiusPx);
-      if (p.kind === 'line') expect(p.widthPx).toBeGreaterThan(0);
+      if (p.kind === 'line') expect(p.widthPx).toBe(DEFAULT_SURVEY_STYLE.lineWidthPx);
     }
   });
 });
