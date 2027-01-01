@@ -223,6 +223,182 @@ describe('上書き保存の前に行き先を見せる（設計書 §H.6 / 開�
     await waitFor(() => expect(api.save).toHaveBeenCalledTimes(2));
   });
 
+  describe('FR-108: 開いてから最初の保存が成功するまでは自動保存しない', () => {
+    async function manualSaveWithoutPrompt(registry: CommandRegistry): Promise<void> {
+      await act(async () => { registry.dispatch(COMMAND_ID.FileSave); });
+      expect(screen.queryByTestId('overwrite-dialog')).toBeNull();
+    }
+
+    it.each(['open', 'drop'] as const)('同じ保存先を開き直す (%s): 手動確認は繰り返さず、保存の成功までは待機する', async (entry) => {
+      let tick: (() => void) | null = null;
+      const seen: SaveStatus[] = [];
+      const { store, registry, api } = await renderWithLoadedProject(
+        { onSaveStatusChange: (s) => seen.push(s) },
+        {
+          loadDropped: vi.fn(async () => okLoad()),
+          onAutoSaveTick: vi.fn((cb: () => void) => { tick = cb; return () => {}; }),
+        },
+      );
+      await act(async () => { registry.dispatch(COMMAND_ID.FileSave); });
+      expect(screen.getByTestId('overwrite-dialog')).toBeInTheDocument();
+      await act(async () => { fireEvent.click(screen.getByTestId('overwrite-confirm')); });
+      expect(api.save).toHaveBeenCalledTimes(1);
+      expect(seen.at(-1)?.autoSaveArmed).toBe(true);
+      expect(store.getState().projectDirty).toBe(false);
+
+      const before = store.getState().projectLoadNonce;
+      await act(async () => {
+        if (entry === 'open') registry.dispatch(COMMAND_ID.FileOpen);
+        else fireEvent.drop(screen.getByTestId('file-ops-dropzone'), {
+          dataTransfer: { files: [Object.assign(new File([], 'loaded.gimoza'), { path: LOADED_PATH })] },
+        });
+      });
+      expect(store.getState().projectLoadNonce).toBe(before + 1);
+      expect(seen.at(-1)?.savedAtMs).toBeNull();
+      // 変更なしの Ctrl+S ではディスクに書かない（確認も増やさない）。
+      await manualSaveWithoutPrompt(registry);
+      expect(api.save).toHaveBeenCalledTimes(1);
+      expect(seen.at(-1)?.savedAtMs).toBeNull();
+      await touch(store);
+      expect(store.getState().projectDirty).toBe(true);
+      expect(tick).not.toBeNull();
+      await act(async () => { tick?.(); });
+      expect(api.save).toHaveBeenCalledTimes(1);
+      expect(seen.at(-1)?.autoSaveArmed).toBe(false);
+
+      await manualSaveWithoutPrompt(registry);
+      expect(api.save).toHaveBeenCalledTimes(2);
+      expect(seen.at(-1)?.autoSaveArmed).toBe(true);
+      await touch(store);
+      await act(async () => { tick?.(); });
+      expect(api.save).toHaveBeenCalledTimes(3);
+      expect(store.getState().projectDirty).toBe(false);
+    });
+
+    it('最初の上書きを確認しても書き込みが失敗すれば、自動では書かず次の手動保存を待つ', async () => {
+      let tick: (() => void) | null = null;
+      const seen: SaveStatus[] = [];
+      const save = vi.fn(async (): Promise<SaveResponse> => ({ ok: true, path: LOADED_PATH }))
+        .mockResolvedValueOnce({ ok: false, reason: 'write-failed', message: '書き込みに失敗しました。' });
+      const { store, registry } = await renderWithLoadedProject(
+        { onSaveStatusChange: (s) => seen.push(s) },
+        { save, onAutoSaveTick: vi.fn((cb: () => void) => { tick = cb; return () => {}; }) },
+      );
+      await act(async () => { registry.dispatch(COMMAND_ID.FileSave); });
+      expect(screen.getByTestId('overwrite-dialog')).toBeInTheDocument();
+      await act(async () => { fireEvent.click(screen.getByTestId('overwrite-confirm')); });
+      expect(save).toHaveBeenCalledTimes(1);
+      expect(store.getState().projectDirty).toBe(true);
+      expect(seen.at(-1)?.savedAtMs).toBeNull();
+      expect(tick).not.toBeNull();
+      await act(async () => { tick?.(); });
+      expect(save).toHaveBeenCalledTimes(1);
+      expect(seen.at(-1)?.autoSaveArmed).toBe(false);
+
+      // 手動の上書き確認は成功・失敗で増やさない。
+      await manualSaveWithoutPrompt(registry);
+      expect(save).toHaveBeenCalledTimes(2);
+      expect(seen.at(-1)?.autoSaveArmed).toBe(true);
+      await touch(store);
+      await act(async () => { tick?.(); });
+      expect(save).toHaveBeenCalledTimes(3);
+    });
+
+    it('最初の手動保存の書き込みがまだ終わらない間の合図は、失敗後に自動保存を並べない', async () => {
+      let tick: (() => void) | null = null;
+      let finish: ((result: SaveResponse) => void) | null = null;
+      const save = vi.fn(async (): Promise<SaveResponse> => ({ ok: true, path: LOADED_PATH }))
+        .mockImplementationOnce(() => new Promise<SaveResponse>((resolve) => { finish = resolve; }));
+      const { store, registry } = await renderWithLoadedProject(
+        {},
+        { save, onAutoSaveTick: vi.fn((cb: () => void) => { tick = cb; return () => {}; }) },
+      );
+      await dispatchSaveConfirming(registry);
+      expect(save).toHaveBeenCalledTimes(1);
+      expect(finish).not.toBeNull();
+      expect(tick).not.toBeNull();
+      await act(async () => { tick?.(); });
+      await act(async () => { finish!({ ok: false, reason: 'write-failed', message: '書き込みに失敗しました。' }); });
+      expect(save).toHaveBeenCalledTimes(1);
+      expect(store.getState().projectDirty).toBe(true);
+      await manualSaveWithoutPrompt(registry);
+      expect(save).toHaveBeenCalledTimes(2);
+      expect(store.getState().projectDirty).toBe(false);
+    });
+
+    it('手動の上書き確認回数は初回失敗・同じ保存先の開き直しでも今までと同じ', async () => {
+      const save = vi.fn(async (): Promise<SaveResponse> => ({ ok: true, path: LOADED_PATH }))
+        .mockResolvedValueOnce({ ok: false, reason: 'write-failed', message: '書き込みに失敗しました。' });
+      const { store, registry, api } = await renderWithLoadedProject({}, { save });
+      await act(async () => { registry.dispatch(COMMAND_ID.FileSave); });
+      expect(screen.getByTestId('overwrite-dialog')).toBeInTheDocument();
+      await act(async () => { fireEvent.click(screen.getByTestId('overwrite-confirm')); });
+      expect(save).toHaveBeenCalledTimes(1);
+      await manualSaveWithoutPrompt(registry);
+      expect(save).toHaveBeenCalledTimes(2);
+      const nonce = store.getState().projectLoadNonce;
+      await act(async () => { registry.dispatch(COMMAND_ID.FileOpen); });
+      expect(api.load).toHaveBeenCalledTimes(2);
+      expect(store.getState().projectLoadNonce).toBe(nonce + 1);
+      await touch(store);
+      await manualSaveWithoutPrompt(registry);
+      expect(save).toHaveBeenCalledTimes(3);
+    });
+
+    it('名前を付けて保存できた新規の文書は、自動保存が動き、次の上書きを確認しない', async () => {
+      let tick: (() => void) | null = null;
+      const seen: SaveStatus[] = [];
+      const store = makeStore();
+      const registry = new CommandRegistry();
+      const api = makeApi({
+        save: vi.fn(async (): Promise<SaveResponse> => ({ ok: true, path: '/tmp/named.gimoza' })),
+        onAutoSaveTick: vi.fn((cb: () => void) => { tick = cb; return () => {}; }),
+      });
+      render(<FileOpsController store={store} registry={registry} api={api} calendar={CAL} onSaveStatusChange={(s) => seen.push(s)} />);
+      await touch(store);
+      expect(tick).not.toBeNull();
+      await act(async () => { tick?.(); });
+      expect(api.save).not.toHaveBeenCalled();
+      expect(api.saveAs).not.toHaveBeenCalled();
+      await act(async () => { registry.dispatch(COMMAND_ID.FileSaveAs); });
+      expect(api.saveAs).toHaveBeenCalledTimes(1);
+      expect(seen.at(-1)?.autoSaveArmed).toBe(true);
+      await touch(store);
+      await act(async () => { tick?.(); });
+      expect(api.save).toHaveBeenCalledTimes(1);
+      await touch(store);
+      await manualSaveWithoutPrompt(registry);
+      expect(api.save).toHaveBeenCalledTimes(2);
+    });
+
+    it('開き直しを中止した場合と、成功済みの文書の後続保存が失敗した場合は、自動保存の許可を失わない', async () => {
+      let tick: (() => void) | null = null;
+      const load = vi.fn(async (): Promise<LoadResponse> => okLoad())
+        .mockResolvedValueOnce(okLoad())
+        .mockResolvedValueOnce({ ok: false, reason: 'cancelled' });
+      const save = vi.fn(async (): Promise<SaveResponse> => ({ ok: true, path: LOADED_PATH }))
+        .mockResolvedValueOnce({ ok: true, path: LOADED_PATH })
+        .mockResolvedValueOnce({ ok: false, reason: 'write-failed', message: '書き込みに失敗しました。' });
+      const { store, registry } = await renderWithLoadedProject(
+        {}, { load, save, onAutoSaveTick: vi.fn((cb: () => void) => { tick = cb; return () => {}; }) },
+      );
+      await dispatchSaveConfirming(registry);
+      expect(save).toHaveBeenCalledTimes(1);
+      const nonce = store.getState().projectLoadNonce;
+      await act(async () => { registry.dispatch(COMMAND_ID.FileOpen); });
+      expect(load).toHaveBeenCalledTimes(2);
+      expect(store.getState().projectLoadNonce).toBe(nonce);
+      await touch(store);
+      await manualSaveWithoutPrompt(registry);
+      expect(save).toHaveBeenCalledTimes(2);
+      expect(store.getState().projectDirty).toBe(true);
+      expect(tick).not.toBeNull();
+      await act(async () => { tick?.(); });
+      expect(save).toHaveBeenCalledTimes(3);
+      expect(store.getState().projectDirty).toBe(false);
+    });
+  });
+
   it('自動保存の成功は「直前の結果」を書き替えない（A4-c / 教訓 5.12）', async () => {
     // 利用者が読もうとしていた拒否理由が、5 分後の自動保存で勝手に消えてはいけない。
     // 更新するのは「最終保存」枠だけにする。

@@ -34,7 +34,7 @@ export interface SaveStatus {
   /** 最後に保存できた時刻（epoch ms）。null は、開いてからまだ保存していない。 */
   readonly savedAtMs: number | null;
   /**
-   * 自動保存を実行できる状態か。保存先が未確定か、上書きをまだ確認していなければ偽。自動保存は
+   * 自動保存を実行できる状態か。保存先が未確定か、この文書をまだ手動で保存できていなければ偽。自動保存は
    * 何もしないので、状態行の「最終保存」の枠に、そのことを表示する。
    */
   readonly autoSaveArmed: boolean;

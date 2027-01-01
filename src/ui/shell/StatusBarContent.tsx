@@ -30,7 +30,7 @@ export interface StatusBarContentProps<S> {
   readonly undo: UndoStatus;
   /** 最後に保存できた時刻（ミリ秒）。null はまだ保存していない。 */
   readonly lastSavedAtMs: number | null;
-  /** 自動保存がファイルへ書ける状態か。false は、保存先が未確定か、上書きをまだ確認していない。 */
+  /** 自動保存がファイルへ書ける状態か。false は、保存先が未確定か、開いてからまだ保存できていない。 */
   readonly autoSaveArmed?: boolean;
   /** 直前の自動保存で書けなかった理由。null または省略は成功。 */
   readonly autoSaveFailure?: string | null;
