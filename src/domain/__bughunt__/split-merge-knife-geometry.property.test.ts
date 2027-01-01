@@ -898,24 +898,23 @@ describe('seed=21001 — merge parentCreate / parentExisting build a valid fores
 
     // Assert: the merged-under parent has the result leaf as a child, AND the project
     // round-trips through the real persistence path.
-    const assertSynced = (mp: { nextFeatures: readonly Feature[]; nextVertices: VertexStore }) => {
+    const assertSynced = (
+      mp: { nextFeatures: readonly Feature[]; nextVertices: VertexStore },
+      parentId: Feature['id'],
+      resultFeatureId: Feature['id'],
+    ) => {
       const forest = buildForest(mp.nextFeatures);
-      let sawNonEmptyAgg = false;
-      for (const fe of mp.nextFeatures) {
-        if (fe.kind === 'aggregate' && directChildIds(forest, fe.id).length > 0) sawNonEmptyAgg = true;
-      }
-      // The merged-under parent must have the result leaf as a child (not []).
-      expect(sawNonEmptyAgg).toBe(true);
+      // The merged-under parent must have the result leaf as a direct child.
+      expect([...directChildIds(forest, parentId)]).toEqual([resultFeatureId]);
 
-      // Real U14 persistence round-trip: the parent must NOT come back childless.
-      const leaves = mp.nextFeatures.filter((x): x is LeafFeature => x.kind === 'leaf');
-      const world: World = { features: leaves, store: mp.nextVertices };
-      const project = worldToProject(world);
+      // Real U14 persistence round-trip over ALL features (aggregate included):
+      // the parent must NOT come back childless.
+      const project = worldToProject21003(mp.nextFeatures, mp.nextVertices);
       const reloaded = saveThenLoad(project);
       expect(reloaded).toBeDefined();
-      const manifest = serialize(project);
-      const reparsed = parseManifest(JSON.parse(JSON.stringify(manifest)));
-      expect(isParsed(reparsed)).toBe(true);
+      expect(projectsEqual(project, reloaded!)).toBe(true);
+      const reloadedFeatures = reloaded!.histories[0]!.series.entries[0]!.anchor.snapshot.features;
+      expect(childIdsIn(reloadedFeatures, parentId)).toEqual([resultFeatureId]);
     };
 
     // (1) parentCreate — a NEW aggregate parent.
@@ -936,7 +935,7 @@ describe('seed=21001 — merge parentCreate / parentExisting build a valid fores
       expect(agg).toBeDefined();
       // The created aggregate's only child is the result leaf.
       expect(childIdsIn(mp.nextFeatures, agg!.id)).toEqual([mp.resultFeatureId]);
-      assertSynced(mp);
+      assertSynced(mp, agg!.id, mp.resultFeatureId);
     }
 
     // (2) parentExisting — an already-present (empty) aggregate.
@@ -964,7 +963,7 @@ describe('seed=21001 — merge parentCreate / parentExisting build a valid fores
       // The existing aggregate now has the result leaf as its only child, and its record is not rewritten.
       expect(childIdsIn(mp.nextFeatures, existingAggId)).toEqual([mp.resultFeatureId]);
       expect(mp.survivedTouchedIds).not.toContain(existingAggId);
-      assertSynced(mp);
+      assertSynced(mp, existingAggId, mp.resultFeatureId);
     }
   });
 });
