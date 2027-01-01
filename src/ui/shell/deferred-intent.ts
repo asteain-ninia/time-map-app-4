@@ -27,3 +27,10 @@ export function deferredIntentStillCurrent<S>(
   onChanged();
   return false;
 }
+
+/** 影響の確認を開いた後、元に戻す・やり直すが行われた場合だけ、古い承認を断る。 */
+export function undoRedoIntentStillCurrent<S>(
+  before: IntentState<S>, live: IntentState<S>, onChanged: () => void, calendar?: Calendar,
+): boolean {
+  return before.undoRedoNonce === live.undoRedoNonce || deferredIntentStillCurrent(before, live, onChanged, calendar);
+}

@@ -16,7 +16,7 @@ import { featureByIdAt } from './live-lookup';
 import { PROPERTY_STRINGS, buildDeleteImpactView, type DeleteImpactView } from './property/index';
 import type { PropertyDraftStatusStore } from './property/draft-status';
 import { RESULT_STRINGS } from './shell/command-result';
-import { deferredIntentStillCurrent } from './shell/deferred-intent';
+import { deferredIntentStillCurrent, undoRedoIntentStillCurrent } from './shell/deferred-intent';
 import { deleteTargetsHeldDrawing, drawingReplacedWhileWaiting, type HeldDrawingTarget } from './shell/draft-selection';
 import { readProjectDrawing } from './shell/project-drawing';
 import type { StatusMessageStore } from './shell/status-message';
@@ -155,8 +155,10 @@ export function useFeatureDelete(
     const heldDrawing = deleteWouldLoseHeldDrawing(before, featureId, command, held, drawing);
     setPendingDelete({ featureId, name: featureNameOf(featureId), view, approve: () => {
       // 戻す・やり直すで確認した削除の影響が変わったかもしれない。古い確認で削除しない。
-      if ((heldDrawing || before.undoRedoNonce !== store.getState().undoRedoNonce) &&
-          !deferredIntentStillCurrent(before, store.getState(), onChanged, calendar)) return;
+      const live = store.getState();
+      if (!(heldDrawing
+        ? deferredIntentStillCurrent(before, live, onChanged, calendar)
+        : undoRedoIntentStillCurrent(before, live, onChanged, calendar))) return;
       if (!heldDrawing) {
         commitFeatureDelete(featureId);
         return;
@@ -304,9 +306,8 @@ export function useDeleteRequest(
           approve: () => {
             // 頂点を戻す・やり直すと、残る頂点が足りるかの判断が変わる。古い影響では削除しない。
             const live = store.getState();
-            if (s.undoRedoNonce !== live.undoRedoNonce &&
-                !deferredIntentStillCurrent(s, live,
-                  () => statusMessageStore.failure(PROPERTY_STRINGS.draftDiscardChangedContext), calendar)) return;
+            if (!undoRedoIntentStillCurrent(s, live,
+                () => statusMessageStore.failure(PROPERTY_STRINGS.draftDiscardChangedContext), calendar)) return;
             runDeleteFunnel(selection);
           },
         });

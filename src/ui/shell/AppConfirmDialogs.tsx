@@ -153,6 +153,7 @@ export function AppConfirmDialogs({
           onConfirm={() => {
             const target = pendingRailAnchorDelete;
             setPendingRailAnchorDelete(null);
+            if (target.description.approvalStillCurrent?.() === false) return;
             anchorIntervalDispatchRef.current?.dispatchAnchorInterval(
               buildDeleteAnchorIntent(target.featureId, target.entry.anchor.id),
               { onRefused: (message) => statusMessageStore.failure(message) },
