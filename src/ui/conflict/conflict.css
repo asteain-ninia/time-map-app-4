@@ -178,8 +178,11 @@
   font-weight: 600;
 }
 
+/* 一覧を下へ送っても、選んだ行の小さい地図と凡例が見える所に残す。 */
 .conflict-preview {
   flex: 0 0 auto;
+  position: sticky;
+  top: 0;
 }
 
 .conflict-preview__canvas {
