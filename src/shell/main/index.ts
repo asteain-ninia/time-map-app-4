@@ -1,5 +1,5 @@
 import { mkdirSync } from 'node:fs';
-import { copyFile, readdir, readFile, rm, stat } from 'node:fs/promises';
+import { readdir, readFile, rm, stat } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import {
@@ -20,6 +20,7 @@ import {
   DEFAULT_AUTO_SAVE_INTERVAL_MS,
   DEFAULT_DIAGNOSTIC_LOG_GENERATIONS,
   nodeAppPrefsFs,
+  nodeCopyBackup,
   nodeDiagnosticLogFs,
   deflateInThreadPool,
   nodeFsOps,
@@ -391,9 +392,7 @@ function buildSaveEnv(): SaveEnv {
     backupFs: {
       // アプリが止まらないよう、非同期で行う。
       listDir: (dir) => readdir(dir),
-      copyFile: async (sourcePath, destPath) => {
-        await copyFile(sourcePath, destPath);
-      },
+      copyFile: nodeCopyBackup,
       remove: async (path) => {
         await rm(path, { force: true });
       },
