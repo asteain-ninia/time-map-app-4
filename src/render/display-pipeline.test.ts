@@ -145,6 +145,18 @@ describe('display pipeline: focus deep-dives only the vertical region (FR-43)', 
     expect(ids).toContain('lone');
   });
 
+  it('FR-113: 個別と全体のしきい値で親子が同時に出るとき、記録順によらず浅い面を先に描く', () => {
+    const original = [...forest().byId.values()];
+    const vs = store();
+    const ctl = control({ globalDepth: 2, focus: { originId: fid('leafA'), depth: 0, emphasize: false } });
+    for (const entries of [original, [...original].reverse()]) {
+      const f = buildForest(entries);
+      const sameDepth = f.orderedIds.filter((id) => id === fid('root') || id === fid('lone'));
+      // root と lone は同じ深さなので記録順のまま。leafB は root の下位なので常にその上に来る。
+      expect(drawnIds(f, vs, ctl)).toEqual([...sameDepth, fid('leafB')]);
+    }
+  });
+
   it('emphasis is carried for the region only (FR-43 強調)', () => {
     const f = forest();
     const vs = store();
