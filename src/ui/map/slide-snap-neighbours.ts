@@ -798,6 +798,8 @@ export function createNeighboursQuery(
       }
     }
     // 辺に足す頂点は、まだどの輪にも無いので、足す先の輪か線情報の頂点を、すべて除く。
+    // その辺を共有する隣の輪・線にも確定で同じ頂点が入るので、隣がすでに持つ頂点も除く
+    // （B1529。吸着すると隣の側で同じ頂点が 2 度並び、共有していた辺が離れる）。
     if (session.target.tool === EDIT_TOOL.EdgeAdd && draggedFeature !== undefined) {
       const addTo = session.target.ringId;
       if (draggedFeature.kind === FEATURE_KIND.Line) {
@@ -805,6 +807,27 @@ export function createNeighboursQuery(
       } else if (draggedFeature.kind === FEATURE_KIND.Leaf) {
         for (const id of draggedFeature.shape.rings.find((r) => r.id === addTo)?.vertexIds ?? []) {
           ringMates.add(id);
+        }
+      }
+      const pair: EdgeAddPair = {
+        startVertexId: session.target.startVertexId,
+        endVertexId: session.target.endVertexId,
+        newVertexId: session.target.newVertexId,
+      };
+      const noteSharedEdgeContainer = (ids: readonly VertexId[], cyclic: boolean): void => {
+        const n = ids.length;
+        const pairs = cyclic ? n : n - 1;
+        for (let i = 0; i < pairs; i += 1) {
+          if (isEdgeAddSharedEdge(ids[i], ids[(i + 1) % n], pair)) {
+            for (const id of ids) ringMates.add(id);
+            return;
+          }
+        }
+      };
+      for (const f of features) {
+        if (f.kind === FEATURE_KIND.Line) noteSharedEdgeContainer(f.vertexIds, false);
+        else if (f.kind === FEATURE_KIND.Leaf) {
+          for (const ring of f.shape.rings) noteSharedEdgeContainer(ring.vertexIds, true);
         }
       }
     }
