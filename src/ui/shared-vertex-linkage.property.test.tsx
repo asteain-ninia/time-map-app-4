@@ -385,8 +385,14 @@ describe('共有頂点の性質（今の作りの入口: 確定・検査・共�
       }),
       { seed: SEED, numRuns: NUM_RUNS },
     );
-    // どの操作も、断られてばかりではない。
-    for (const [kind, count] of Object.entries(done)) expect(count, kind).toBeGreaterThan(50);
+    // どの操作も、断られてばかりではない。下限は種を +0〜+20 でずらして測った
+    // 最小回数の半分（最小が20回未満の操作は0にする）。
+    const atLeast: Record<Op['kind'], number> = {
+      move: 69, moveBack: 60, noopMove: 61, snap: 28, unshare: 61,
+    };
+    for (const kind of Object.keys(atLeast) as Op['kind'][]) {
+      expect(done[kind], kind).toBeGreaterThanOrEqual(atLeast[kind]);
+    }
   });
 });
 
