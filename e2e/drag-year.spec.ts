@@ -98,7 +98,7 @@ for (const tool of TOOLS) {
         await expect.poll(async () => committedVertices(page, faceId)).not.toEqual(before);
         const moved = await committedVertices(page, faceId);
         expect((await projectStats(page)).anchorCount).toBe(stats.anchorCount);
-        // 年移動の制限が残っていない: 離したあとの `.` は効き、後ろの年も同じ形を引き継ぐ。
+        // 年移動の制限が残っていない。離したあとの `.` は有効で、より新しい年も同じ形を引き継ぐ。
         await page.keyboard.press('.');
         await expect(page.getByTestId(YEAR)).toHaveText('1501年');
         expect(await committedVertices(page, faceId)).toEqual(moved);
@@ -382,7 +382,7 @@ for (const tool of TOOLS) {
   });
 }
 
-/** 主プロセスの読み込みの返事を遅らせる（読み込みの遅いファイルの代わり）。 */
+/** メインプロセスの読み込み応答を遅らせる（読み込みの遅いファイルを模擬する）。 */
 async function delayFileLoads(app: ElectronApplication, ms: number): Promise<void> {
   await app.evaluate(({ ipcMain }, delay) => {
     const handlers = (ipcMain as unknown as { _invokeHandlers: Map<string, (...a: unknown[]) => unknown> })
@@ -396,7 +396,7 @@ async function delayFileLoads(app: ElectronApplication, ms: number): Promise<voi
   }, ms);
 }
 
-/** 確定のあとの掴む位置（頂点の道具は動いた隅、面の道具は面の真ん中のまま）。 */
+/** 確定後に掴む位置（頂点ツールは移動した隅、面ツールは面の中心のまま）。 */
 async function currentGrip(page: Page, faceId: string, tool: DragTool, grip: Grip): Promise<Grip> {
   if (tool === 'edit.move') return { x: grip.x - 30, y: grip.y - 20 };
   // 頂点は引いた先に居る（押した隅から -30, -20）。
@@ -765,7 +765,7 @@ for (const tool of TOOLS) {
         const { faceId, grip } = await faceReady(page, tool);
         const before = await committedVertices(page, faceId);
         await pressAndPullSynthetic(page, grip);
-        // 同じものを掴み直して、動かさず離す。古いドラッグが確定する形なら、ここで形が変わる。
+        // 同じ対象を掴み直して、動かさずに離す。古いドラッグが確定される場合、ここで形が変わる。
         await sendPointer(page, 'pointerdown', { ...grip, buttons: 1 });
         await expect(page.getByTestId(STATUS)).toContainText(APP_STRINGS.dragCancelledByLostRelease);
         await sendPointer(page, 'pointerup', { ...grip, buttons: 0 });

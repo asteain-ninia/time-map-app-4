@@ -71,7 +71,7 @@ export const MANUAL_STILL_DIR = resolve(process.env['MANUAL_STILL_DIR'] ?? join(
 /** 録る大きさ（アプリの既定の窓の大きさ。`src/shell/main/index.ts` の `createWindow`）。 */
 export const VIDEO_SIZE = { width: 1280, height: 800 } as const;
 
-/** 録画の区間で `ctx.page` から呼べないもの。状態を裏口から変えるか、ページの外へ抜ける口。 */
+/** 録画の区間で `ctx.page` から呼べないもの。通常の操作を介さず状態を変えるものや、ページの外へ抜けるもの。 */
 export const FORBIDDEN_IN_ACT: ReadonlySet<string> = new Set([
   // ページの中で任意の JS を走らせる
   'evaluate',
@@ -251,10 +251,9 @@ export interface RecordingLog {
 
 /**
  * 一時フォルダを作る親フォルダ。**利用者の名前を含まない場所**にする。保存の確認（［上書き保存の確認］）は保存先の
- * フルパスを画面に表示するので、OS の一時フォルダ（Windows では `C:\Users\<利用者>\AppData\Local\Temp`）の下だと、
- * 利用者のフォルダ名が動画に映る（8.3 形式の短い名前でも映る）。既定は
- * Windows では `C:\gimoza-sample`、ほかでは OS の一時フォルダ（macOS は名前の無いランダムな場所、Linux は
- * `/tmp`）。`MANUAL_WORK_ROOT` で変更できる。
+ * フルパスを画面に表示するため、OS の一時フォルダ（Windows では `C:\Users\<利用者>\AppData\Local\Temp`）の下だと、
+ * 利用者のフォルダ名が動画に映る（8.3 形式の短い名前でも映る）。既定値は Windows では `C:\gimoza-sample`、その
+ * 他では OS の一時フォルダ（macOS は名前のないランダムな場所、Linux は `/tmp`）。`MANUAL_WORK_ROOT` で変更できる。
  */
 export function manualWorkRoot(): string {
   return resolve(process.env['MANUAL_WORK_ROOT'] ?? (process.platform === 'win32' ? 'C:\\gimoza-sample' : tmpdir()));
@@ -320,7 +319,7 @@ export function recordScenario(name: string, scenario: Scenario): void {
     const finalPath = join(MANUAL_VIDEO_DIR, `${name}.webm`);
     const stillsDir = join(MANUAL_VIDEO_DIR, `${name}-stills`);
     const logPath = join(MANUAL_VIDEO_DIR, `${name}.json`);
-    // 落ちた回に前回の動画が残って「通った」ように見えないよう、先に消す。
+    // 失敗した回に前回の動画が残って「成功した」ように見えないよう、先に削除する。
     rmSync(finalPath, { force: true });
     rmSync(stillsDir, { recursive: true, force: true });
     rmSync(logPath, { force: true });

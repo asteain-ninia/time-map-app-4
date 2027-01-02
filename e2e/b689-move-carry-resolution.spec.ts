@@ -1,4 +1,5 @@
-// B689: 1100年でドラッグし、1300年だけの重なりで相手を残す。後年の輪郭が戻っていれば反映を言わない。
+// B689: 1100年でドラッグし、1300年だけの重なりで相手を残す。より新しい年の輪郭が戻っていれば反映を
+// 表示しない。
 import { expect, test } from '@playwright/test';
 import { history, leafTile } from '../src/domain/deletion/fixtures';
 import { FEATURE_KIND, withLeafShape } from '../src/domain/feature';

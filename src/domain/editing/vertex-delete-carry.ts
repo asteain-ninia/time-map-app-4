@@ -499,7 +499,7 @@ function removeFromEntry(
       removed.push(carry);
       continue;
     }
-    // この錨が引いていない頂点は見ない。動いたわけではないので、次の錨へ進む。
+    // この錨が参照していない頂点は対象外とする。移動したわけではないので、次の錨へ進む。
     if (!referencedVertexIds(current).includes(carry.id)) continue;
     const held = getVertex(snapshot.vertices, carry.id);
     if (held === undefined) continue;

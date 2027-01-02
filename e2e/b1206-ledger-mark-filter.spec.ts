@@ -1,4 +1,4 @@
-// B1206: 自動・手動の展開にかかわらず、絞り込み件数と一括チェックの相手は一致する。
+// B1206: 自動・手動の展開にかかわらず、絞り込み件数と一括チェックの対象は一致する。
 import { expect, test } from '@playwright/test';
 import { aggregate, history, leafTile } from '../src/domain/deletion/fixtures';
 import { LEDGER_STRINGS } from '../src/ui/discovery/strings';

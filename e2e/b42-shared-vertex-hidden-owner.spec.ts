@@ -96,7 +96,8 @@ test.describe('B42 — 隠れた持ち主の共有頂点も、見えている地
       await page.mouse.click(empty.x, empty.y);
       await expect(page.getByTestId('app-active-feature')).toHaveText('');
 
-      // 共有の角を右クリックすると、見えている B が相手になる（隠れている A に向かない）。
+      // 共有の角を右クリックすると、表示されている B が対象になる（隠れている A は
+      // 対象にならない）。
       await page.getByTestId('tool-edit.vertex').click();
       const cornerForMenu = await worldToClient(page, { lon: 20, lat: 0 });
       await page.mouse.click(cornerForMenu.x, cornerForMenu.y, { button: 'right' });
@@ -129,7 +130,8 @@ test.describe('B42 — 隠れた持ち主の共有頂点も、見えている地
       await drawFace(page, [[corner.x, corner.y], [p2.x, p2.y], [p3.x, p3.y]], { name: '新しい面' });
       await expect(page.getByTestId('statusbar-result')).toContainText('既存の頂点 1 個を共有');
 
-      // 入力欄から焦点を外して保存する（教訓 5.54）。読み込んだ先への初回の上書きは必ず確認される。
+      // 入力欄からフォーカスを外して保存する（教訓 5.54）。読み込んだ先への初回の上書きは必ず確認が
+      // 表示される。
       await page.getByTestId('statusbar').click();
       await page.keyboard.press('Control+s');
       await page.getByTestId('overwrite-confirm').click();

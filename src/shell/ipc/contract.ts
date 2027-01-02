@@ -250,7 +250,7 @@ export interface DiagnosticLogRecordContext {
 export type Unsubscribe = () => void;
 
 /**
- * アプリ全体の設定。この PC のアプリに付き、プロジェクトには入らない。userData の
+ * アプリ全体の設定。この PC のアプリに紐づき、プロジェクトには含まれない。userData の
  * `app-prefs.json` に置く。
  */
 export interface AppPrefs {

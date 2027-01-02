@@ -194,7 +194,7 @@ function writeOwnItems(
   const series = { entries: [...before.entries.slice(0, index), ...marked, ...before.entries.slice(index + 1)] };
   const next = withSeries(root, featureId, series);
   if (choices.name === undefined && choices.color === undefined) return next;
-  // 直轄領の名前・色は、上位領域のその年の名前・色に付いて行く（ほかの確定と同じ 1 本）。
+  // 直轄領の名前・色は、上位領域のその年の名前・色に追従する（ほかの確定と同じ処理）。
   return withHistories(next, syncDirectDomainLooks(
     next.histories, [featureId, ...directDomainParentsIn(series, featureId)], root.histories, calendar,
   ));

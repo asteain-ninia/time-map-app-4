@@ -178,7 +178,7 @@ function childrenAt(
   return [...new Set(children.filter(({ interval }) => insideAny(t, [interval], calendar)).map(({ childId }) => childId))];
 }
 
-/** 「ここで終了」は全期間の削除ではない。実効の期間が一つも残らない集約地物も断る。 */
+/** 「ここで終了」は全期間の削除ではない。実際に有効な期間が 1 つも残らない集約地物も拒否する。 */
 export type EndHereSurvivalRefusal = 'endNotAfterStart' | 'endHereNoSurvivingPeriod';
 
 /**

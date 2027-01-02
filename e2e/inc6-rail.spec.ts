@@ -1,5 +1,5 @@
 // 時刻レールの寸法・観測値・規模・操作を実アプリで確かめる。CSS と純粋関数の契約は単体テストにあり、ここでは
-// jsdom で測れないものだけを見る。可視とはみ出しは、部品ごとの矩形で判定する（教訓 5.62・5.74）。
+// jsdom で測れないものだけを見る。表示の有無とはみ出しは、部品ごとの矩形で判定する（教訓 5.62・5.74）。
 
 import { expect, test, type Page } from '@playwright/test';
 
@@ -334,7 +334,8 @@ test.describe('時刻レールの 5 万錨での性能と再集計', () => {
 
       const after = await railLaneStats(page);
       expect(after.aggregateCount, '再生で再集計が走った').toBe(before.aggregateCount);
-      // 再集計だけを見ると、集計せずに系列を毎コマ引き直している経路を見逃す。費用はこちらのほうが大きい。
+      // 再集計だけを見ると、集計せずに系列を毎コマ引き直している経路を見逃す。処理コストはこちらのほうが
+      // 大きい。
       expect(after.sourceCount, '再生で素材づくりが走った').toBe(before.sourceCount);
       // 再生そのものは動いている。
       expect((await railView(page)).currentYear).toBeGreaterThan(0);
@@ -352,8 +353,8 @@ test.describe('時刻レールの打鍵・年送りと範囲外の断り', () =>
       await page.getByTestId('sidebar-tab-list').click();
       await page.locator('[data-testid^="feature-list-item-"]').first().click();
       await expect(page.getByTestId('app-active-feature')).toHaveText(/\S/);
-      // 地図を押して焦点を移さない。何も無い所を押すと選択が外れ、移る先の歴史の錨が無くなる。`[` は一覧の行に焦点が
-      // あっても効く。
+      // 地図をクリックしてフォーカスを移さない。何も無い所をクリックすると選択が外れ、移る先の歴史の錨が無くなる。
+      // `[` は一覧の行にフォーカスがあっても効く。
       await page.keyboard.press(']');
       await expect(page.getByTestId('timeline-current')).toHaveText('1年');
       await page.keyboard.press('[');
@@ -664,7 +665,8 @@ test.describe('初回起動のガイド（FR-118 / 設計書 §H.3）', () => {
       await expect.poll(async () => Math.abs((await listHeight(first.page)) - initial)).toBeLessThanOrEqual(1);
       await splitter.press('Home');
       await expect.poll(() => listHeight(first.page)).toBeLessThan(initial - 10);
-      // E2E の終了は未保存の確認を通らず、画面がまだ送っていない設定は書かれない。書き終わるまで待つ。
+      // E2E の終了時は未保存の確認を通らないため、画面からまだ送信されていない設定は保存されない。書き
+      // 込みが終わるまで待つ。
       await expect.poll(() => savedHeight(first.page)).not.toBeNull();
       await splitter.press('Enter');
       await expect.poll(async () => Math.abs((await listHeight(first.page)) - initial)).toBeLessThanOrEqual(1);
@@ -691,7 +693,7 @@ test.describe('重なる錨の束の吹き出しと錨表の規模', () => {
     const { app, page } = await launchApp();
     try {
       await resizeViewport(page, 1280, 800);
-      // 1200 年の中に 12 個（月ごと）。系列は開始が厳密に増えていくので、同じ日には置けない。
+      // 1200 年の中に 12 個（月ごと）。系列は開始が厳密に単調増加するため、同じ日には置けない。
       await loadSyntheticAnchors(page, 12, { asAggregateChild: false, withinOneYear: 12 });
       // 歴史の錨は 1200 年から始まるので、0 年の一覧にはまだ出ない。
       await jumpToYear(page, 1200);
@@ -811,8 +813,9 @@ test.describe('時刻を動かした 1 コマ（設計書 §F.2 の最後の受�
         });
 
       /**
-       * 上限を超えたら、少し待って測り直し（計 3 回まで）、いちばん良い回の値を返す。他の Electron で混んでいる間は
-       * 1 回の測定が丸ごと遅くなり、中央値でも揺れが消えない。本当に遅くなった後退なら 3 回とも超える。
+       * 上限を超えたら、少し待って測り直し（計 3 回まで）、いちばん良い回の値を返す。他の Electron プロセスで
+       * 混んでいる間は 1 回の測定が丸ごと遅くなり、中央値でも揺れが消えない。本当に遅くなった性能後退なら 3 回とも
+       * 超える。
        */
       const measureWithin = async (limit: number): Promise<number> => {
         const attempts = [await measure()];
@@ -986,7 +989,7 @@ test.describe('地図の 3 部品・目盛り・読み取り', () => {
         'none',
       );
       expect(await page.getByTestId('rail-edit-time-note').count()).toBe(0);
-      // 観測用の値が画面と違うと、検査は通るのに画面は違うことが起きる。
+      // 観測用の値と画面が異なると、検査は通るのに画面の表示が異なることが起きる。
       const badge = (await page.getByTestId('timeline-current').textContent()) ?? '';
       expect(await page.getByTestId('app-edit-time').textContent()).toBe(badge);
       expect((await railView(page)).editTime).toBe(badge);

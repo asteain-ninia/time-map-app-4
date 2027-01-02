@@ -47,7 +47,7 @@ interface Placed {
 async function placeFaces(page: Page, count: number, names: readonly string[]): Promise<Placed[]> {
   await enterEditMode(page);
   const box = await (async (): Promise<{ x: number; y: number; width: number; height: number }> => {
-    // 入力層は追加の道具を構えてからでないと出ないので、最初の 1 個で測る。
+    // 入力層は追加ツールを選択してからでないと表示されないので、最初の 1 個で測る。
     await page.getByTestId('tool-add.area').click();
     return addInputLayerBox(page);
   })();
@@ -168,7 +168,7 @@ test.describe('所属変更の 3 択（V6 / V7 / 中身 1・2・4）', () => {
       const clear = page.getByTestId('parent-clear');
       await expect(clear).toBeEnabled();
 
-      // 押すと **所属変更の板が独立の枝で開く**（保存ボタンでは親を変えない）。
+      // 押すと **所属変更のダイアログが独立の枝で開く**（保存ボタンでは親を変えない）。
       await clear.click();
       await expect(page.getByTestId('reparent-options-dialog')).toBeVisible();
       await expect(page.getByTestId('reparent-parent-none')).toBeChecked();
@@ -254,7 +254,7 @@ test.describe('地物の削除の 2 経路', () => {
       await selectInLedger(page, faces[0]!.id);
       await page.getByTestId('sidebar-tab-properties').click();
 
-      // 1 手目: 目立つ位置のボタン（畳んだ節の中ではない）。年が文言に入っている。
+      // 1 手目: 目立つ位置のボタン（折りたたまれた節の中ではない）。年が文言に入っている。
       const endHere = page.getByTestId('end-here');
       await expect(endHere).toBeVisible();
       await expect(endHere).toContainText('1500年で終了する');

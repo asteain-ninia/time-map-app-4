@@ -301,7 +301,7 @@ export type SpanPlan =
       readonly kind: 'widen';
       readonly span: TimeInterval;
       readonly directDomainId: FeatureId;
-      /** その年に直轄領の記録が無いとき、差し込む直轄領の記録そのもの。記録がある年は無い。 */
+      /** その年に直轄領の記録が無いとき、差し込む直轄領の記録そのもの。記録がある年には設定しない。 */
       readonly insertFeature?: LeafFeature;
       readonly shape: Shape;
       readonly vertices: readonly Vertex[];
@@ -1252,7 +1252,7 @@ export function carveLandFromParents(
   calendar: Calendar,
   avoidIds?: ReadonlySet<string>,
 ): readonly FeatureHistory[] {
-  // 消えた系列も数に入るが、編集の後に上位領域の下に居ないので、引く土地を作らない。
+  // 消えた系列も数に含まれるが、編集の後に上位領域の下に属さないので、差し引く土地を作らない。
   if (changedHistoryIds(before, after).length === 0) return after;
   const afterIndex = indexOf(after);
   const existedBefore = existenceIndexOf(before, calendar);

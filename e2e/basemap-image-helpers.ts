@@ -59,7 +59,7 @@ export async function stubImagePicker(app: ElectronApplication, path: string): P
   }, path);
 }
 
-/** 設定の板を開いて［差し替え］を押す（縦横比が 2:1 でなければ、縦横比の板が出る）。 */
+/** 設定のダイアログを開いて［差し替え］を押す（縦横比が 2:1 でなければ、縦横比のダイアログが出る）。 */
 export async function openSettingsAndReplace(page: Page): Promise<void> {
   await leaveViewMode(page);
   await page.getByTestId('menu-tools').click();

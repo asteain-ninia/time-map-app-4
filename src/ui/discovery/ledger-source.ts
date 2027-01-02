@@ -52,7 +52,7 @@ export function buildLedgerFeatures(input: {
   return out;
 }
 
-/** 表示名が 2 件以上ある名前を持つ地物の id（重複名の見分けが要るものだけ）。 */
+/** 表示名が重複している地物の id（重複名の見分けが要るものだけ）。 */
 export function duplicateNamedIds(features: readonly Feature[]): Set<FeatureId> {
   const counts = new Map<string, number>();
   for (const f of features) {

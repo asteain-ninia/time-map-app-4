@@ -377,8 +377,9 @@ export function simplifyRing(ring: GeoRing, toleranceDeg: number): GeoRing {
     const [start, end] = stack.pop()!;
     if (end <= start + 1) continue;
     if (budget < end - start - 1) {
-      // 未検査の区間は、距離だけで一度通って間引く。省いた点は直前の残す点から tol 以内。
-      // 次の残す点までの最後の元の辺と、間引いた辺を同じ割合でたどれば、逆向きの距離も tol 以内。
+      // 未検査の区間は、距離の判定だけで 1 回走査して間引く。省いた点は直前の残した点から tol
+      // 以内に収まる。次の残した点までの最後の元の辺と、間引いた後の辺を同じ割合でたどれば、
+      // 逆向きの距離も tol 以内に収まる。
       let anchor = ring[start]!;
       for (let i = start + 1; i < end; i += 1) {
         const p = ring[i]!;

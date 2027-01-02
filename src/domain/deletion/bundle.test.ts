@@ -115,7 +115,7 @@ function deleteOrThrow(root: DomainProject, id: FeatureId): DomainProject {
   return { ...root, histories: out.histories };
 }
 
-/** 確定と同じ 1 本で削除した結果で数えた、削除の判定（画面の予告と同じ呼び方）。 */
+/** 確定時と同じ処理で削除した結果から算出した、削除の判定（画面の予告と同じ呼び出し方）。 */
 function verdictOfDeleting(histories: readonly FeatureHistory[], id: FeatureId): DeleteVerdict {
   const out = deleteFeatureFromHistories(histories, id, calendar);
   if (out === null) throw new Error('no-op deletion');
@@ -129,7 +129,7 @@ function existsIn(histories: readonly FeatureHistory[], id: string): string[] {
   );
 }
 
-/** 確定と同じ 1 本で削除した結果から数えた、対象のほかに居なくなる集約地物。 */
+/** 確定時と同じ処理で削除した結果から算出した、対象のほかに消える集約地物。 */
 function cascadeOfDeleting(histories: readonly FeatureHistory[], id: FeatureId): DeletionCascade {
   const out = deleteFeatureFromHistories(histories, id, calendar);
   if (out === null) throw new Error('no-op deletion');
@@ -229,7 +229,8 @@ describe('削除は「その時刻の全系列の束」で掃除する', () => {
 
   it('外の集約地物へ移した子は、元の集約地物を消しても行き先の子のまま残る', () => {
     const moved = moveAB(nestedRoot(), parentExisting(fid('Q')));
-    // 前提: 移した子は自分の系列を持ち、Q の錨には居ない（Q は錨 1 枚だけ見ると空に見える形）。
+    // 前提: 移動した子は独自の系列を持ち、Q の歴史の錨には含まれない（Q は歴史の錨を 1 件だけ見ると
+    // 空に見える構成）。
     expect(moved.histories.some((h) => h.featureId === fid('a'))).toBe(true);
     expect(parentAt(moved.histories, fid('a'), MOVE_YEAR)).toBe(fid('Q'));
 
@@ -506,7 +507,7 @@ describe('B361: 同じ持ち主の系列が 2 本あるとき、削除の判定�
       history('Z', [{ year: 1000, features: [z.feature], vertices: z.vertices }]),
     ];
     const [slice] = existingSlicesAtStarts(histories, calendar);
-    // 判定の世界は先の系列だけ（P は数えられる下位領域が居ないので存在しない）。
+    // 判定対象は先の系列だけ（P は数えられる下位領域が無いため存在しない）。
     expect(slice?.features.map((f) => f.id)).toEqual([fid('c'), fid('Z')]);
     expect([...(slice?.absentIds ?? [])]).toEqual([fid('P')]);
   });

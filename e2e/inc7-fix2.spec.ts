@@ -126,7 +126,7 @@ test.describe('A-1 — 集約地物を終わらせても、子が後の年に移
       await markRow(page, OUTSIDER_NAME, OUTSIDER_ID);
       await moveMarkedInto(page, PARENT_ID);
       expect(await parentOf(page, OUTSIDER_NAME, OUTSIDER_ID)).toBe(PARENT_NAME);
-      // 1200 年に外の国を終わらせ（子が居ないので板は出ない）、1500 年に親を終わらせる。
+      // 1200 年に外の国を終了させ（子がいないのでダイアログは出ない）、1500 年に親を終了させる。
       await jumpToYear(page, 1200);
       await endHere(page, OUTSIDER_NAME, OUTSIDER_ID);
       await jumpToYear(page, 1500);
@@ -163,7 +163,7 @@ test.describe('B-6 — 印から来た対象でも、Escape を連打すれば�
       // 2 回目: 選択が外れる。
       await page.keyboard.press('Escape');
       await expect(page.getByTestId('app-active-feature')).toHaveText('');
-      // 3 回目: 道具を降りる。印は一覧に残り、そのことと外し方を状態行が言う。
+      // 3 回目: ツールを終了する。印は一覧に残り、その旨と外し方が状態行に表示される。
       await page.keyboard.press('Escape');
       await expect(page.getByTestId('app-active-tool')).not.toHaveText('edit.reparent');
       await expect(page.getByTestId('statusbar-result')).toContainText('1 件');
@@ -247,7 +247,8 @@ test.describe('B-10 — 終わらせた年に、選択を保ったまま「○�
       await expect(page.getByTestId('property-guidance')).toHaveCount(0);
       // 見出しは「まだ」ではなく、終わっていると言う。
       await expect(page.getByTestId('rail-edit-time-badge')).toContainText('終了');
-      // 0 年にしか節目が無い案内文は、終わりのある系列には出さない（終端の印を隠さない）。
+      // 「0 年にしか節目がない」という案内文は、終了年のある系列には出さない（終端の印を
+      // 隠さないため）。
       await expect(page.locator('[data-testid="anchor-lane-empty"][data-kind="only-origin"]')).toHaveCount(0);
 
       // 前の年では居て、「1500年で終わります」と言う。
@@ -276,7 +277,8 @@ test.describe('D5 — 集約地物の下位領域でレールの「この年に�
       const menu = page.getByTestId('context-menu');
       await menu.locator('[data-rail-item="createAnchorHere"]').click();
       await expect.poll(async () => (await projectStats(page)).anchorCount).toBe(before + 1);
-      // 全体で 1 本増え、それが下位領域自身の歴史の錨に増えた（上位領域の歴史の錨には増えない）。
+      // 全体で 1 本増え、それは下位領域自身の歴史の錨に追加された（上位領域の歴史の錨には
+      // 増えない）。
       await expect.poll(async () => (await railLaneStats(page)).anchorCount).toBe(2);
       await expect(page.getByTestId('statusbar-result')).toContainText('移動しました');
     } finally {
@@ -295,7 +297,8 @@ test.describe('A-4 — 年をまたぐ所属の食い違いは、保存を止め
       await jumpToYear(page, 1000);
       await revealRow(page, PARENT_NAME, PARENT_ID);
 
-      // Ctrl+S → 止めずに聞く板。理由は名前と年で言い、次に開いたときに何をするかも言う。
+      // Ctrl+S → 保存を止めずに確認するダイアログが出る。理由は名前と年で示し、次に開いたときの
+      // 処理内容も表示する。
       await blurToLedger(page);
       await page.keyboard.press('Control+s');
       const dialog = page.getByTestId('pre-save-dialog');
@@ -318,7 +321,7 @@ test.describe('A-4 — 年をまたぐ所属の食い違いは、保存を止め
       await expect(page.getByTestId('statusbar-result')).toContainText('保存しました');
       expect(existsSync(savePath)).toBe(true);
 
-      // 開き直す → 修復の板の各行の先頭（既定）を選んで適用 → 記録は消えていない。
+      // 開き直す → 修復ダイアログの各行の先頭（既定）を選んで適用 → 記録は消えていない。
       expect(await reopenWithDefaultRepairs(page, savePath)).toBe('loaded');
       await enterEditMode(page);
       await jumpToYear(page, 1100);

@@ -29,8 +29,8 @@ async function readCamera(page: Page): Promise<string> {
 }
 
 /**
- * 視点が落ち着く（同じ値が 2 回続く）まで待って、その値を返す。固定の待ち時間では、並列で動かしたときだけ
- * 間に合わないことがある。
+ * 視点が安定する（同じ値が 2 回続く）まで待って、その値を返す。固定の待ち時間では、並列実行時だけ間に
+ * 合わないことがある。
  */
 async function settledCamera(page: Page): Promise<string> {
   let prev = await readCamera(page);
@@ -174,7 +174,8 @@ test.describe('右パネルの 2 区画・台帳', () => {
     }
   });
 
-  // 選択で区画の大きさが変わると、ダブルクリックの 2 回目が境界に当たって、その場の編集が開かない。
+  // 選択によって区画の大きさが変わると、ダブルクリックの 2 回目が境界に当たり、インライン編集が
+  // 開かない。
   test('K-3: 地物を選んでも、右パネルの 2 区画の矩形が動かない', async () => {
     test.setTimeout(120_000);
     const { app, page } = await launchApp();
@@ -262,7 +263,8 @@ test.describe('右パネルの 2 区画・台帳', () => {
       expect(await ledgerDomRows(page)).toBeLessThanOrEqual(20);
       expect(await ledgerDomRows(page)).toBeGreaterThan(0);
 
-      // 行の実際の高さが 28px からずれていると（28.8px など）、5,000 行で 4,000px ぶん積み上がり、最後の行に届かない。
+      // 行の実際の高さが 28px からずれていると（28.8px など）、5,000 行で誤差が 4,000px 分累積し、最後の行に
+      // 届かない。
       await page.getByTestId('ledger-scroller').evaluate((el) => {
         el.scrollTop = el.scrollHeight;
       });
@@ -313,8 +315,8 @@ test.describe('右パネルの 2 区画・台帳', () => {
     try {
       await loadSyntheticProject(page, 10);
       await enterEditMode(page);
-      // 先頭の行を使う。仮想スクロールなので、見えていない行を掴むと、Playwright の自動スクロールと行の作り直しが
-      // 競って不安定になる。
+      // 先頭の行を使う。仮想スクロールなので、見えていない行を指定すると、Playwright の自動スクロールと行の
+      // 再生成が競合して不安定になる。
       const row = page.getByTestId('feature-list-item-syn-0000');
       await row.dblclick();
       const input = page.getByTestId('ledger-name-input-syn-0000');
@@ -330,7 +332,7 @@ test.describe('右パネルの 2 区画・台帳', () => {
     }
   });
 
-  // 選択だけでなく、折りたたまれた上位領域の下の行も一覧に出ることを通しで見る。
+  // 選択だけでなく、折りたたまれた上位領域の下の行も一覧に出ることを一連の操作で確認する。
   test('V3 の 3 手: Ctrl+P で選ぶと、一覧に行が出て素性欄にも出る', async () => {
     test.setTimeout(120_000);
     const { app, page } = await launchApp();
@@ -455,8 +457,9 @@ test.describe('右パネルの 2 区画・台帳', () => {
     }
   });
 
-  // 歴史の錨が無い年では、保存列に説明文とボタン 2 つが加わって高くなる。本文がそのぶん狭くなっても、名前欄を
-  // マウスで押せることを、欄の真ん中の `elementFromPoint` で確かめる。`force: true` で押すと、覆われていても通る。
+  // 歴史の錨が無い年では、保存列に説明文とボタン 2 つが加わって高くなる。本文がその分狭くなっても、名前欄を
+  // マウスで押せることを、欄の中央の `elementFromPoint` で確かめる。`force: true` で押すと、他の要素に
+  // 覆われていても通ってしまう。
   test('錨の無い年で保存列が育っても、名前欄は本文の中に出て押せる（1280×800 / 1366×768 / 800×600）', async () => {
     test.setTimeout(180_000);
     const { app, page } = await launchApp();
@@ -553,8 +556,8 @@ test.describe('右パネルの 2 区画・台帳', () => {
     }
   });
 
-  // 一覧の枠の `onKeyDown` は中の入力欄からのキーも受けるので、入力欄の Home などを横取りすると、焦点が一覧へ飛び、
-  // 編集中の文字が消える。
+  // 一覧の枠の `onKeyDown` は中の入力欄のキーイベントも受け取るため、入力欄の Home などを横取りすると、フォーカスが
+  // 一覧へ移り、編集中の文字が消える。
   test('一覧の中の入力欄で Home/End/矢印を押しても、焦点も打ちかけも奪われない', async () => {
     test.setTimeout(120_000);
     const { app, page } = await launchApp();
@@ -587,7 +590,8 @@ test.describe('右パネルの 2 区画・台帳', () => {
     }
   });
 
-  // 名前欄の Enter は保存するだけで、焦点は残る。焦点が入力欄にあるだけで Ctrl+Z を止めると、何も起きない。
+  // 名前欄の Enter は保存するだけで、フォーカスは残る。フォーカスが入力欄にあるだけで Ctrl+Z を
+  // 無効にすると、何も起きない。
   test('名前欄に焦点を残したまま Ctrl+Z が効く（Enter で保存した直後）', async () => {
     test.setTimeout(120_000);
     const { app, page } = await launchApp();
@@ -616,18 +620,19 @@ test.describe('右パネルの 2 区画・台帳', () => {
     const { app, page } = await launchApp();
     try {
       await loadSyntheticProject(page, 30);
-      // 離れた地物を選んで視点を動かしておく。仮想スクロールなので、遠い番号の行は DOM に無くて掴めない。
+      // 離れた地物を選んで視点を動かしておく。仮想スクロールなので、遠い番号の行は DOM に無く
+      // 取得できない。
       await page.getByTestId('feature-list-item-syn-0003').click();
       await expect(page.getByTestId('app-active-feature')).toHaveText('syn-0003');
       const before = await settledCamera(page);
 
-      // syn-0000 を隠す（合成データは 3.5 度ごとに並ぶので、0003 とは離れている）。隠せたことは状態行の件数で見る。
-      // 👁 を押すと状態行が 1 行増えて一覧が縮むので、行が DOM から外れることがある。
+      // syn-0000 を隠す（合成データは 3.5 度ごとに並ぶので、0003 とは離れている）。隠せたことは状態行の件数で
+      // 確認する。👁 を押すと状態行が 1 行増えて一覧が縮むので、行が DOM から外れることがある。
       await page.getByTestId('ledger-eye-syn-0000').click();
       await expect(page.getByTestId('ledger-footer')).toContainText('（うち 1 件は非表示）');
 
-      // 「検索して移動」から選ぶ。隠した直後は行が組み直されるので、行を押しにいくと、押す前に要素が消えることがある。
-      // どちらから選んでも `onFocusFeatureCamera` を通る。
+      // 「検索して移動」から選ぶ。隠した直後は行が組み直されるので、行をクリックしようとすると、押す前に要素が
+      // 消えることがある。どちらから選んでも `onFocusFeatureCamera` を通る。
       await page.keyboard.press('Control+p');
       await expect(page.getByTestId('jump-palette')).toBeVisible();
       await page.getByTestId('jump-palette-input').fill('合成地物0000');

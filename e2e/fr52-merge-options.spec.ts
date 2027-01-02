@@ -68,7 +68,8 @@ test.describe('FR-52 — 結合の上位領域・属性継承元を選ぶダイ�
       // Screenshot the open dialog (the whole point of FR-52).
       await page.screenshot({ path: resolve(shotDir, 'fr52-merge-options.png') });
 
-      // B1334: 狭い窓でも所属変更と同じ欄が出て、結合対象は新規上位領域の所属先にできない。
+      // B1334: 狭いウィンドウでも所属変更と同じ欄が表示され、結合対象は新規上位領域の
+      // 所属先にできない。
       await page.setViewportSize({ width: 800, height: 600 });
       await page.getByTestId('merge-parent-create').click();
       const parentName = page.getByTestId('merge-parent-create-name');

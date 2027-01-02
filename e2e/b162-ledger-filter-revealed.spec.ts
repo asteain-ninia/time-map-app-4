@@ -86,7 +86,7 @@ test('一覧で選んだあと絞り込みを変えても、見せるために�
     await expectRowsToSettleOn(page, [SYNTHETIC_NEST_PARENT_ID, childId(1)]);
     await expect(page.getByTestId('unified-list-selection-outside-filter')).toHaveCount(0);
 
-    // どれにも当たらない語でも、選んでいる行は残り、当たるものが無いことも言う。
+    // どれにも当たらない語でも、選んでいる行は残り、当たるものが無いことも表示する。
     await filter.fill('どこにも無い名前');
     await expectRowsToSettleOn(page, [SYNTHETIC_NEST_PARENT_ID, childId(1)]);
     await expect(page.getByTestId('unified-list-no-match')).toBeVisible();

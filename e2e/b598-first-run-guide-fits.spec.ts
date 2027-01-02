@@ -42,7 +42,7 @@ for (const size of [
       expect(overlaps(box, lock), `${label}: 案内が編集ロックに重なっている`).toBe(false);
       expect(await frontAtCenter(page.getByTestId('mode-view')), `${label}: 編集ロックが覆われている`).toBe(true);
 
-      // 手順は案内の中で最後まで読める（入り切らないときは、手順だけを巻き取る）。
+      // 手順は案内の中で最後まで読める（収まりきらないときは、手順だけをスクロールする）。
       const steps = guide.locator('ol');
       if (size.height === 600) {
         // いちばん低いウィンドウでは手順が収まらない。収まっていると、下のスクロールの確認は何も

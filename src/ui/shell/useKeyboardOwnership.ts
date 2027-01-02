@@ -57,12 +57,12 @@ const HISTORY_AND_SAVE_WHILE_NO_UNDO_POINT: ReadonlySet<CommandId> = new Set<Com
   COMMAND_ID.EditRedo,
 ]);
 
-/** 道具が対象を掴んでいる間、打ちかけの無い欄でも通さないコマンド。 */
+/** ツールが対象を保持している間、入力途中の内容がない欄でも実行させないコマンド。 */
 const BLOCKED_WHILE_TOOL_OWNS_KEYBOARD: ReadonlySet<CommandId> = new Set<CommandId>([
   COMMAND_ID.EditCreateAnchorHere,
 ]);
 
-/** 道具が戻す点を持っている間、打ちかけの無い欄でも通さないコマンド。 */
+/** ツールが戻せる点を持っている間、入力途中の内容がない欄でも実行させないコマンド。 */
 const BLOCKED_WHILE_TOOL_HOLDS_UNDO_POINT: ReadonlySet<CommandId> = new Set<CommandId>([
   ...BLOCKED_WHILE_TOOL_OWNS_KEYBOARD,
   COMMAND_ID.EditUndo,

@@ -16,7 +16,8 @@ import {
 } from 'playwright';
 import { expect } from '@playwright/test';
 
-// ツールの一覧は実装から引く。spec に手で並べると、ツールを足したときに検査の対象が減ったまま緑で通る。
+// ツールの一覧は実装から取得する。spec に手動で列挙すると、ツールを追加したときに検査対象が漏れたまま
+// テストが成功してしまう。
 import { ALL_TOOLS } from '../src/ui/shell/tools';
 import type { E2eHarnessActions, LoadProjectOutcome } from '../src/ui/e2e/harness';
 import type { LeafReport, LeafReportQuery } from '../src/ui/e2e/leaf-report';
@@ -87,8 +88,9 @@ function forgetSidebarSplit(): void {
 /** ビルド済みのアプリを画面に出さずに（`E2E_TEST=1`）起動し、最初のウィンドウが使えるようになってから返す。 */
 export async function launchApp(options: LaunchOptions = {}): Promise<LaunchedApp> {
   // 初回起動のガイドは既定の設定では起動するたびに出るので、ここで閉じる。spec ごとに閉じる形だと、閉じ忘れた
-  // spec で操作がガイドに遮られる。「今後表示しない」ではなく「閉じる」を押すのは、設定を書くと設定を確認する
-  // 検査に影響するため。起動の使い回しは E2E_LAUNCH_MODE を指定したときだけ（e2e/shared-launch.ts）。
+  // spec で操作がガイドに遮られる。「今後表示しない」ではなく「閉じる」を押すのは、設定を書き換えると設定を
+  // 確認する検査に影響するため。起動の使い回しは E2E_LAUNCH_MODE を指定したときだけ行う
+  // （e2e/shared-launch.ts）。
   const childEnv = childEnvFor(options);
   if (launchMode() === 'fresh') {
     const launched = await startElectron(options, childEnv);
@@ -227,8 +229,9 @@ export async function dismissFirstRunGuide(page: Page): Promise<void> {
 }
 
 /**
- * 地物の削除の確認が出ていたら「削除」を押す。Delete キー・右クリックの「削除」・右サイドバーのボタンの
- * どれも同じ確認を通る。頂点の削除の確認は別の画面なので、{@link confirmVertexDelete} で受ける。
+ * 地物の削除の確認ダイアログが出ていたら「削除」を押す。Delete キー・右クリックの「削除」・右
+ * サイドバーのボタンのどれも同じ確認画面を通る。頂点の削除の確認は別の画面なので、
+ * {@link confirmVertexDelete} で処理する。
  */
 export async function confirmDeleteIfAsked(page: Page): Promise<void> {
   const impact = page.getByTestId('delete-impact-confirm');
@@ -244,7 +247,7 @@ export async function confirmDeleteIfAsked(page: Page): Promise<void> {
   await expect(confirm).toHaveCount(0);
 }
 
-/** 下書きを破棄するかの確認が出ていないことを、少し待ってから確かめる（遅れて開くものも拾う）。 */
+/** 下書きを破棄するかの確認が出ていないことを、少し待ってから確かめる（遅れて開くものも検出する）。 */
 export async function expectNoBoard(page: Page): Promise<void> {
   await page.waitForTimeout(400);
   await expect(page.locator('[data-testid$="-draft-discard-confirm"]')).toHaveCount(0);
@@ -257,7 +260,10 @@ export async function pressOnMap(page: Page, chord: string): Promise<void> {
   await page.keyboard.press(chord);
 }
 
-/** 描画の領域の大きさを変えて、レイアウトが落ち着くまで待つ。本物の窓は変えない（変えるのは `resizeWindow`）。 */
+/**
+ * 描画領域の大きさを変えて、レイアウトが落ち着くまで待つ。実際のウィンドウの大きさは変えない（変えるのは
+ * `resizeWindow`）。
+ */
 export async function resizeViewport(page: Page, width: number, height: number): Promise<void> {
   await page.setViewportSize({ width, height });
   await page.waitForTimeout(150);
@@ -315,8 +321,8 @@ export async function leaveViewMode(page: Page): Promise<void> {
 }
 
 /**
- * 追加モードに入る（鍵を開けて面のツールを選ぶ）。既にいずれかの追加ツールを選んでいれば何もしない
- * （押し直すと下書きが捨てられる）。
+ * 追加モードに入る（編集のロックを解除して面のツールを選ぶ）。既にいずれかの追加ツールを
+ * 選んでいれば何もしない（押し直すと下書きが捨てられる）。
  */
 export async function enterAddMode(page: Page): Promise<void> {
   await leaveViewMode(page);
@@ -378,8 +384,8 @@ export async function targetSelectedFace(page: Page, tool: string, x: number, y:
 }
 
 /**
- * 「頂点」のツールを選ぶ（「選択」では頂点に当たらない）。鍵が閉じていれば開ける。ツールを替えても地物の選択は
- * 残るので、地物を選ぶ前でも後でも呼べる。
+ * 「頂点」ツールを選ぶ（「選択」では頂点を選択できない）。編集がロックされていれば解除する。ツールを替えても
+ * 地物の選択は残るので、地物を選ぶ前でも後でも呼べる。
  */
 export async function armVertexTool(page: Page): Promise<void> {
   await leaveViewMode(page);
@@ -398,7 +404,8 @@ export async function returnToViewMode(page: Page): Promise<boolean> {
   const lock = page.getByTestId('mode-view');
   if ((await lock.getAttribute('aria-pressed')) !== 'true') {
     await lock.click().catch(() => undefined);
-    // 確定できる点数まで打った下書きがあると、破棄するかを聞かれ、答えるまで鍵は閉じない。
+    // 確定できる点数まで入力した下書きがあると、破棄するかの確認が表示され、答えるまで編集は
+    // ロックされない。
     await answerDraftDiscardIfAsked(page, 'yes');
   }
   return page
@@ -410,7 +417,7 @@ export async function returnToViewMode(page: Page): Promise<boolean> {
     );
 }
 
-/** 探索用の spec が、見つけた異常を書き留める口。種類と中身を受け取り、投げない。 */
+/** 探索用の spec が、見つけた異常を記録するためのコールバック型。種類と詳細を受け取り、例外を投げない。 */
 export type RecordFinding = (kind: string, detail: string) => void;
 
 /** {@link returnToViewMode} と同じ。入力層が外れないときは、異常として書き留めて続ける。 */
@@ -421,8 +428,8 @@ export async function returnToViewModeRecording(page: Page, record: RecordFindin
 
 /**
  * 下書きを破棄するかの確認が出ていたら答える。確認は追加・分割・輪郭・穴あけの 4 ツールが同じ部品
- * （`shell/DraftDiscardConfirm`）で出すので、`data-testid` の末尾で拾う。ツールごとに分岐すると、
- * ツールを足したときにここへの足し忘れが起きる。
+ * （`shell/DraftDiscardConfirm`）で出すので、`data-testid` の末尾で判定する。ツールごとに
+ * 分岐すると、ツールを追加したときにここへの追加漏れが起きる。
  */
 export async function answerDraftDiscardIfAsked(
   page: Page,
@@ -512,7 +519,7 @@ export async function placeVertices(page: Page, points: ReadonlyArray<ScreenPoin
 export interface DrawFaceOptions {
   /**
    * 頂点を置いたあと、頂点数の表示（add-vertex-count）が一致することを確かめる（既定 true）。クリックが
-   * 1 つ抜けても「完了」は押せて形だけが変わるので、ここで落とす。
+   * 1 つ抜けても「完了」は押せて形だけが変わるので、ここで失敗させる。
    */
   readonly assertVertexCount?: boolean;
   /** 上位領域の選択欄（add-parent）で選ぶ項目の index。 */
@@ -549,7 +556,8 @@ export async function drawFace(
   }
   await page.getByTestId('add-save').click();
   if (!(opts.waitForSelection ?? true)) return '';
-  // 保存は 1 コマ遅れて走る。押した直後は前の選択が残っているので、入力欄が閉じる（保存が終わる）のを待って読む。
+  // 保存は 1 フレーム遅れて実行される。押した直後は前の選択が残っているので、入力欄が閉じる（保存が終わる）のを
+  // 待ってから読み取る。
   await expect(page.getByTestId('add-property-form')).toHaveCount(0);
   const activeFeature = page.getByTestId('app-active-feature');
   await expect(activeFeature).toHaveText(/\S/);
@@ -577,7 +585,7 @@ export async function commitSquareFace(
   return commitFace(page, squareCorners(cx, cy, half), opts);
 }
 
-/** 面を 1 つ確定しようとした結果（確定した・断られた・重なりの解決を求められた）。 */
+/** 面を 1 つ確定しようとした結果（確定した・拒否された・重なり解決が必要になった）。 */
 export type FaceOutcome = 'committed' | 'rejected' | 'conflict';
 
 /**
@@ -650,7 +658,7 @@ export async function tryCommitSquareFace(
     await page.getByTestId('add-name').fill(opts.name).catch(() => undefined);
   }
   await page.getByTestId('add-save').click();
-  // 保存は次のコマで走る。固定の待ち時間や前の選択を成功の根拠にしない。
+  // 保存は次のフレームで実行される。固定の待ち時間や前の選択を成功の根拠にしない。
   await expect(form).toHaveCount(0, { timeout: 8000 });
   if (await page.getByTestId('conflict-modal-root').isVisible()) return 'conflict';
   if (await rejected.isVisible()) {
@@ -701,8 +709,8 @@ export async function commitSquareFaceRecording(
     record('add-rejected', `add rejected before save: ${m}`);
   }
   await page.getByTestId('add-save').click();
-  // 保存は 1 コマ遅れて走る。入力欄が閉じる（確定したか、重なりの解決で止まった）のを待ってから、ダイアログの
-  // 有無を見る。
+  // 保存は 1 フレーム遅れて実行される。入力欄が閉じる（確定したか、重なりの解決で止まった）のを待ってから、
+  // ダイアログの有無を確認する。
   await page
     .getByTestId('add-property-form')
     .waitFor({ state: 'detached', timeout: 8000 })
@@ -716,8 +724,9 @@ export async function commitSquareFaceRecording(
 }
 
 /**
- * 見た目の探索で面を保存し、選択の印を読む。古い visual A/B と同じく、入力欄の閉鎖や重なりの
- * ダイアログを待たず、選択が空のままなら記録して続ける。厳密な確定を見張る手順とは混ぜない。
+ * 見た目の探索で面を保存し、選択の印を読み取る。古い visual A/B と同じく、入力欄が閉じることや
+ * 重なりのダイアログを待たず、選択が空のままなら記録して続ける。確定を厳密に確認する手順とは
+ * 混ぜない。
  */
 export async function commitVisualFaceRecording(
   page: Page,
@@ -894,8 +903,8 @@ export async function drag8(page: Page, from: { x: number; y: number }, dx: numb
 }
 
 /**
- * `target` を、スクロールする枠の中に丸ごと入って前面に出る位置まで動かす。端に半分かかっているだけだと、
- * Playwright が押す直前に自分で動かし直し、ここで決めた位置が変わる。
+ * `target` を、スクロール枠の中に丸ごと収まって前面に出る位置まで動かす。端に半分かかっているだけだと、
+ * Playwright がクリックの直前に自動で位置を動かし、ここで決めた位置が変わる。
  */
 async function bringToFront(target: Locator): Promise<void> {
   await target.evaluate((el) => {
@@ -970,8 +979,9 @@ export async function openPropertySection(page: Page, testId: string): Promise<v
     }
   }
   if (!clicked) {
-    // Playwright が押す直前に自分で動かすので、位置合わせと押し合って押せないことがある。これは検査の都合で、
-    // 不具合ではない。どのスクロール位置でも前面に出ないのは本物の不具合なので、ここで見分ける。
+    // Playwright がクリックの直前に自動でスクロールするため、ここでの位置合わせと競合して押せないことがある。
+    // これはテストの都合であり、不具合ではない。どのスクロール位置でも前面に出ない場合は本物の不具合なので、
+    // ここで見分ける。
     const probe = await summary.evaluate((el) => {
       let container: HTMLElement | null = el.parentElement;
       while (container !== null && container.scrollHeight <= container.clientHeight) {
@@ -1029,8 +1039,8 @@ export async function jumpToYear(page: Page, year: number): Promise<void> {
 }
 
 /**
- * 年の移動を頼むだけで、動いたことを確かめない。下書きがあると破棄の確認が出て、答えるまで年は動かないので、
- * そういう場面ではこちらを使う（`jumpToYear` は必ず失敗する）。
+ * 年の移動を要求するだけで、移動したことは確かめない。下書きがあると破棄の確認ダイアログが出て、応答するまで
+ * 年は移動しないので、そのような場面ではこちらを使う（`jumpToYear` は必ず失敗する）。
  */
 export async function requestYear(page: Page, year: number): Promise<void> {
   await jumpControls(page).year.fill(String(year));
@@ -1085,7 +1095,10 @@ export async function projectStats(page: Page): Promise<ProjectStats> {
   return callHarness(page, 'getProjectStats');
 }
 
-/** 見ている年の末端地物を id か名前で選び、中身をドメインの値で読む。件数やダイアログの文などの表示に頼らない。 */
+/**
+ * 表示中の年の末端地物を id か名前で選び、内容をドメインの値で読み取る。件数やダイアログの文などの表示には
+ * 頼らない。
+ */
 export async function leafReport(page: Page, query: LeafReportQuery): Promise<LeafReport> {
   return callHarness(page, 'getLeafReport', query);
 }
@@ -1150,8 +1163,8 @@ export async function loadSyntheticProject(page: Page, count: number): Promise<v
 export const ALL_TOOL_TESTIDS: readonly string[] = ALL_TOOLS.map((t) => `tool-${t}`);
 
 /**
- * 1 地物が `count` 個の歴史の錨を持つ合成データを載せる。`asAggregateChild`（既定 true）なら、その地物を
- * 集約地物の下位領域にする（下位領域も集約地物も自分の系列を持つ）。
+ * 1 地物が `count` 個の歴史の錨を持つ合成データを読み込む。`asAggregateChild`（既定 true）なら、その
+ * 地物を集約地物の下位領域にする（下位領域も集約地物も自分の系列を持つ）。
  */
 export async function loadSyntheticAnchors(
   page: Page,
@@ -1219,8 +1232,8 @@ export async function railMarkPositions(page: Page): Promise<readonly number[]> 
 }
 
 /**
- * 地図の中に常に置いてある部品。地図の点が入力層に届くことを見る走査で、覆ってよいものとして使う。走査の側に
- * 書き写すと、部品を足したときに検査だけが古いまま緑で通る。
+ * 地図の中に常に配置されている部品。地図上の点が入力層に届くことを確認するチェックで、覆ってもよい要素として
+ * 使う。チェック側に一覧を直接書くと、部品を追加したときにチェックだけが古いまま通過してしまう。
  */
 export const MAP_CELL_PARTS: readonly string[] = [
   'map-zoom-in',
@@ -1230,8 +1243,9 @@ export const MAP_CELL_PARTS: readonly string[] = [
 ];
 
 /**
- * 集約地物 1 件と、その下位領域 `childCount` 件の合成データを載せる。どれも自分の系列を持ち、歴史の錨は `years` の
- * 年に並ぶ。`leafParentFrom` を渡すと、その年から `years[0]` まで、集約地物は下位領域を持ったまま 1 枚の面になる。
+ * 集約地物 1 件と、その下位領域 `childCount` 件の合成データを読み込む。どれも自分の系列を持ち、歴史の錨は `years`
+ * の年に並ぶ。`leafParentFrom` を渡すと、その年から `years[0]` まで、集約地物は下位領域を持ったまま 1 枚の
+ * 面になる。
  */
 export async function loadSyntheticNested(
   page: Page,
@@ -1453,8 +1467,8 @@ export async function openVertexCandidatesOnTinySquare(
 }
 
 /**
- * 保存の前の確認を開く。1 枚の面のまま下位領域を持つ地物は、画面の編集では作れない（確定が集約地物と直轄領に
- * 作り替える）ので、合成データで直接載せてから Ctrl+S を押す。確認は行き先を決める前に出るので、保存の行き先の
+ * 保存前の確認を開く。1 枚の面のまま下位領域を持つ地物は、画面の編集では作れない（確定処理が集約地物と直轄領に
+ * 作り替える）ので、合成データで直接読み込んでから Ctrl+S を押す。確認は保存先を決める前に出るため、保存先の
  * 差し替えは要らない。
  */
 export async function openPreSaveBoard(page: Page): Promise<void> {
@@ -1538,7 +1552,7 @@ export async function readControlMetrics(
       const b = luminance(bg);
       return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
     };
-    /** 中の文字を持つ要素ごとのコントラスト比のいちばん低い値。入力欄は自分の値。 */
+    /** 内部に文字を持つ要素ごとのコントラスト比のうち、最も低い値。入力欄は自身の値を使う。 */
     const lowestContrast = (el: HTMLElement): number | null => {
       const tag = el.tagName.toLowerCase();
       if (tag === 'select' || tag === 'textarea' || tag === 'input') {
@@ -1565,7 +1579,7 @@ export async function readControlMetrics(
       }
       return o;
     };
-    // 縦に送れる欄の中でも、横にはみ出せば届かないので、向きを分けて見る。
+    // 縦にスクロールできる欄の中でも、横にはみ出せば届かないので、向きを分けて確認する。
     const inScroller = (el: Element): { x: boolean; y: boolean } => {
       let x = false;
       let y = false;
@@ -1688,8 +1702,8 @@ export async function confirmDraftProjectSwitch(
 }
 
 /**
- * 右サイドバーの入力を捨てる前の確認が画面を覆っていて、背後の部品を押せないことを確かめる。Playwright の `click` は
- * 部品が押せるようになるまで待ってタイムアウトするので、部品の中心で最前面にある要素で判定する。
+ * 右サイドバーの入力を破棄する前の確認が画面を覆っていて、背後の部品を押せないことを確かめる。Playwright の `click`
+ * は部品が押せるようになるまで待ってタイムアウトするので、部品の中心で最前面にある要素で判定する。
  */
 export async function expectCoveredByDraftConfirm(page: Page, behindTestId: string): Promise<void> {
   await expect(page.getByTestId('draft-discard-confirm')).toBeVisible();

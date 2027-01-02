@@ -27,7 +27,7 @@ import { detailLifetimeLabel } from './detail-lifetime';
 import { PROPERTY_STRINGS } from './messages';
 import { originText } from './origin-text';
 
-/** 画面に出す名前。名前が無ければ、内部の id ではなく「名前のない地物」と呼ぶ。 */
+/** 画面に表示する名前。名前がない場合は、内部の id ではなく「名前のない地物」とする。 */
 export function shownFeatureName(feature: Feature): string {
   return visibleFeatureName(feature) ?? PROPERTY_STRINGS.unnamedFeature;
 }

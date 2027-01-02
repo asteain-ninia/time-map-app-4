@@ -34,7 +34,7 @@ function addIndexed<K,V>(map: Map<K,V[]>, key: K, value: V): void {
   else held.push(value);
 }
 
-/** 根が不変である間だけ覚える。取り消し・読み込み・暦変更は別の根を引く。 */
+/** ルートが変わらない間だけ保持する。取り消し・読み込み・暦変更では別のルートになる。 */
 export function createOwnerSelectionCorrespondence(root: DomainProject, owner: FeatureId) {
   const calendar = getCalendar(root.settings.calendarId);
   const ownerRenames = (root.selectionRenames ?? []).filter(m=>m.ownerFeatureId===owner);

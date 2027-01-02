@@ -84,7 +84,7 @@ function locateInRing(point: WorldCoordinate, ring: GeoRing, bySign: boolean, ed
     const a = ring[i];
     const b = ring[j];
     if (a === undefined || b === undefined) continue;
-    // 点の緯度に掛からない辺は、点を載せも、またぎもしない。向きの計算は重いので先に飛ばす。
+    // 点の緯度にかからない辺は、点を通らず、またぎもしない。向きの計算は重いので先に飛ばす。
     if ((a.lat > point.lat && b.lat > point.lat) || (a.lat < point.lat && b.lat < point.lat)) continue;
     const side = cross(a, b, point);
     if (side === 0 && onSegmentBox(point, a, b)) {

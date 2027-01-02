@@ -156,7 +156,7 @@ export function rewrapRing(ring: readonly WorldCoordinate[]): WorldCoordinate[] 
   return ring.map((c) => normalizeCoordinate(c));
 }
 
-/** 隣との経度差の最大。先頭と末尾の間は見ない。テストで使う。頂点が 2 つ未満なら 0。 */
+/** 隣接する頂点間の経度差の最大値。先頭と末尾の間は対象外。テストで使う。頂点が 2 つ未満なら 0。 */
 export function maxAdjacentLonGap(ring: readonly WorldCoordinate[]): number {
   let max = 0;
   for (let i = 1; i < ring.length; i++) {

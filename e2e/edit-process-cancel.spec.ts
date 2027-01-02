@@ -14,7 +14,7 @@ import { FRESH_LAUNCH } from './shared-launch';
 /** 計算が画面へ譲り、進みの表示が出る長さになる、歴史の錨の数。 */
 const LONG = 8000;
 
-/** 進みの表示が一度でも描かれたかを、これから先の全部の描き替えで見る。 */
+/** 進捗表示が一度でも描画されたかを、以降のすべての再描画で確認する。 */
 async function watchProcess(page: Page): Promise<() => Promise<boolean>> {
   await page.evaluate(() => {
     document.body.dataset['processSeen'] = 'false';
@@ -38,7 +38,7 @@ for (const edit of EDITS) {
       const resume = await pauseCalculation(page);
       await edit.run(page);
       await expect(panel).toBeAttached({ timeout: 5_000 });
-      // 離した後にマウスを動かし、何も無い所を押しても、計算も選択も変わらない。
+      // 離した後にマウスを動かして何も無い所をクリックしても、計算も選択も変わらない。
       const empty = await worldToClient(page, { lon: 100, lat: 40 });
       await page.mouse.move(empty.x, empty.y, { steps: 3 });
       await page.mouse.click(empty.x, empty.y);
@@ -51,7 +51,7 @@ for (const edit of EDITS) {
       await expect(status).toContainText(PROCESS_PROGRESS_STRINGS.cancelledEdit);
       await expect(page.getByTestId('app-active-feature')).toHaveText('a');
       await resume();
-      // 残りの計算が最後まで走る形だと、この間に重なりの解決の画面が出る。
+      // 残りの計算が最後まで実行される状態だと、この間に重なりの解決の画面が表示される。
       await page.waitForTimeout(2_000);
       await expect(page.getByTestId('conflict-dialog')).toHaveCount(0);
       await expect(page.getByTestId('app-can-undo')).toHaveText('0');

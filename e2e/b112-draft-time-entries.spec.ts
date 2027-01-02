@@ -65,7 +65,7 @@ async function ringDraft(
   await expect(page.getByTestId(COUNT)).toHaveText(String(points.length));
 }
 
-/** 表示メニューの時間のコマンドを押す（鍵盤は道具が持っているので、メニューから）。 */
+/** 表示メニューの時間のコマンドを選ぶ（キーボード操作はツール側で使われるため、メニューから実行する）。 */
 async function viewMenu(page: Page, command: string): Promise<void> {
   await page.getByTestId('menu-view').click();
   await page.getByTestId('menu-items-view').locator(`[data-command="${command}"]`).click();
@@ -156,7 +156,8 @@ test.describe('B112 の入口 — 続きは年と一緒に走る', () => {
       const [mark1500] = await railMarkPositions(page);
       const menu = page.getByTestId('context-menu');
       const startFields = page.locator('[data-testid^="anchor-interval-start-"][data-testid$="-year"]');
-      // 右の窓は一覧を見ておく。欄を開く続きは素性のタブへ移すので、先に走ると分かる。
+      // 右のパネルは一覧タブを表示しておく。後続の欄を開く処理で素性のタブへ切り替わるため、先に
+      // 一覧を表示しておくと切り替わったことが分かる。
       const listTab = page.getByTestId('sidebar-tab-list');
       await listTab.click();
       await expect(listTab).toHaveAttribute('aria-pressed', 'true');
@@ -379,7 +380,7 @@ test.describe('B112 の入口 — 新規作成で手放したとは言わない�
     await expect(page.getByTestId(STATUS)).not.toContainText(APP_STRINGS.toolTargetGoneByTime);
   }
 
-  /** 1500 年に面を作って保存し（未保存の確認を出さない）、道具で掴んで点を打つ。 */
+  /** 1500 年に面を作って保存し（未保存の確認を出さない）、ツールを使って点を打つ。 */
   async function draftOnNewFace(page: Page, c: (typeof TOOLS)[number]): Promise<void> {
     await jumpToYear(page, 1500);
     const { cx, cy } = await commitOneFace(page);

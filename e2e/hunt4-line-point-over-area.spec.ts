@@ -79,7 +79,7 @@ test('1-1: 面の内側にある線・点を「頂点」の道具で引くと動
     const lineAfter = await committedVertices(page, lineId);
     expect(await movedUpPx(page, rightBefore, await rightAfter())).toBeGreaterThan(30);
 
-    // 線の辺の中点を引くと、頂点が 1 つ足される。中点は動かした後の線の真ん中。
+    // 線の辺の中点をドラッグすると、頂点が 1 つ追加される。中点は動かした後の線の真ん中。
     const [l, r] = [...lineAfter.values()].sort((p, q) => p.lon - q.lon) as [WorldPos, WorldPos];
     const mid = await worldToClient(page, { lon: (l.lon + r.lon) / 2, lat: (l.lat + r.lat) / 2 });
     await drag8(page, mid, 0, -40);

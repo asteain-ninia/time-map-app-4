@@ -26,9 +26,9 @@ const OWNER_NAME = 'デーレ共和国';
 async function selectFeatureByName(page: Page, name: string): Promise<void> {
   await page.getByTestId('sidebar-tab-list').click();
   await page.getByTestId('list-mode-current').click();
-  // 平（絞り込み結果を平らに見る）にしてから絞る。木のままだと、
-  // 一致した子へ辿り着く道を残すために **先祖の行も出る** ので、先頭の行が
-  // 「デーレ共和国」（親）になり、子を選んだつもりで親を選んでしまう。
+  // フラット表示（絞り込み結果を平らに表示する）にしてから絞り込む。ツリー表示のままだと、一致した
+  // 子へたどる経路を残すために **先祖の行も出る** ので、先頭の行が「デーレ共和国」（親）になり、
+  // 子を選んだつもりで親を選んでしまう。
   await page.getByTestId('list-shape-flat').click();
   await page.getByTestId('unified-list-filter').fill(name);
   const row = page.locator('[data-testid^="feature-list-item-"]').filter({ hasText: name }).first();
@@ -77,7 +77,8 @@ test.describe('実データのコピーで下位領域の改名と歴史の錨�
       await expect(page.getByTestId('save-message')).toHaveCount(0);
       await expect(page.getByTestId('statusbar-result')).toContainText('名前の変更');
 
-      // 錨が **1 本増えた**（アアウェン州自身の歴史に 1200 年の錨が立った。上位領域の歴史には立たない）。
+      // 歴史の錨が **1 本増えた**（アアウェン州自身の歴史に 1200 年の錨が追加された。上位領域の歴史には
+      // 追加されない）。
       const after = await projectStats(page);
       expect(after.anchorCount).toBe(before.anchorCount + 1);
       // 子の画面にも、その子に関わる錨として 1 行増えている。
@@ -98,7 +99,8 @@ test.describe('実データのコピーで下位領域の改名と歴史の錨�
       rmSync(workDir, { recursive: true, force: true });
     }
 
-    // 正準ファイルが 1 バイトも動いていないこと（コピーを開いた証。開発ガイド §5.48）。
+    // 正準ファイルが 1 バイトも変更されていないことを確認する（コピーを開いた証拠。開発ガイド §
+    // 5.48）。
     const canonicalAfter = statSync(canonicalPath);
     expect(canonicalAfter.size).toBe(canonicalBefore.size);
     expect(canonicalAfter.mtimeMs).toBe(canonicalBefore.mtimeMs);

@@ -300,7 +300,7 @@ export function createMountHitTest(options: MountHitTestOptions): MountHitTest {
   // 横切る形は、ここで止める。
   const editAccess = {
     getRoot: () => store.getState().domain,
-    // 重なりの解決で使う番号。無いと解決できない。後から入るので、呼ばれたときに読む。
+    // 重なりの解決で使う番号。ないと解決できない。後から設定されるため、呼ばれたときに参照する。
     nextVertexId: () => nextVertexIdRef.current!(),
     nextRingId: () => nextRingIdRef.current!(),
   };
@@ -374,7 +374,7 @@ export function createMountHitTest(options: MountHitTestOptions): MountHitTest {
     // 吸着距離（px）に、地図上の度数の上限を適用した半径。設定とズームは毎回取得する。
     snapDistancePx: () =>
       snapRadiusPx(store.getState().appSettings.snapDistancePx, ports.readCamera().camera.zoom),
-    // 頂点を 1 つ引いているときだけ呼ばれる。地物の移動には、滑りや吸着の対象になる点が無い。
+    // 頂点を 1 つドラッグしているときだけ呼ばれる。地物の移動には、滑りや吸着の対象になる点がない。
     neighboursAt: (preview, session) => neighboursQuery(preview, session),
     suppressedSnapTargets: (id, position, radius, project) => {
       const state = store.getState();

@@ -21,7 +21,7 @@ import {
 } from './helpers';
 import { savedManifest } from './saved-manifest';
 
-/** 「直接ジャンプ」の月を入れて飛ぶ。板が出る場面でも使うので、動いたことは確かめない。 */
+/** 「直接ジャンプ」に月を入力して移動する。ダイアログが出る場面でも使うため、移動したかどうかは確かめない。 */
 async function requestMonth(page: Page, month: number): Promise<void> {
   const field = page.getByLabel(RAIL_STRINGS.jumpFieldMonthLabel(RAIL_STRINGS.jumpFieldTitle), { exact: true });
   if (!(await field.isVisible())) await page.getByTestId('rail-ymd-button').click();
@@ -71,7 +71,7 @@ test.describe('B43 — 作図中に月だけが動いても、下書きを次の
       await page.getByTestId('add-draft-discard-yes').click();
       await expect(page.getByTestId('timeline-current')).toHaveText('1500年9月');
 
-      // 捨てたあとで同じ場所に打っても、記録に 9 月の別の地物の頂点は持ち込まれていない。
+      // 破棄したあとで同じ場所に打っても、保存データに 9 月の別の地物の頂点は持ち込まれていない。
       await page.keyboard.press('Control+s');
       await expect(page.getByTestId('statusbar-result')).toContainText('保存しました');
       const manifest = savedManifest(target) as { histories: readonly { featureId: string }[] };

@@ -118,8 +118,8 @@ test.describe('所属変更と歴史の錨の記録の置き場', () => {
       const endHere = page.getByTestId('end-here');
       await expect(endHere).toBeEnabled();
       await endHere.click();
-      // 押す前に影響の板が出る。子が居る集約地物なので、下位領域が
-      // この年から最上位になることを見せてから確定する。
+      // 押す前に影響ダイアログが出る。子がいる集約地物なので、下位領域がこの年から
+      // 最上位になることを表示してから確定する。
       await expect(page.getByTestId('end-here-impact-promoted')).toContainText(
         `${String(CHILD_COUNT)} 件`,
       );

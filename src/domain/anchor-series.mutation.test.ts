@@ -201,8 +201,8 @@ describe('並びの壊れた系列での隣の錨の選び方', () => {
   });
 
   it('setEnd: 次の錨は、始まりが最も古いもので、並びの順ではない', () => {
-    // 並びは [100 年, 300 年, 200 年]。100 年の錨の終わりを 250 年にすると、
-    // 次の 200 年の錨の中に入るので断られる。
+    // 並びは [100 年, 300 年, 200 年]。100 年の歴史の錨の終了年を 250 年にすると、次の 200 年の
+    // 歴史の錨の期間に含まれるため拒否される。
     const s: AnchorSeries = { entries: [entry(1, 100, null), entry(3, 300, null), entry(2, 200, null)] };
     const res = setEnd(s, s.entries[0]!.anchor.id, timePointYear(250), cal);
     expect(res).toEqual({ ok: false, reason: { code: 'endBeyondNextEnd' } });

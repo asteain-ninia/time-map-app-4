@@ -40,7 +40,7 @@ test.describe('状態行の 5 枠と、アプリバーの素性（設計書 §C.
         '未保存（自動保存は待機中）',
       );
 
-      // 状態行そのものは 28px 固定（端末の表示倍率で端数が出るので丸めて比べる）。
+      // ステータスバーそのものは 28px 固定（端末の表示倍率で端数が出るので丸めて比較する）。
       const statusBox = (await page.getByTestId('statusbar').boundingBox())!;
       expect(Math.round(statusBox.height)).toBe(28);
 
@@ -71,8 +71,8 @@ test.describe('状態行の 5 枠と、アプリバーの素性（設計書 §C.
       const undo = page.getByTestId('statusbar-undo');
       await expect(undo).toHaveText(/^元に戻せます: [^a-z]+（Ctrl\+Z）$/);
 
-      // 履歴が空になるまで取り消すと「不可」へ戻る。面を 1 つ描いて保存すると 2 手ぶん積むので、1 回では空にならない。
-      // 追加のツールを選んだままだと全体の Ctrl+Z が止まるので、先に編集モードへ移る。
+      // 履歴が空になるまで取り消すと「不可」へ戻る。面を 1 つ描いて保存すると履歴に 2 件積まれるので、1 回では
+      // 空にならない。追加ツールを選んだままだと全体の Ctrl+Z が無効になるので、先に編集モードへ移る。
       await enterEditMode(page);
       await expect(async () => {
         await page.keyboard.press('Control+z');
@@ -98,7 +98,8 @@ test.describe('状態行の 5 枠と、アプリバーの素性（設計書 §C.
       await expect(page.getByTestId('save-message')).toHaveCount(0);
       const expected = `元に戻せます: 南ケナ州の${COMMAND_LABEL_TEXT.editName}（Ctrl+Z）`;
       await expect(undo).toHaveText(expected);
-      // 空きがあれば枠を伸ばして全文を出す。狭い窓では省略し、全文は指し示すと読める（B597）。
+      // スペースがあれば枠を伸ばして全文を表示する。狭いウィンドウでは省略し、マウスカーソルを
+      // 合わせると全文が読める（B597）。
       await expect(undo).toHaveAttribute('title', expected);
       const clipped = (): Promise<{ overflow: string; cut: boolean }> =>
         undo.locator('span').evaluate((e) => ({
@@ -111,7 +112,8 @@ test.describe('状態行の 5 枠と、アプリバーの素性（設計書 §C.
       await expect.poll(clipped).toEqual({ overflow: 'ellipsis', cut: true });
       await page.setViewportSize({ width: 1366, height: 768 });
 
-      // 取り消すと、枠は **次に戻る操作** を言う（直前の結果の枠は戻した操作を言う）。
+      // 取り消すと、枠には **次に戻る操作** が表示される（直前の結果の枠には戻した操作が
+      // 表示される）。
       await page.getByTestId('map-input-layer').click({ position: { x: 5, y: 5 } });
       await page.keyboard.press('Control+z');
       await expect(page.getByTestId('statusbar-result')).toContainText(
@@ -133,7 +135,7 @@ test.describe('状態行の 5 枠と、アプリバーの素性（設計書 §C.
     const { app, page } = await launchApp({ extraEnv: { E2E_SAVE_AS_PATH: target } });
     try {
       await commitOneFace(page);
-      // 追加のツールを選んだままだと全体のショートカットが止まり、Ctrl+S が届かない。
+      // 追加のツールを選んだままだと全体のショートカットが無効になり、Ctrl+S が効かない。
       await enterEditMode(page);
       await expect(page.getByTestId('statusbar-last-saved')).toContainText('未保存');
       // 保存先が未確定のうちは自動保存も動けない（A4-a の静かな断り書き）。
@@ -142,7 +144,7 @@ test.describe('状態行の 5 枠と、アプリバーの素性（設計書 §C.
         'false',
       );
 
-      // 保存先が未確定なので Ctrl+S は「名前を付けて保存」へ落ちる（上書き確認は出ない）。
+      // 保存先が未確定なので、Ctrl+S は「名前を付けて保存」になる（上書き確認は出ない）。
       await page.keyboard.press('Control+s');
       await expect(page.getByTestId('overwrite-dialog')).toHaveCount(0);
 
@@ -153,7 +155,8 @@ test.describe('状態行の 5 枠と、アプリバーの素性（設計書 §C.
       await expect(page.getByTestId('app-identity-file')).toHaveText('e2e-save-as.gimoza');
       await expect(page.getByTestId('app-identity-dirty')).toHaveCount(0);
       expect(await page.title()).toBe('gimoza — e2e-save-as.gimoza');
-      // 利用者自身がネイティブダイアログで選んだ先なので「確認済み」= 自動保存が動ける（A7）。
+      // 利用者自身がネイティブダイアログで選んだ保存先なので、「確認済み」となり自動保存を
+      // 実行できる（A7）。
       await expect(page.getByTestId('statusbar-last-saved')).toHaveAttribute(
         'data-auto-save-armed',
         'true',
@@ -234,7 +237,7 @@ test.describe('実データのコピーを開いてから上書き保存する�
       await page.keyboard.press('Control+s');
       const dialog = page.getByTestId('overwrite-dialog');
       await expect(dialog).toBeVisible();
-      // 行き先の名前とフルパスが読める（同名ファイルの取り違えはパスでしか見分けられない）。
+      // 保存先の名前とフルパスを確認できる（同名ファイルの取り違えはパスでしか見分けられない）。
       await expect(page.getByTestId('overwrite-body')).toContainText(REAL_DATA_FILE);
       await expect(page.getByTestId('overwrite-path')).toContainText(workingCopy);
 

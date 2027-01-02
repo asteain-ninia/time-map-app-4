@@ -30,7 +30,7 @@ test.describe('本番相当の起動では E2E 専用の口が露出しない (P
     delete childEnv['ELECTRON_RUN_AS_NODE'];
     delete childEnv['E2E_TEST'];
     delete childEnv['SMOKE_TEST'];
-    // 描画だけオフスクリーンにする（投入口の旗は積まれない = 本番と同じ露出）。
+    // 描画だけオフスクリーンにする（テスト用の投入口のフラグは設定されない＝本番と同じ公開状態）。
     childEnv['E2E_OFFSCREEN'] = '1';
 
     const app = await electron.launch({

@@ -124,7 +124,10 @@ function anchorYears(root: DomainProject, owner: string): number[] {
     .series.entries.map((e) => e.start.year);
 }
 
-/** 国（集約）の下に州 A・州 B が居て、どれも 1000 年と 1500 年に錨を持つ。隣は州 B と頂点 s を共有する。 */
+/**
+ * 国（集約地物）の下に州 A・州 B があり、いずれも 1000 年と 1500 年に歴史の錨を持つ。隣の地物は州 B と頂点
+ * s を共有する。
+ */
 function nestedProject(): DomainProject {
   const country = createAggregateFeature(fid('国'), ATTRS, COLOR);
   const a = leaf('州A', '国', ['a0', 'a1', 'ab']);

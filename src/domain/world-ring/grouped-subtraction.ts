@@ -205,7 +205,7 @@ function rawAreaEquals(a: WorldArea, b: WorldArea): boolean {
     holes.every((hole, j) => rawRingEquals(hole, b[i]!.holes[j]!)));
 }
 
-/** 一回の同じ断面に限った差の覚え。次の入力が変わったら、その回の残りは一切使わない。 */
+/** 1回の同じ断面に限った差分のキャッシュ。次の入力が変わったら、その回の残りは一切使わない。 */
 export interface GroupedWorldCuts {
   readonly next: (subject: WorldArea, clip: WorldArea) => WorldSubtraction | undefined;
 }

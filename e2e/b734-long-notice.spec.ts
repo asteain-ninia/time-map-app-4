@@ -49,7 +49,7 @@ for (const size of [
       await expect(notice).toHaveCount(0);
       await page.mouse.click(center.x, center.y);
       await expect(text).toContainText(`ここは「${NAME}」の内側です`);
-      // 枠の中では切れている（切れていなければ、下の確認は何も見ていない）。
+      // 枠の中では切れている（切れていなければ、下の確認は何も検証していない）。
       expect(await text.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeGreaterThan(0);
 
       await expect(notice).toBeVisible();

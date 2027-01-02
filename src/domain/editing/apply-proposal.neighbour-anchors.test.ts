@@ -223,7 +223,10 @@ describe('結ぶ — 形の変わらない隣には錨を増やさない（B136�
   });
 });
 
-/** `[開始の年, 地物, 頂点]` を並べた履歴。終わりは次の錨の開始で、`end`・`firstEnd` で最後・最初の錨の終わりを変えられる。 */
+/**
+ * `[開始年, 地物, 頂点]` を並べた履歴。終了年は次の歴史の錨の開始年となり、`end`・`firstEnd` で最後・最初の歴史の錨の
+ * 終了年を変更できる。
+ */
 function historyOver(
   id: string,
   anchors: readonly (readonly [number, readonly Feature[], readonly Vertex[]])[],

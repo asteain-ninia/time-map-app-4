@@ -33,8 +33,8 @@ export interface TimelineBinding {
     options?: TimeMoveOptions,
   ) => void;
   /**
-   * 範囲の外なら断りの文、中なら null。`setCurrentTime` は黙って端へ寄せるので、動かす前にこれで
-   * 調べる。
+   * 範囲外なら断りのメッセージ、範囲内なら null。`setCurrentTime` は通知せず端へ寄せるため、動かす
+   * 前にこれで確認する。
    */
   readonly outOfRangeMessage: (point: TimePoint) => string | null;
 }

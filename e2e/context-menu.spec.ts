@@ -24,13 +24,13 @@ test.describe('fr96 — 右クリックメニューの本結線（動的項目 +
       // 頂点を相手にするのは「頂点」の道具（B114）。
       await armVertexTool(page);
 
-      // 実右クリックで頂点をヒット → promoteHit がその頂点を選択し、動的メニューが開く。
+      // 実際の右クリックで頂点にヒットすると、promoteHit がその頂点を選択し、動的メニューが開く。
       const [vx, vy] = corners[0]!;
       await page.mouse.click(vx, vy, { button: 'right' });
       const menu = page.getByTestId('context-menu');
       await expect(menu).toBeVisible();
-      // 頂点選択ありのメニューは「頂点を削除」を出す（「削除」= 地物全体は出さない —
-      // データ損失ガード, compose.deleteItemFor）。
+      // 頂点を選択しているときのメニューは「頂点を削除」を表示する（「削除」= 地物全体は表示しない
+      // — データ損失ガード, compose.deleteItemFor）。
       const deleteVertex = menu.locator('[data-item-kind="deleteVertex"]');
       await expect(deleteVertex).toBeVisible();
       await expect(deleteVertex).toHaveText('頂点を削除');
@@ -107,8 +107,8 @@ test.describe('fr96 — 右クリックメニューの本結線（動的項目 +
     }
   });
 
-  // メニューを開いているあいだに Ctrl+Z が効くと、メニューの対象そのものが取り消しで消えることがある。Escape は
-  // メニューが受け、選択は外れない。
+  // メニューを開いている間に Ctrl+Z が効くと、メニューの対象そのものが取り消しで消えることがある。Escape は
+  // メニューで処理され、選択は外れない。
   test('メニュー表示中の Ctrl+Z は不発（suspend）— 対象は残り EditProperties が正常動作', async () => {
     test.setTimeout(120_000);
     const { app, page } = await launchApp();
@@ -130,9 +130,9 @@ test.describe('fr96 — 右クリックメニューの本結線（動的項目 +
       await expect(page.getByTestId('app-can-undo')).toHaveText('1');
       await expect(menu).toBeVisible();
 
-      // そのまま EditProperties を発火（positive path: live 存在検証を通過し、
-      // 「選んだ地物」の区画へ寄せ + 対象選択）。
-      // 2 つの区画は同時に見えているので、印は `aria-selected` ではなく `aria-pressed`（押されているトグル）で表す。
+      // そのまま EditProperties を発火する（positive path: live 存在検証を通過し、「選んだ地物」の区画へ寄せて対象を
+      // 選択）。2 つの区画は同時に見えているので、選択状態は `aria-selected` ではなく `aria-pressed`（押されている
+      // トグル）で表す。
       await menu.locator('[data-item-kind="editProperties"]').click();
       await expect(menu).toHaveCount(0);
       await expect(page.getByTestId('app-active-feature')).toHaveText(faceId);

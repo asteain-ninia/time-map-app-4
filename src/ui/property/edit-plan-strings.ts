@@ -30,7 +30,7 @@ export const EDIT_PLAN_STRINGS = {
   /** この年に歴史の錨を作成（Ctrl+K）。 */
   createAnchorHereLabel: (year: string): string => `${year}に錨を作成`,
   createAnchorHereDisabledReason: (year: string): string => `${year}にはすでに歴史の錨があります。`,
-  /** 選んだまま存在しない年で押したとき。その年の姿が無いので写せない。 */
+  /** 選択したまま存在しない年で押したとき。その年の状態がないためコピーできない。 */
   createAnchorHereAbsent: (year: string): string =>
     `${year}にはこの地物は存在しないため、歴史の錨を作成できません。存在する年へ移動してから押してください。`,
   createAnchorHereChangedContext: '表示中の地物や時点が変更されたため、歴史の錨を作成しませんでした。',

@@ -98,7 +98,7 @@ test.describe('ツールチップの吹き出し（設計書 §H.2）', () => {
 
       // レールの右端を **越えて** 出ている＝枠に閉じ込められていない。
       expect(box.x + box.width).toBeGreaterThan(rail.x + rail.width);
-      // それでいて窓の外へは出ない（右端で切れたら読めないのは同じこと）。
+      // それでいてウィンドウの外へは出ない（右端で切れたら読めないのは同じこと）。
       expect(box.x).toBeGreaterThanOrEqual(0);
       expect(box.x + box.width).toBeLessThanOrEqual(viewport.width);
       expect(box.y).toBeGreaterThanOrEqual(0);

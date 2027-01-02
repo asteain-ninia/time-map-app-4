@@ -125,7 +125,7 @@ function* endsJoinedSteps(shape: GeoMultiPolygon): Generator<void, WorldArea | u
   return withoutPlacedPoints(joined.area, [shape]);
 }
 
-/** 普通の輪の両端をつなぎ、一周の輪郭になり、元の土地と過不足なく一致する場合だけ返す。 */
+/** 普通の輪の両端をつないだ結果、一周の輪郭になり、かつ元の土地と過不足なく一致する場合だけ返す。 */
 export function* joinedWorldAreaSteps(shape: GeoMultiPolygon): Generator<void, WorldArea | undefined, void> {
   // 角を削った後は、同じ位置に頂点がなくても東西の辺の途中が重なることがある。
   if (!commonLonFrame([shape]).wraps) return undefined;

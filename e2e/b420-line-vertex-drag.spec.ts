@@ -58,7 +58,7 @@ function writeLines(histories: ReturnType<typeof lineWithPoints>[]): string {
   return writeProjectFile('collapsed-line.gimoza', { histories });
 }
 
-// 現行形式で長さ 0 の辺を持つ材料を作り、吸着・削除・履歴・保存後の記録を確かめる。
+// 現行形式で長さ 0 の辺を持つテストデータを作り、吸着・削除・履歴・保存後のデータを確かめる。
 test('B420: 前から重なる線の端を同じ位置に吸着させ、別の線と共有できる', async () => {
   const path = writeLines([
     lineWithPoints('west', [[0, 0], [0, 0], [20, 0]]),

@@ -1,4 +1,5 @@
-// B522: 修復の一行を実機で選び直す。下見のCanvasを、独立に計算した局所カメラの位置で読む。
+// B522: 修復の 1 行を実機で選び直す。プレビューの Canvas を、独立に計算した局所カメラの位置で読み
+// 取る。
 import { expect, test, type Page } from '@playwright/test';
 import { createCoordinate } from '../src/domain/coordinate';
 import { history, leafTile } from '../src/domain/deletion/fixtures';

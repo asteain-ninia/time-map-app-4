@@ -291,7 +291,7 @@ export function visibleNameSeat(
         const { lo, hi } = bands[i]!;
         const mid = (lo + hi) / 2;
         if (mid <= lo || mid >= hi) continue;
-        // どの緯度に置いても字が覆う部分さえ入らなければ、この帯は丸ごと除ける。
+        // どの緯度に置いても文字が覆う部分さえ入らない場合、この帯は丸ごと除外できる。
         const bottom = hi - box.bottom;
         const top = lo - box.top;
         if (bottom < top) {

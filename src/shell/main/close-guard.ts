@@ -378,8 +378,8 @@ export function createCloseGuardHub(env: CloseGuardEnv): CloseGuardHub {
       }
       const entry = pending.get(id);
       if (entry === undefined) {
-        // 古い返事か、知らない id。OS の確認の画面を出している間は pending が残っているので、
-        // ここには来ない。
+        // 古い応答か、不明な id。OS の確認画面を表示している間は pending が残っているので、ここには
+        // 来ない。
         env.log(CLOSE_GUARD_LOG.staleVerdict);
         return;
       }

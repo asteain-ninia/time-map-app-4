@@ -102,7 +102,7 @@ export async function pauseCalculation(page: Page): Promise<() => Promise<void>>
   return () => page.evaluate(() => { window.dispatchEvent(new Event('e2e-resume-calculation')); });
 }
 
-/** 描きかけを持たない操作ごとの、重なりの解決の画面が出るまでの手順。 */
+/** 描きかけを持たない操作ごとに、重なりの解決画面が出るまでの手順を定義する。 */
 export const EDITS: readonly {
   readonly name: string;
   readonly year: number;

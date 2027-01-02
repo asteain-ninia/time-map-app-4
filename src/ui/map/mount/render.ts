@@ -110,7 +110,7 @@ export function createMountRender(options: MountRenderOptions): MountRender {
         s.filter,
       );
     },
-    // 面のラベルの基準は設定から読む。点と線の基準は設定に無いので、既定を使う。
+    // 面のラベルの基準は設定から読む。点と線の基準は設定にないので、既定値を使う。
     labelThresholds: () => ({
       ...DEFAULT_LABEL_THRESHOLDS,
       areaMinOccupancy:

@@ -377,10 +377,11 @@ function originalFlagsInRing(
 }
 
 /**
- * 後の錨の記録された座標と期間はそのまま: 輪ごとに、元の錨が参照する座標の並びは、修正後の錨が
- * 参照する座標の並びから「元に無い点（切り口として足された点）」を除いたものと同じ順で現れ、
- * 足された点はその錨の辺の上にある。元の点と足された点の見分けは輪ごとの並びで行う
- * （座標だけで見分けると、足された点が元の点と座標が同じときに 1 つ多く数える）。
+ * より新しい年の歴史の錨の記録された座標と期間はそのままにする。輪ごとに、元の歴史の錨が参照する
+ * 座標の並びは、修正後の歴史の錨が参照する座標の並びから「元に無い点（切り口として追加された点）」
+ * を除いたものと同じ順で現れ、追加された点はその歴史の錨の辺の上にある。元の点と追加された点の
+ * 見分けは輪ごとの並びで行う（座標だけで見分けると、追加された点が元の点と座標が同じときに 1 つ多く
+ * 数える）。
  */
 function assertLaterAnchorsKeepCoordinates(
   before: DomainProject,
@@ -389,7 +390,8 @@ function assertLaterAnchorsKeepCoordinates(
   ended: ReadonlySet<FeatureId> = new Set(),
 ): void {
   for (const hb of before.histories) {
-    // 結合で消える地物は、時間的飛び地を挟まない後の年の錨ごと終わる（B218）ので見ない。
+    // 結合で消える地物は、時間的飛び地を挟まないより新しい年の歴史の錨ごと終わる（B218）ので
+    // 対象外にする。
     if (ended.has(hb.featureId)) continue;
     const ha = after.histories.find((h) => h.featureId === hb.featureId);
     expect(ha).toBeDefined();

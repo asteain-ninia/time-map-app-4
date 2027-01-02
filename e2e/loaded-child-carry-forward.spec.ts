@@ -8,7 +8,7 @@ import { clickSidebarInFront, enterEditMode, jumpToYear, launchAppWithProject, p
 import { writeProjectFile } from './fixtures/project-file';
 
 test('読み込み時に独立した下位領域の名前を、後ろの本人の錨にだけ引き継ぐ', async () => {
-  // B58 より前の置き方: 下位領域二つの記録が親の錨に入っている。実データではなく合成の入力。
+  // B58 より前の形式: 下位領域 2 つの記録が親の錨に入っている。実データではなく合成データ。
   const a = leafTile('a', 0, 0, 10, 10, 'P');
   const b = leafTile('b', 10, 0, 10, 10, 'P');
   const path = writeProjectFile('children-in-parent.gimoza', {

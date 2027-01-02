@@ -24,7 +24,8 @@ test('設定の読み取りが遅れても、最初の案内を閉じてから�
     await expect(page.getByTestId('app-shell')).toBeVisible();
     await dismissFirstRunGuide(page);
 
-    // 画面の側の読み取りより後に頼んだ読み取りが返れば、案内は出るなら出ている。
+    // 画面側の読み取りより後に依頼した読み取りが返れば、案内が表示される条件ならすでに
+    // 表示されている。
     await page.evaluate(() =>
       (window as unknown as { timeMapApi: { readAppPrefs: () => Promise<unknown> } }).timeMapApi.readAppPrefs(),
     );

@@ -50,7 +50,7 @@ test.describe('A8 — 地物の削除は 3 経路とも同じ確認を通る', (
       await page.keyboard.press('Delete');
       const dialog = page.getByTestId(IMPACT);
       await expect(dialog).toBeVisible();
-      // 何を消すのかが分からない確認は確認の体をなさない。名前が見出しまで届く。
+      // 何を削除するのか分からない確認は機能しない。対象の名前が見出しに表示されることを確認する。
       await expect(page.getByTestId(`${IMPACT}-title`)).toContainText(FACE_NAME);
       // 何が一緒に消えるかも出る。
       await expect(page.getByTestId(`${IMPACT}-gone`)).toContainText('歴史の錨');

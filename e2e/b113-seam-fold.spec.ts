@@ -73,7 +73,7 @@ async function dragWorld(page: Page, from: WorldPos, to: WorldPos): Promise<void
   await page.mouse.up();
 }
 
-/** 描いた形（連続の経度へつないだもの）の経度の幅。継ぎ目で輪が割れると 300 度を超える。 */
+/** 描いた形（連続した経度へつないだもの）の経度の幅。継ぎ目で輪が分割されると 300 度を超える。 */
 async function drawnLonWidth(page: Page, id: string): Promise<number> {
   const shapes = await drawnShapes(page);
   const lons = (shapes[id] ?? []).flat(2).map((p) => p[0]!);
@@ -92,7 +92,7 @@ async function drawnLonWidth(page: Page, id: string): Promise<number> {
 
 const inRange = (lon: number): boolean => lon >= -180 && lon < 180;
 
-/** 継ぎ目の両側が窓に入るまで、地図の中央を軸に縮小する（経度 ±190° が地図の中に収まる）。 */
+/** 継ぎ目の両側が画面に入るまで、地図の中央を軸に縮小する（経度 ±190° が地図の中に収まる）。 */
 async function bringSeamIntoView(page: Page): Promise<void> {
   const box = (await page.getByTestId('map-input-layer').boundingBox())!;
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);

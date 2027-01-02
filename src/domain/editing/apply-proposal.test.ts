@@ -567,7 +567,7 @@ describe('applySplitProposal', () => {
 });
 
 describe('applyMergeProposal', () => {
-  // 錨が参照する全ての頂点 id を集める。store に無い id を参照すると、その参照は宙に浮く。
+  // 錨が参照する全ての頂点 id を集める。store に無い id を参照すると、参照先が見つからない。
   function citedVertexIds(features: readonly Feature[]): Set<string> {
     const cited = new Set<string>();
     for (const f of features) {
@@ -744,8 +744,8 @@ describe('applyMergeProposal', () => {
   });
 
   it('does NOT leak an unrelated feature\'s private vertices into the result history (第7波 divergence)', () => {
-    // 結合の入力に無関係な N が居ても、結果地物の store には N の頂点の写しを入れない。入れると、
-    // 後で N を動かした時に座標が食い違い、偽の VertexCoordinateDivergence が出る。
+    // 結合の入力に無関係な N が含まれていても、結果地物の store には N の頂点の写しを入れない。
+    // 入れると、後で N を動かした時に座標が食い違い、偽の VertexCoordinateDivergence が出る。
     const rectLeaf = (
       id: string,
       corners: readonly [number, number][],

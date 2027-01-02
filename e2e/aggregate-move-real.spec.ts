@@ -174,7 +174,7 @@ test.describe('実データの集約地物を［動かす］で引く', () => {
       );
       expect(await projectStats(page)).toEqual(before);
 
-      // 寄せて小さく引くと重なりの板で止まる。外の地物を残して確定する。
+      // 拡大して少しドラッグすると、重なりのダイアログで止まる。外の地物を残して確定する。
       await zoomInAround(page, inside, 25);
       at = await worldToClient(page, inside);
       await page.mouse.move(at.x, at.y);
@@ -201,7 +201,7 @@ test.describe('実データの集約地物を［動かす］で引く', () => {
       }
       await page.getByTestId('conflict-apply').click();
       await expect(dialog).toHaveCount(0, { timeout: 20_000 });
-      // 動かした州から、外の地物を残す解決で削られた州を除いた数を言う。
+      // 動かした州から、外の地物を残す解決で削られた州を除いた数を示す。
       await expect(page.getByTestId(STATUS)).toContainText(
         `${APP_STRINGS.moveAggregateDone(56, 448)}${APP_STRINGS.moveAggregateTrimmed(4)}`,
       );

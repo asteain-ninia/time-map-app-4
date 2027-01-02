@@ -91,7 +91,7 @@ test('B421 unshare then short drag', async () => {
     await page.mouse.move(pos.x-45,pos.y-2,{steps:4});
     await page.mouse.move(pos.x-8,pos.y-2,{steps:4});
     await page.mouse.up();
-    // 元の場所へ戻すと相手と同じ頂点を引く形に戻る（座標も元の並びに戻る）。
+    // 元の場所へ戻すと、相手と同じ頂点を参照する形に戻る（座標も元の並びに戻る）。
     await expect
       .poll(async () => {
         const now = await committedVertices(page,'a');
@@ -142,7 +142,7 @@ test('B421 unshare then drag the original partner side', async () => {
     expect(detachedA.get(own!)).toEqual(point);
     expect(await committedVertices(page, 'b')).toEqual(beforeB);
 
-    // 元の相手側（b が引く旧頂点）を選んで短く引く。解除した側の頂点へ吸着し直さない。
+    // 元の相手側（b が参照する旧頂点）を選んで短くドラッグする。解除した側の頂点へ吸着し直さない。
     await page.getByTestId('tool-edit.select').click();
     const bodyB = await worldToClient(page, { lon: 10, lat: 0 });
     await page.mouse.click(bodyB.x, bodyB.y);

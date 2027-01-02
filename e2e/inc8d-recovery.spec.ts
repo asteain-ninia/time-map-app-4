@@ -258,7 +258,8 @@ test.describe('自動保存からの復旧と設定（V14・V12 の④）', () =
         await page.getByTestId('backup-cancel').click();
         await expect(page.getByTestId('backup-dialog')).toHaveCount(0);
 
-        // 新規にすると、主プロセスも前のファイルを忘れる。一覧も設定も「無い」とは言わない。
+        // 新規にすると、主プロセスも前のファイルを保持しなくなる。一覧にも設定にも「無い」とは
+        // 表示されない。
         await fileMenu(page, 'file.new');
         await openSettings(page);
         await page.getByTestId('settings-tab-backup').click();
@@ -396,7 +397,7 @@ test.describe('自動保存からの復旧と設定（V14・V12 の④）', () =
           const interval = page.getByTestId('settings-backup-interval');
           await expect(interval).toHaveValue('5');
           await expect(page.getByTestId('settings-backup-generations')).toHaveValue('10');
-          // 保存先がまだ無いので、どのファイルの世代かを言えない（「無い」とは言わない）。
+          // 保存先がまだ無いため、どのファイルの世代かを表示できない（「無い」とは表示しない）。
           await expect(page.getByTestId('settings-backup-generation-count')).toContainText(
             '開いているファイルがありません',
           );

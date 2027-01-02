@@ -31,7 +31,7 @@ const SPACING_PX = 10;
 /** 小さい面情報の半径（画素）。中心から頂点までは half×√2。 */
 const SMALL_HALF_PX = 4;
 
-/** 線の道具を構えて `points` を打ち、確定して保存する。返り値は確定した線情報の id。 */
+/** 線の道具を選んで `points` を打ち、確定して保存する。返り値は確定した線情報の id。 */
 async function drawLine(page: Page, points: readonly ScreenPoint[], name: string): Promise<string> {
   await enterAddMode(page);
   const lineTool = page.getByTestId('tool-add.line');

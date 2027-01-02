@@ -140,7 +140,7 @@ test.describe('編集時刻は「いま見ている年」に効く', () => {
       expect(saveBox!.y).toBeGreaterThanOrEqual(panelBox!.y - 1);
       expect(saveBox!.y + saveBox!.height).toBeLessThanOrEqual(panelBox!.y + panelBox!.height + 1);
 
-      // 中身を下までスクロールしても保存ボタンは同じ場所にいる（3 段の flex の下段）。
+      // 中身を下までスクロールしても保存ボタンは同じ位置にある（3 段の flex の下段）。
       const before = saveBox!.y;
       await panel.evaluate((el) => {
         el.scrollTop = el.scrollHeight;
@@ -176,7 +176,7 @@ test.describe('編集時刻は「いま見ている年」に効く', () => {
       await page.getByTestId('save-button').click();
       await expect.poll(async () => anchorRowCount(page), { timeout: 10_000 }).toBe(2);
 
-      // 保存先が未確定なので Ctrl+S は「名前を付けて保存」へ落ちる（上書き確認は出ない）。
+      // 保存先が未確定なので Ctrl+S は「名前を付けて保存」になる（上書き確認は出ない）。
       await page.keyboard.press('Control+s');
       await expect(page.getByTestId('statusbar-result')).toContainText('保存しました');
       expect(existsSync(target)).toBe(true);
@@ -209,7 +209,7 @@ test.describe('編集時刻は「いま見ている年」に効く', () => {
       await jumpToYear(page, 1500);
       await showProperties(page);
 
-      // 保存ボタンは押せない（値が同じなので何も起きない、教訓 5.24）。代わりの一手が出る。
+      // 保存ボタンは押せない（値が同じなので何も起きない、教訓 5.24）。代わりの操作が表示される。
       await expect(page.getByTestId('save-button')).toBeDisabled();
       await expect(page.getByTestId('save-no-change-note')).toContainText('値が変更されていません');
       await expect(page.getByTestId('save-no-change-note')).toHaveAttribute('title', /1500年に錨を作成/);

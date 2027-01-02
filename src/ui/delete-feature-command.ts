@@ -37,7 +37,7 @@ export function createDeleteFeatureCommandForRoot(
   for (const id of changed) {
     if (planned.survived.has(id)) survived.add(id);
   }
-  // 取り消しは消えた地物を生まれた地物として言うので、選択の洗い直しが選び直せる。
+  // 取り消しは消えた地物を追加された地物として返すので、選択の更新処理で選び直せる。
   const forward: CommandResult = createCommandResult({ deleted, survived });
   return {
     ...createStateSwapCommand(UI_COMMAND_LABEL.Delete, root, finalState, forward),
@@ -45,7 +45,7 @@ export function createDeleteFeatureCommandForRoot(
   };
 }
 
-/** 全部の年の削除の命令構築の結果。対象が居ない形と、構築が投げて断る形を混ぜない。 */
+/** 全年の削除コマンドを構築した結果。対象が存在しない場合と、構築時にエラーを投げて拒否する場合を区別する。 */
 export type DeleteFeatureCommandResult =
   | { readonly kind: 'ready'; readonly command: DeleteFeatureCommand }
   | { readonly kind: 'absent' }

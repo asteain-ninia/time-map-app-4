@@ -64,9 +64,9 @@ test.describe('U37 — 測量モード結線 (FR-14 / FR-15 / FR-16)', () => {
       await page.mouse.click(cx + 100, cy + 60);
       await expect(page.getByTestId('survey-line-count')).toHaveText('1');
 
-      // BOTH coordinate forms for both endpoints (FR-16 度分秒+十進, default=両方).
-      // 座標と表示形式は「座標 ▾」ポップオーバーの中にある（設計書 §C.4）。距離はポップオーバーの外にあるので、
-      // 開くのは座標を読むときだけでよい。
+      // BOTH coordinate forms for both endpoints (FR-16 度分秒+十進, default=両方). 座標と表示形式は「座標 ▾」
+      // ポップオーバーの中にある（設計書 §C.4）。距離はポップオーバーの外にあるので、開くのは座標を
+      // 確認するときだけでよい。
       await openSurveyCoords(page);
       await expect(page.getByTestId('survey-start-dms')).toContainText('″');
       await expect(page.getByTestId('survey-start-decimal')).toContainText('°');
@@ -330,7 +330,7 @@ test.describe('U37 — 測量モード結線 (FR-14 / FR-15 / FR-16)', () => {
         const box = (await page.getByTestId('survey-input-layer').boundingBox())!;
         const cx = box.x + box.width / 2;
         const cy = box.y + box.height / 2;
-        // 左ドラッグで地図を縦に送り、地図の上（下）の端に極より外の帯を作る。
+        // 左ドラッグで地図を縦に動かし、地図の上（下）の端に極より外の帯を作る。
         await page.mouse.move(cx, cy);
         await page.mouse.down();
         await page.mouse.move(cx, cy + pole.sign * box.height * 0.3, { steps: 8 });

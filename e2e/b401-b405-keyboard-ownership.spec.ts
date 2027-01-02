@@ -12,7 +12,7 @@ import { expect, test, type Page } from '@playwright/test';
 
 import { armAddAreaTool, commitOneFace, launchApp, placeVertices } from './helpers';
 
-/** 面を 1 つ確定（大域の取り消しの相手）し、追加の道具で 2 点打った状態にする。 */
+/** 面を 1 つ確定し（全体の取り消しの対象）、追加ツールで 2 点打った状態にする。 */
 async function drawingTwoVertices(page: Page): Promise<void> {
   const first = await commitOneFace(page);
   await armAddAreaTool(page);

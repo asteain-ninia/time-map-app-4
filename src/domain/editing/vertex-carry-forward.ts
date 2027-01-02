@@ -180,7 +180,7 @@ function walkVertexCarryForward(
     if (compare(entry.start, baseTime, calendar) <= 0) return;
     const applicable: MovedVertexCarry[] = [];
     const left = (carrying ??= new Map(carries.map((c) => [c.id, c])));
-    // この錨が持っていない頂点は見ない。動いたわけではないので、後の錨へ進む。
+    // この錨が持っていない頂点は対象外とする。移動したわけではないので、次の錨へ進む。
     forEachHeldVertex(entry.anchor.snapshot.vertices, left, (carry, held) => {
       if (!heldUnmoved(held.coordinate, carry.before)) {
         // ここで実際に動いているため、この歴史の錨は書き換えない。元の座標に戻る年があれば引き

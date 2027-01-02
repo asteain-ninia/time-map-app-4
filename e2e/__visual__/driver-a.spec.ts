@@ -185,8 +185,8 @@ async function sampleHandleColors(
   );
 }
 
-// 地図の canvas は、file:// の背景画像のせいで `getImageData` が拒まれることがある。画素で合否を決める検査では、
-// その矩形のスクリーンショットを撮り、`data:` の URL から読み直して測る。
+// 地図の canvas は、file:// の背景画像のせいで `getImageData` が拒否されることがある。画素で合否を決める
+// 検査では、その矩形のスクリーンショットを撮り、`data:` の URL から読み直して測る。
 interface Clip {
   readonly x: number;
   readonly y: number;

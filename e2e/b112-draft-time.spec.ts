@@ -107,7 +107,7 @@ async function draftOnFace(
   return faceId;
 }
 
-/** 板が出て、何も動いていない。［続ける］を押しても何も動かず、板は開き直らない。 */
+/** ダイアログが表示され、状態は変化しない。［続ける］を押しても変化はなく、ダイアログは再度開かない。 */
 async function expectAskedThenKeep(page: Page, c: ToolCase, faceId: string): Promise<void> {
   const confirm = page.getByTestId(`${c.prefix}-confirm`);
   await expect(confirm).toBeVisible();
@@ -856,7 +856,7 @@ test.describe('B112 の指摘 — ファイルを開く: 点列を持たない�
   }
 });
 
-/** いま描かれている全部の地物の頂点（書類が変わっていないことを見る）。 */
+/** いま描かれているすべての地物の頂点を取得する（ドキュメントが変わっていないことを確認する）。 */
 async function committedVerticesOfAll(page: Page): Promise<string> {
   const ids = await page
     .locator('[data-testid^="feature-list-item-"]')

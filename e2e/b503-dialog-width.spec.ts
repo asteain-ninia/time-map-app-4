@@ -64,7 +64,7 @@ async function expectFits(page: Page, testId: string, confirmTestId?: string): P
     });
   }
   if (confirmTestId !== undefined) {
-    // 中身が窓に入らない高さでも、巻き取る前から確定のボタンが見えて押せる。
+    // 中身がウィンドウに収まらない高さでも、スクロールする前から確定ボタンが見えて押せる。
     await page.setViewportSize({ width: 800, height: 420 });
     const reachable = await page.getByTestId(confirmTestId).evaluate((button) => {
       const b = button.getBoundingClientRect();

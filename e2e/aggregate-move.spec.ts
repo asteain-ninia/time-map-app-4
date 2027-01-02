@@ -125,7 +125,7 @@ function expectMovedBySameVector(
   const from = dedup(before);
   const to = [...dedup(after).values()];
   expect(to.length).toBe(from.size);
-  // 動いた頂点だけが同じ量ずれるので、座標の合計の差は「動いた数 × 引いた量」になる。
+  // 動いた頂点だけが同じ量だけずれるので、座標の合計の差は「動いた数 × ドラッグした量」になる。
   const sum = (ps: readonly WorldPos[]): WorldPos => ({
     lon: ps.reduce((a, p) => a + p.lon, 0),
     lat: ps.reduce((a, p) => a + p.lat, 0),
@@ -148,7 +148,7 @@ function expectMovedBySameVector(
   return { dLon, dLat };
 }
 
-/** 引く前に `beforeId` だった頂点の行き先で、2 つの地物が同じ頂点を引いていることを見る。 */
+/** ドラッグ前に `beforeId` だった頂点の移動先で、2 つの地物が同じ頂点を参照していることを確認する。 */
 function expectSharedAtMoved(
   before: Shapes,
   after: Shapes,
@@ -189,7 +189,7 @@ test.describe('［動かす］で集約地物を引く', () => {
 
       const after = await shapes(page);
       const fixedIds = ['mv-b3', 'mv-t3', 'mv-b0'];
-      // 動いたのはちょうど、州の頂点から不動の 3 個を引いたもの。穴と飛び地も入る。
+      // 動いたのは、ちょうど州の頂点から動かない 3 個を引いたもの。穴と飛び地も含まれる。
       const expectedMoved = vertexIdsOf(before, [IDS.stateA, IDS.stateB, IDS.stateC]).filter(
         (id) => !fixedIds.includes(id),
       );
@@ -373,7 +373,7 @@ test.describe('［動かす］で集約地物を引く', () => {
       await drag(page, INSIDE_B, 6, -4);
       await expect(page.getByTestId(STATUS)).toContainText(APP_STRINGS.moveAggregateDone(3, 3));
       const after = await shapes(page);
-      // 隠した州 C の内側の頂点（引く前の mv-b2）も一緒に動く。元の座標には残らない。
+      // 隠した州 C の内側の頂点（ドラッグ前の mv-b2）も一緒に動く。元の座標には残らない。
       expect(Object.values(after[IDS.stateC]!)).not.toContainEqual(before[IDS.stateC]!['mv-b2']);
       expect(Object.keys(after[IDS.stateC]!).length).toBe(Object.keys(before[IDS.stateC]!).length);
     } finally {
@@ -390,7 +390,8 @@ test.describe('［動かす］で集約地物を引く', () => {
       const stats = await projectStats(page);
       const canUndo = await page.getByTestId('app-can-undo').textContent();
 
-      // 州 C の西の辺が東の辺を越えて、隣の国へ入る。州 B は州 C と隣の国へ、州 C は隣の国へ重なる。
+      // 州 C の西の辺が東の辺を越えて、隣の国へ入る。州 B は州 C および隣の国と、州 C は隣の国と
+      // 重なる。
       await drag(page, INSIDE_B, 26, 6);
       const dialog = page.getByTestId('conflict-dialog');
       await expect(dialog).toBeVisible();

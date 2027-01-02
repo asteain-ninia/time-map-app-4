@@ -29,7 +29,7 @@ function face(id: string, name: string, ring: string, points: readonly Corner[],
 }
 
 function writeMaterial(): string {
-  // 実Appで1100年に州を描いた直後の記録と同じ頂点列。1300年の同じ形の錨を残す。
+  // 実際のアプリで 1100 年に州を描いた直後の記録と同じ頂点列。1300 年の同じ形の歴史の錨を残す。
   const country = face('K', '国', 'r-K', [WEST, EAST, TIP, NORTH]);
   const aggregate = { features: [createAggregateFeature(fid('K'), createBasicAttributes('国', 0, 9999), color)], vertices: [] };
   const child = face(CHILD, '州', 'r-6-5', [S1, S2, S3, S4, S5, S6], true);

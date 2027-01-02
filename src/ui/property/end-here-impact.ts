@@ -284,7 +284,7 @@ export function buildEndHereImpactView(input: {
   readonly releasedDirectDomains?: readonly { readonly name: string; readonly returnsAt: TimePoint | null }[];
   /** 終わらせる年に始まるので消える歴史の錨（`removedAnchorNotice`）。無ければ省く。 */
   readonly removedAnchor?: { readonly changes: string | undefined };
-  /** より新しい年の歴史の錨で再び存在するならその時点。ずっと終わるなら省く。 */
+  /** より新しい年の歴史の錨で再び存在するならその時点。終了したままなら省く。 */
   readonly reappearsAt?: TimePoint;
   readonly returningPromotedCount?: number;
   /** 下位領域を全て失って、一緒に終わる集約地物。`whole` は、記録も消えるもの。 */

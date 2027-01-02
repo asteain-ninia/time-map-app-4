@@ -91,7 +91,8 @@ function placed(root: DomainProject, id: string, year: number): Placed {
 
 function ringCoords(p: Placed): { id: string; at: WorldCoordinate }[][] {
   return p.feature.shape.rings.map((ring) => {
-    // 分けた後も、1 本の輪は同じ頂点を 2 度引かない（FR-32。付け替えで 2 つの頂点が 1 つに畳まれない）。
+    // 分けた後も、1 本の輪は同じ頂点を 2 度参照しない（FR-32。付け替えで 2 つの頂点が 1
+    // つにまとめられない）。
     if (new Set(ring.vertexIds).size !== ring.vertexIds.length) {
       throw new Error(`同じ頂点を 2 度引く輪（${String(p.feature.id)}: ${ring.vertexIds.join(',')}）`);
     }

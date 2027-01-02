@@ -61,7 +61,8 @@ for (const [width, height] of [
         });
         expect(hit).toBe(true);
       }
-      // 閉じた板は閉じたまま（測るために外した `hidden` が残らない。地図を奪わない）。
+      // 閉じたパネルは閉じたまま（測るために外した `hidden` の状態が残らない。地図の操作を
+      // 奪わない）。
       await expect(page.getByTestId('option-bar-overflow-panel')).toBeHidden();
     } finally {
       await app.close();
@@ -70,7 +71,7 @@ for (const [width, height] of [
 }
 
 // 測り直しの回数の上限（`MEASURE_STEP_LIMIT`）は 1 回の測定の往復を止めるためのもの。入り切りをまたいで数えると、
-// 途中で上限に達して「表示 ▾」が「≫」に残ったまま戻らない。
+// 途中で上限に達して「表示 ▾」が「≫」に入ったまま戻らない。
 test('800×600 で測量の入り切りを 10 回繰り返しても、毎回入れる前と同じ置き場へ戻る', async () => {
   test.setTimeout(120_000);
   const { app, page } = await launchApp();

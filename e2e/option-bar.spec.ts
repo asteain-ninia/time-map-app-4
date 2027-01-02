@@ -77,7 +77,8 @@ test.describe('オプションバーの枠（設計書 §C.4）', () => {
       await expect(page.getByTestId('option-bar-tool')).toHaveText('✦ 選択');
       await expect(page.getByTestId('option-bar-target')).toHaveText('（未選択）');
       await expect(page.getByTestId('option-bar-next-step')).toHaveText('地図または地物一覧から選択');
-      // 設定欄には「表示 ▾」が常に出る（道具に属さない部品なので、道具を選んでいなくても、閲覧だけでも使える）。
+      // 設定欄には「表示 ▾」が常に表示される（ツールに属さない部品なので、ツールを選んでいなくても、閲覧だけでも
+      // 使える）。
       const settings = page.getByTestId('option-bar-settings');
       await expect(settings).not.toHaveText('（設定なし）');
       await expect(settings.getByTestId('option-display-button')).toHaveText('表示 ▾');
@@ -162,7 +163,7 @@ test.describe('K-3 の機械検査 — 地図セルの矩形は選択・道具�
       const nameWidths = await nameText.evaluate((el) => ({
         text: el.scrollWidth, box: el.clientWidth,
       }));
-      // 長い名前を作っただけでなく、実際に表示枠からあふれる条件を通す。
+      // 長い名前を作るだけでなく、実際に表示枠からあふれる条件を満たす。
       expect(nameWidths.box).toBeGreaterThan(0);
       expect(nameWidths.text).toBeGreaterThan(nameWidths.box);
       const guide = next.getByText(REPARENT_STRINGS.guidePickParent, { exact: true });
@@ -394,8 +395,8 @@ test.describe('K-3 の機械検査 — 窓幅ごとに、素性表示の中身�
   });
 
   test('表示倍率 1.25 でも主行が窓幅を超えない（0.8px の左ずれの根）', { tag: '@visual' }, async () => {
-    // 起動時にしか効かない条件なので専用に立ち上げる。1280 の窓で「120 + 中央 + 220」が 1280.8px に解決されると、
-    // 画面全体が 0.8px 左へずれる。
+    // 起動時にしか効かない条件なので専用に起動する。1280 のウィンドウ幅で「120 + 中央 + 220」が 1280.8px に
+    // 計算されると、画面全体が 0.8px 左へずれる。
     const { app, page } = await launchApp({
       extraArgs: ['--force-device-scale-factor=1.25'],
     });

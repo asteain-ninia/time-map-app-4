@@ -10,7 +10,7 @@ import { PROJECT_FIELD_STRINGS } from '../src/ui/settings/strings';
 
 import { launchApp, leaveViewMode } from './helpers';
 
-/** 脇の文が出るまで同じボタンを押し続ける（上限に着くまでの回数は倍率の刻みで決まる）。 */
+/** 注記が出るまで同じボタンを押し続ける（上限に達するまでの回数は倍率の刻みで決まる）。 */
 async function pressUntilNote(page: Page, buttonTestId: string): Promise<number> {
   const note = page.getByTestId('map-zoom-limit-note');
   for (let i = 1; i <= 60; i += 1) {
@@ -25,7 +25,7 @@ test.describe('G-21: ズームの上下限を理由つきで断る', () => {
     const { app, page } = await launchApp();
     try {
       const presses = await pressUntilNote(page, 'map-zoom-in');
-      // 1 回目からいきなり断ってはいない（上限に着くまでは普通に拡大している）。
+      // 1 回目からいきなり拒否されてはいない（上限に達するまでは普通に拡大している）。
       expect(presses).toBeGreaterThan(1);
       const note = page.getByTestId('map-zoom-limit-note');
       await expect(note).toHaveText('拡大の上限（50倍）です');
@@ -33,7 +33,7 @@ test.describe('G-21: ズームの上下限を理由つきで断る', () => {
       // 脇の文は押せない（地図の上に覆いを作らない＝K-2）。
       expect(await note.evaluate((el) => getComputedStyle(el).pointerEvents)).toBe('none');
 
-      // 縮小すると、もう上限ではないので脇の文は消える。状態行は消えない（K-7）。
+      // 縮小すると上限ではなくなるため、注記は消える。状態行は消えない（K-7）。
       await page.getByTestId('map-zoom-out').click();
       await expect(note).toHaveCount(0);
       await expect(page.getByTestId('statusbar-result')).toContainText('これ以上拡大できません');
@@ -73,13 +73,13 @@ test.describe('G-21: ズームの上下限を理由つきで断る', () => {
     }
   });
 
-  // 消えた脇の文が、元の倍率へ戻っただけで再表示されない。B88: 設定で狭めた上下限が地図の拡大縮小で守られるか、
-  // 最小 > 最大を設定で拒否できるかを一連の操作で確認する。鍵を開けてから設定を開く（「読むだけ」のままだと
-  // プロジェクト設定の欄は無効で入力できず、保存は何も変えずに閉じる）。
+  // 消えた注記が、元の倍率へ戻っただけで再表示されないことを確認する。B88: 設定で狭めた上下限が地図の拡大縮小で
+  // 守られるか、最小 > 最大を設定で拒否できるかを一連の操作で確認する。閲覧モードを解除してから設定を開く
+  // （「読むだけ」のままだとプロジェクト設定の欄は無効で入力できず、保存しても何も変えずに閉じる）。
   test('設定で範囲を [0.5, 4] に狭めると拡大は 4 倍で止まり、最小 > 最大は理由つきで断られる', async () => {
     const { app, page } = await launchApp();
     try {
-      // 鍵を開けてから設定を開く（読むだけではプロジェクト設定を変えられない＝K-6）。
+      // 閲覧モードを解除してから設定を開く（読むだけではプロジェクト設定を変えられない＝K-6）。
       await leaveViewMode(page);
       await page.getByTestId('menu-tools').click();
       await page.getByTestId('menu-items-tools').locator('[data-command="tools.settings"]').click();
@@ -146,7 +146,8 @@ test.describe('G-21: ズームの上下限を理由つきで断る', () => {
       };
       await verifyNotice(wideMinimum);
 
-      // 窓を狭めると全体表示も縮む。新しい下限までホイールで縮めて断りの文を読む。
+      // ウィンドウを狭めると全体表示も縮小する。新しい下限までホイールで縮小し、拒否のメッセージを
+      // 確認する。
       await page.setViewportSize({ width: 800, height: 600 });
       await page.getByTestId('map-zoom-in').click();
       await expect(note).toHaveCount(0);
@@ -172,7 +173,7 @@ test.describe('G-21: ズームの上下限を理由つきで断る', () => {
       await hoverMapCenter(page);
       await page.mouse.wheel(0, 100);
       await expect(note).toHaveCount(0);
-      // 1 ノッチ戻すと倍率は上限に戻るが、このノッチは断っていない（上限の手前から動いた）。
+      // 1 ノッチ戻すと倍率は上限に戻るが、この操作は拒否されていない（上限の手前から動いた）。
       const belowLimit = await liveZoom(page);
       await page.mouse.wheel(0, -100);
       await expect.poll(() => liveZoom(page)).toBeGreaterThan(belowLimit);
@@ -183,7 +184,7 @@ test.describe('G-21: ズームの上下限を理由つきで断る', () => {
   });
 });
 
-/** 地図の入力層が名乗っている、いまの倍率（カメラのクランプと同じ単位）。 */
+/** 地図の入力層が示している現在の倍率（カメラのクランプと同じ単位）。 */
 async function liveZoom(page: Page): Promise<number> {
   const raw = await page.getByTestId('map-input-layer').getAttribute('data-zoom');
   expect(raw).not.toBeNull();

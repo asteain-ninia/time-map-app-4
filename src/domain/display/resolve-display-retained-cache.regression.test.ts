@@ -1,4 +1,4 @@
-// 深度を切り替えて表示しない集約地物の記憶も、入力変更後に再照合する。
+// 深度を切り替えて非表示になった集約地物のキャッシュも、入力変更後に再照合する。
 import { describe, expect, it, vi } from 'vitest';
 
 import { createBasicAttributes, createColorInfo } from '../attributes';

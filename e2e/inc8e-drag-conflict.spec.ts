@@ -162,7 +162,8 @@ test.describe('B98 — 頂点のドラッグ・面の移動の確定は重なり
       // Ctrl+Z 1 回で、移動と解決の差し引きがまるごと戻る。
       await page.keyboard.press('Control+z');
       await expect(result).toContainText('元に戻しました');
-      // 重なりを解いて確定した 1 単位なので「重なりの解消」と言う（「素性の変更」ではない。B138）。
+      // 重なりを解いて確定した 1 単位なので「重なりの解消」と表示する（「素性の変更」ではない。
+      // B138）。
       await expect(result).toContainText('重なりの解消');
       await expect.poll(async () => drawnShapes(page)).toEqual(before);
       expect(await projectStats(page)).toEqual(statsBefore);
@@ -460,7 +461,7 @@ test.describe('B98 — 頂点のドラッグ・面の移動の確定は重なり
       await dragPointer(page, [aTopRight[0], aTopRight[1]], [aTopRight[0] + 2 * half + 70, aTopRight[1] - 20], 8);
       await expectPausedUnchanged(page, before);
 
-      // B を残す: B の交差は解決で消えないので断る。板の中で理由を言い、何も記録しない。
+      // B を残す: B の交差は解決で消えないため拒否する。板の中で理由を表示し、何も記録しない。
       const row = page.getByTestId('conflict-rows').locator('li').first();
       await keepFace(row, 'B');
       await page.getByTestId('conflict-apply').click();

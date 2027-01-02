@@ -174,7 +174,7 @@ export function attachTextHistory(doc: Document): () => void {
     history.redo.length = 0;
     history.last = stateOf(field);
   };
-  /** 数値の欄でカーソルか選択が動きうる操作。次の文字から新しい 1 回分にする。 */
+  /** 数値の入力欄でカーソルまたは選択範囲が動く可能性がある操作。次の文字から新しい入力のまとまりにする。 */
   const breakUnreadableRun = (target: EventTarget | null): void => {
     const field = textFieldOf(target);
     if (field === null || field.selectionStart !== null) return;

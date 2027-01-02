@@ -559,8 +559,8 @@ const boxAround = (a: Box, b: Box): Box => ({
 const historyBoxes = new WeakMap<FeatureHistory, { readonly box: Box | undefined }>();
 
 /**
- * 履歴のどれかの錨が `region` の近くにあるか（{@link snapshotNearRegion}）。履歴の全体が離れていると
- * 分かっていれば、歴史の錨を 1 つずつ見ない。
+ * 履歴のいずれかの歴史の錨が `region` の近くにあるか（{@link snapshotNearRegion}）。履歴全体が
+ * 離れていると分かっていれば、歴史の錨を 1 つずつ調べない。
  */
 export function nearRegion(history: FeatureHistory, region: Box | undefined): boolean {
   if (region === undefined) return true;

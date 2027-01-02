@@ -315,7 +315,7 @@ export const anchorSnapshotSchema = z
   // 頂点の id の重複を拒否する。読み込むと後の頂点だけが残り、座標が違っていたことが
   // 分からなくなる。
   .superRefine((snapshot, ctx) => {
-    // 座標が目盛りの上に無い頂点を断る。保存のときと同じ丸めで調べる。
+    // 座標が目盛りの上にない頂点を拒否する。保存のときと同じ丸めで確認する。
     snapshot.vertices.forEach(({ coordinate }, i) => {
       for (const axis of ['lon', 'lat'] as const) {
         if (quantizeScalar(coordinate[axis]) !== coordinate[axis]) {

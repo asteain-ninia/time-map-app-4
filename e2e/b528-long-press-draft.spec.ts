@@ -32,7 +32,8 @@ for (const answer of ['cancel', 'confirm'] as const) {
       try {
         await expect(page.getByTestId('draft-discard-confirm')).toBeVisible();
         await expect(current).toHaveText('1100年');
-        // 最初の移動を頼むと確認が出るが、答えまでは1100年のまま。繰り返しの開始350ms、間隔120msを複数回過ぎても進まない。
+        // 最初の移動を要求すると確認が出るが、回答するまでは1100年のまま。繰り返しの開始350ms、間隔120msを
+        // 複数回過ぎても進まない。
         await page.waitForTimeout(1000);
         await expect(current).toHaveText('1100年');
         await expect(page.getByTestId('draft-discard-confirm')).toBeVisible();

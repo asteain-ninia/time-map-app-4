@@ -39,7 +39,7 @@ test.describe('隣と共有している辺の中点を引く（バグ狩り 2026
       await page.getByTestId(`feature-list-item-${a}`).click();
       await expect(page.getByTestId('app-active-feature')).toHaveText(a);
 
-      /** 甲の右の辺（乙と共有）の中点を押して dx だけ横へ引き、頂点の数の増えを返す。 */
+      /** 甲の右の辺（乙と共有）の中点を横に dx だけドラッグし、頂点数の増分を返す。 */
       const dragMidpoint = async (dx: number): Promise<number> => {
         await armVertexTool(page);
         const vs = [...(await committedVertices(page, a)).values()];

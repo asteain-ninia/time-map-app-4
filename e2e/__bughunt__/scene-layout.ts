@@ -116,7 +116,7 @@ export interface PlacedSquareScene {
   readonly cutBottomY: number;
 }
 
-/** 位置の割合から正方形の中心を解く。頼まれた大きさが収まらなければ、縮めずに例外を投げる。 */
+/** 位置の割合から正方形の中心を求める。指定された大きさが収まらなければ、縮めずに例外を投げる。 */
 export function placeSquareScene(b: SceneBox, spec: SquareSceneSpec): PlacedSquareScene {
   const m = SCENE_MARGIN;
   const { half, name } = spec;

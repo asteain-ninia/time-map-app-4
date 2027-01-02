@@ -91,7 +91,7 @@ test('本土を通り抜けて飛び地の中で折り返す線は、確定を�
     await expect(page.getByTestId('knife-cut-count')).toHaveText('3');
     await page.screenshot({ path: test.info().outputPath('refused.png') });
 
-    // 押しても何も起きない所を押して、ボタンから焦点を外してから 1 点戻す。
+    // 押しても何も起きない場所をクリックし、ボタンからフォーカスを外してから 1 点戻す。
     await page.getByTestId('statusbar').click();
     await page.keyboard.press('Control+z');
     await expect(page.getByTestId('knife-cut-count')).toHaveText('2');
@@ -168,7 +168,7 @@ test('飛び地の行き先を変えると、地図の下見がその場で変�
     const dialog = page.getByTestId('knife-inheritor-dialog');
     await expect(dialog).toBeVisible();
 
-    // 本土の北と南、大きい飛び地の北と南。地図の色で、どちらの地物に入るかを見る。
+    // 本土の北と南、大きい飛び地の北と南について、地図の色からどちらの地物に入るかを確認する。
     const sides = async (): Promise<string> => {
       const [north, south, ...island] = (await mapColors(page, [[-53, 23], [-53, -13], [13, 23], [13, -13]])).map(String);
       if (north === south) return '本土が塗り分けられていない';
@@ -202,7 +202,7 @@ test('飛び地の行き先を変えると、地図の下見がその場で変�
     const list = page.getByTestId('knife-islands').locator('ul');
     expect(await list.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
     const last = page.getByTestId(`knife-island-5-${ISLAND_PLACE.New}`);
-    // 確定のボタンの欄は画面の下に重なったまま残るので、真ん中まで送る。
+    // 確定ボタンの欄は画面の下に重なったまま残るため、中央までスクロールする。
     await last.evaluate((el) => el.scrollIntoView({ block: 'center' }));
     expect(await list.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
     expect(await isReachable(last)).toBe(true);
@@ -260,7 +260,7 @@ test('閉じた線に触れた大きい島は行き先を選べず、離れた�
     await page.getByTestId('knife-confirm-cut').click();
     await expect(page.getByTestId('knife-inheritor-dialog')).toBeVisible();
     const rows = page.locator('li[data-testid^="knife-island-"]');
-    // 本土と南の5つの島は切られない。大きい飛び地は刃が通るので並ばない。
+    // 本土と南の5つの島は切られない。大きい飛び地は分断線が通るので並ばない。
     await expect(rows).toHaveCount(6);
     const place = (i: number, to: string) => page.getByTestId(`knife-island-${String(i)}-${to}`);
     await expect(page.getByTestId('knife-choose-0')).toHaveAttribute('aria-pressed', 'true');

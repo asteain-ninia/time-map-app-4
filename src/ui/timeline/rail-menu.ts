@@ -49,7 +49,7 @@ export type RailMenuInput =
       readonly hasSelection: boolean;
       /** 押した年に、選んでいる地物の錨が既にあるか。 */
       readonly anchorAtYear: boolean;
-      /** 実際の錨作成が断る理由。選択・既存錨の既存文言はここより優先する。 */
+      /** 実際に歴史の錨を作成できない理由。選択・既存錨の既存文言はここより優先する。 */
       readonly createRefusal?: string | null;
       /** 表示範囲を、幅を保ったまま右へ動かせるか。 */
       readonly canScrollRight: boolean;

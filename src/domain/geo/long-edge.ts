@@ -13,7 +13,7 @@ import type { GeoMultiPolygon, GeoRing } from '../geometry/types';
 import { gridInteriorParameter, type CellPoint } from './grid-edge';
 import { LONGITUDE_PERIOD, unwrapRingClosed } from './seam';
 
-/** 1 辺の経度差の上限（度）。ちょうど 180 度は、どちら回りか決まらないので断る。 */
+/** 1 辺の経度差の上限（度）。ちょうど 180 度は、どちら回りか決まらないため受け付けない。 */
 export const MAX_EDGE_LON_SPAN_DEG = 180;
 
 /** 同じ上限を、座標の格子の整数で表した値。 */

@@ -147,7 +147,8 @@ test.describe('B64 — 所属変更の道具が対象を掴んでいても Ctrl+
     const { app, page } = await launchApp();
     try {
       await nested(page, 3, [1000], 1500);
-      // 子 2 件に印を付け、所属の道具を構える（道具は印を対象として引き継ぐ＝下書きあり）。
+      // 子 2 件に印を付け、所属のツールを選択する（ツールは印を対象として引き継ぐため、
+      // 下書きあり）。
       await markRow(page, childName(0), childId(0));
       await markRow(page, childName(1), childId(1));
       const tool = page.getByTestId('tool-edit.reparent');
@@ -155,13 +156,13 @@ test.describe('B64 — 所属変更の道具が対象を掴んでいても Ctrl+
       await expect(tool).toHaveAttribute('aria-pressed', 'true');
       await expect(page.getByTestId('reparent-target')).toHaveText(childId(0));
 
-      // 別の地物（外の国。子が居ないので板は出ない）を素性欄から終わらせる。
+      // 別の地物（外の国。子がいないのでダイアログは出ない）を素性欄から終了させる。
       await selectRow(page, '合成の外の国', 'syn-nest-outsider');
       await page.getByTestId('sidebar-tab-properties').click();
       await page.getByTestId('end-here').click();
       await expect(page.getByTestId('app-can-undo')).toHaveText('1');
-      // 印から来た対象だけを持っているあいだ、ツールはキーボード入力の所有権を持たない（印は一覧のもので、
-      // ツールの下書きではない）。
+      // 印から引き継いだ対象だけを持っている間、ツールはキーボード入力の所有権を持たない（印は
+      // 一覧のもので、ツールの下書きではない）。
       await expect(page.getByTestId('app-focus-owner')).toHaveText('map');
 
       // 道具が対象を掴んだまま Ctrl+Z。**黙らずに大域の取り消しが効く**。
@@ -203,7 +204,7 @@ async function openBoards(page: Page): Promise<string[]> {
 
 interface BoardCase {
   readonly board: (typeof BOARD_IDS)[number];
-  /** 板を開くまで（開いた状態で返す）。`app` は main 側の差し替えが要る板だけが使う。 */
+  /** ダイアログを開くまで（開いた状態で返す）。`app` は main 側の差し替えが必要なダイアログだけが使う。 */
   readonly open: (page: Page, app: ElectronApplication) => Promise<void>;
 }
 
@@ -284,7 +285,8 @@ const BOARD_CASES: readonly BoardCase[] = [
 test.describe('B — 板が出ている間、Ctrl+Z / Ctrl+S / Delete / Enter は背後へ抜けない', () => {
   for (const c of BOARD_CASES) {
     test(`${c.board}`, async () => {
-      // Ctrl+S が背後で走ったら、ここへ書かれる（名前を付けて保存の行き先を固定する口）。
+      // Ctrl+S がバックグラウンドで実行されたら、ここへ書き出される（名前を付けて保存の保存先を
+      // 固定する箇所）。
       const workDir = scratch.make();
       const savePath = join(workDir, 'board-keys.gimoza');
       let launched: LaunchedApp | null = null;
@@ -418,7 +420,7 @@ test.describe('時刻レールの右クリック（設計書 §I.3）', () => {
       await menu.locator('[data-rail-item="jumpToAnchor"]').click();
       await expect(page.getByTestId('timeline-current')).toHaveText('1000年');
 
-      // 開始年を変える → 素性欄の存続期間の欄が開き、開始の年の欄に焦点がある。
+      // 開始年を変える → 素性欄の存続期間の欄が開き、開始年の入力欄にフォーカスが移る。
       await page.mouse.click(box.x + (marks2[0] ?? 0), y, { button: 'right' });
       await menu.locator('[data-rail-item="changeAnchorStart"]').click();
       const startYear = page.getByTestId('anchor-interval-start-syn-nest-a-1000-year');

@@ -50,7 +50,8 @@ for (const { title, years } of [
       await expect(panel).toBeVisible();
       await expect(count).toHaveText('3');
       await expect(current).toHaveText(shown);
-      // 文字の取り消しは打鍵と同じ処理の中で済むので、断りの文が出た後に 1 回読めば足りる。
+      // 文字の取り消しはキー入力と同じ処理の中で完了するため、断りの文が表示された後に 1
+      // 回確認すればよい。
       expect(await field.inputValue(), '年の欄の値').toBe(typed);
 
       // 板を閉じれば、同じ打鍵が点を 1 つ戻す。

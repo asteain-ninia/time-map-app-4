@@ -61,7 +61,7 @@ export interface UnsharedSeamFinding {
   readonly atTime: TimePoint;
 }
 
-/** 区切りながら進める形。区切りでは何も渡さない（どこで止めても、続きは同じ答えになる）。 */
+/** 処理を区切って進める型。区切りごとに値は返さない（どこで止めても、続きの結果は変わらない）。 */
 type Steps<T> = Generator<void, T, void>;
 
 /** 1 区切りで進める量。頂点・辺・座標・年の 1 件を 1 と数える。 */

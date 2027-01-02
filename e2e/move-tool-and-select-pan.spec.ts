@@ -444,7 +444,8 @@ test.describe('裁定 2026-11-01: ［動かす］（実データの全体図）'
 
       const before = await committedVertices(page, report.id);
       const cam = await liveCamera(page);
-      // 隣と接している国なので、10px（10 度）ずらすと重なって板で止まる（確定の検査を通った証拠）。
+      // 隣と接している国なので、10px（10 度）ずらすと重なってダイアログで止まる（確定の検査を通った
+      // 証拠）。
       await drag(page, at, 10, 0);
       await expect(page.getByTestId('conflict-dialog')).toBeVisible();
       await expect(page.getByTestId('vertex-candidates')).toHaveCount(0);
@@ -464,7 +465,7 @@ test.describe('裁定 2026-11-01: ［動かす］（実データの全体図）'
 });
 
 test.describe('裁定 2026-11-01: 「選択」の面の内側からのドラッグは地図の移動', () => {
-  /** 面を確定し、道具を `tool` にして面を選んだ状態にする（`none` は鍵を開けた直後の道具なし）。 */
+  /** 面を確定し、ツールを `tool` にして面を選んだ状態にする（`none` はロック解除直後のツール未選択状態）。 */
   async function selectedFace(page: Page, tool: 'edit.select' | 'none') {
     const face = await commitOneFace(page);
     if (tool === 'edit.select') {

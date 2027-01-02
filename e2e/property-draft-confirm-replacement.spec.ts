@@ -98,7 +98,7 @@ test.describe('右の欄の確認が出ている間の、窓を閉じる・新�
         await page.getByTestId('unsaved-cancel').click();
         await expect(page.getByTestId('unsaved-dialog')).toBeHidden();
 
-        // 右の欄の確認は答えを待ったまま残り、元の場所へ戻れば入力がある。
+        // 右の欄の確認は応答待ちのまま残り、元の場所へ戻れば入力内容が残っている。
         await expect(discard).toBeVisible();
         await page.getByTestId('draft-discard-confirm-cancel').click();
         await expect(discard).toHaveCount(0);
@@ -133,7 +133,7 @@ test('設定を開いている間に立った確認は、設定の上に出る�
     await placeVertices(page, squareCorners(at.x, at.y, 30));
     await page.getByTestId('add-complete').click();
     await page.getByTestId('add-name').fill('New face');
-    // 進み具合を出す長さだけ時計を進め、区切りの続き（遅れ 0 の setTimeout）を溜めておく。
+    // 進捗表示が出る時間だけ時計を進め、次の処理（遅延 0 の setTimeout）を保留しておく。
     const release = await page.evaluateHandle(() => {
       const now = performance.now.bind(performance);
       const later = window.setTimeout;

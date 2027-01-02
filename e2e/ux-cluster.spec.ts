@@ -91,7 +91,7 @@ test.describe('HB-5 — 不要なスクロールバーが出ない (live shell)'
           };
         };
         return {
-          // 窓そのもの（HB-5 の本体。上の 2 本の検査と同じ不変条件を、画像の隣にも置く）。
+          // ウィンドウそのもの（HB-5 の本体。上の 2 本の検査と同じ不変条件を、画像の隣にも置く）。
           document: measure('html'),
           // 左のツールバー（ツール 12 個が縦に収まっている）。
           rail: measure('.app-shell__toolbar'),

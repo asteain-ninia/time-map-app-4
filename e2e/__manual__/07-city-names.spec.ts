@@ -65,7 +65,7 @@ const AT: Readonly<Record<string, { readonly lon: number; readonly lat: number }
 /** 地図を表示する中心と縮尺（1 度あたりの画素）。2 つの都市が上下に収まる。 */
 const VIEW_CENTER = { lon: 29.6, lat: 50.5 } as const;
 const VIEW_ZOOM = 14;
-/** 選びを外すために押す、何も無い所（黒海の北の陸の上。どちらの点からも 5 度以上離れている）。 */
+/** 選択を解除するために押す、何もない場所（黒海の北の陸の上。どちらの点からも 5 度以上離れている）。 */
 const EMPTY = { lon: 36, lat: 48 } as const;
 
 /** 地図で点を押して選ぶ（もう選んであれば押さない）。 */

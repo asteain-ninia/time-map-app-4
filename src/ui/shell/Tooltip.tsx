@@ -42,7 +42,10 @@ interface Box {
   readonly bottom: number;
 }
 
-/** 横へ出すときの基準になる枠。`data-testid` で探さない（変えたときに、黙って上に出る動きへ戻る）。 */
+/**
+ * 横に表示するときの基準になる枠。`data-testid` では探さない（変更したときに、警告なく上に表示される
+ * 動作に戻ってしまうため）。
+ */
 const BESIDE_CONTAINER = {
   'beside-menu': '[role="menu"]',
   'beside-rail': '.toolbar',

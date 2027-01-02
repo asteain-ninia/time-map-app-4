@@ -83,7 +83,7 @@ test('B423: 全年削除で確定できる穴の下書きが失われる前に�
     await page.keyboard.press('Control+z');
     await expect.poll(() => committedVertices(page, faceId)).toEqual(beforeVertices);
 
-    // 同じ面をもう一度掴んで、今度は年を動かして手放す。普通の知らせは出る。
+    // 同じ面をもう一度掴んで、今度は年を動かして手放す。通常の通知は表示される。
     await page.mouse.click(cx, cy);
     await expect(page.getByTestId('option-bar-target')).toContainText(committedName);
     await jumpToYear(page, 1000);

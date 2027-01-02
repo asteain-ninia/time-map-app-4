@@ -257,7 +257,7 @@ test.describe('B113 の残り — 継ぎ目をまたぐ形の保存', () => {
       await bringSeamIntoView(page);
       const id = await faceAt(page, 170, 190, -10, 10, '面');
       const area = (await snapshotOf(page, [id])).areas[id]!;
-      // 東の辺を共有する隣。切り口は隣の輪へも差し込まれる（T 字を残さない）。
+      // 東の辺を共有する隣の面。切り口は隣の輪郭にも追加される（T 字を残さない）。
       const neighbour = await faceAt(page, 190, 200, -10, 10, '隣');
       const neighbourArea = (await snapshotOf(page, [neighbour])).areas[neighbour]!;
 

@@ -57,8 +57,8 @@ export async function saveOverCopy(page: Page, options: { expectUnchanged?: bool
 }
 
 /**
- * 保存して同じファイルを開き直し、修復の板が出ないことを確かめる。`overwrites` は、開いたファイルへの
- * 初回の上書き（確認の板が必ず出る）のときに付ける。
+ * 保存して同じファイルを開き直し、修復画面が出ないことを確かめる。`overwrites` は、開いたファイルへの
+ * 初回の上書き（確認ダイアログが必ず出る）のときに付ける。
  */
 export async function saveAndReopen(
   page: Page,
@@ -75,7 +75,7 @@ export async function saveAndReopen(
 
 /**
  * 開き直す。**修復ダイアログや未保存の確認が出たら失敗にする**（出ると読み込みが完了しない）。
- * 表示されているダイアログの文を理由として出す。見張るのは `boardTimeout` まで。
+ * 表示されているダイアログの文を理由として出力する。監視するのは `boardTimeout` まで。
  */
 export async function reopenWithoutBoards(
   page: Page,

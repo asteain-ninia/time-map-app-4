@@ -66,7 +66,8 @@ test.describe('保存 → 再起動 → 読込の往復', { annotation: FRESH_LA
         await jumpToYear(page, 1200);
         await leaveViewMode(page);
 
-        // 一覧の F2 で連邦（最上位の集約地物）を改名して確定する（名前が保存形式を跨ぐかを見る）。
+        // 一覧の F2 で連邦（最上位の集約地物）を改名して確定する（名前が保存形式をまたいで
+        // 保持されるかを確認する）。
         const row = page.getByTestId(`feature-list-item-${IDS.federation}`);
         await expect(row).toBeVisible();
         await row.click();
@@ -123,7 +124,7 @@ test.describe('保存 → 再起動 → 読込の往復', { annotation: FRESH_LA
         // 改名した名前が一覧に残っている。
         await jumpToYear(page, 1200);
         await expect(page.getByTestId(`feature-list-item-${IDS.federation}`)).toContainText(RENAMED);
-        // 頂点が 3 つの年とも保存前と一致する（所属の記録が年の断面を壊していない）。
+        // 頂点が 3 つの年とも保存前と一致する（所属の記録が各年の状態を壊していない）。
         for (const year of [1000, 1200, 1500]) {
           await jumpToYear(page, year);
           expect(await shapes(page), `${String(year)} 年の頂点`).toEqual(shapesBefore[year]);

@@ -103,7 +103,7 @@ test.describe('B90 — 実データのコピーで', () => {
       expect(beforeProbes.probeOwners).toEqual([...Array<string>(5).fill(ISLAND_ID), null, null, null]);
 
       await armAddAreaTool(page);
-      // 四角が画面で 40px 幅くらいになるまで寄せる（遠いと 4 隅が吸着で 1 点に潰れる）。
+      // 四角が画面で 40px 幅くらいになるまで拡大する（遠いと 4 隅が吸着で 1 点に潰れる）。
       for (let i = 0; i < 30 && (await liveCamera(page)).zoom < 40; i += 1) {
         const at = await worldToClient(page, corners[0]!);
         await page.mouse.move(at.x, at.y);
@@ -154,7 +154,7 @@ test.describe('B90 — 実データのコピーで', () => {
       expect(after.probeOwners).toEqual([null, null, null, domain.id]);
 
       // 開き直した状態は保存したファイルと同じ（書き直す変更が無い）。ファイルの輪の階層も同じで、次に開くときも
-      // 板が出ない。
+      // ダイアログが出ない。
       await saveOverCopy(page, { expectUnchanged: true });
       const kinds = savedDirectDomainRingKinds(copy);
       expect(kinds.filter((k) => k === 'hole')).toHaveLength(4);

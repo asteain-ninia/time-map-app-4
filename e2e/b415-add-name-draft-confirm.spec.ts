@@ -65,7 +65,8 @@ test('B415: 名前の入力中に立った捨てる確認が見える位置に�
     expect(keepBox.y).toBeGreaterThanOrEqual(0);
     expect(keepBox.x + keepBox.width).toBeLessThanOrEqual(viewport.width);
     expect(keepBox.y + keepBox.height).toBeLessThanOrEqual(viewport.height);
-    // 確認は画面全体を覆って出る。右の欄は隠れたまま、名前の入力も打ちかけもそのまま。
+    // 確認ダイアログは画面全体を覆って表示される。右サイドバーは隠れたまま、名前の入力欄も
+    // 入力途中の内容もそのまま残る。
     await expect(propertyName).toBeHidden();
     await expect(propertyName).toHaveValue('右の欄の打ちかけ');
     await expect(addName).toHaveValue('新しい名前');

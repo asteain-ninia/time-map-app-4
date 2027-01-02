@@ -1,6 +1,6 @@
 // シェルの寸法・ツールとキーボードの受け渡し・地図の入力層を、実際にレイアウトした画面で確かめる。jsdom は
-// レイアウトを計算せず `getBoundingClientRect()` が常に 0 なので、単体テストに書くと中身によらず緑になる
-// （教訓 5.49）。CSS の宣言そのものは `src/ui/shell/shell-layout.test.ts` が見る。
+// レイアウトを計算せず `getBoundingClientRect()` が常に 0 なので、単体テストに書くと実装にかかわらず
+// 成功する（教訓 5.49）。CSS の宣言自体は `src/ui/shell/shell-layout.test.ts` で検証する。
 
 import { test, expect, type ElectronApplication, type Page } from '@playwright/test';
 
@@ -116,8 +116,8 @@ test.describe('固定行のシェル（地図セルは窓の大きさだけで�
           `窓幅 ${t.width} で地図の上端が動いた（${first.top} → ${t.top}）`,
         ).toBe(first.top);
       }
-      // 32 と 40 は `shell.css` の `--shell-appbar-h` / `--shell-optionbar-h` が決める仕様の数字なので直書きする。実寸から
-      // 組み立てると、両方いっしょにずれたときに緑のまま通る。数字を変えるときは CSS と一緒に直す。
+      // 32 と 40 は `shell.css` の `--shell-appbar-h` / `--shell-optionbar-h` が決める仕様の値なので直接書く。
+      // 実寸から計算すると、両方まとめてずれたときにテストが通ってしまう。数字を変えるときは CSS と一緒に直す。
       const appBar = await rectOf(page, 'app-shell-identity');
       expect(appBar.height).toBeLessThanOrEqual(32);
       const optionBar = await rectOf(page, 'option-bar');
@@ -129,7 +129,8 @@ test.describe('固定行のシェル（地図セルは窓の大きさだけで�
   });
 
   test('アプリバーの中身がどれだけ増えても、行は 32px のままで地図は動かない', async () => {
-    // 上の検査は、中身が少なければ折り返す作りでも通る。わざと中身を増やして、段が増えないことを見る。
+    // 上の検査は、中身が少なければ折り返す作りでも通ってしまう。わざと中身を増やして、段が
+    // 増えないことを確認する。
     const { app, page } = await launchApp();
     try {
       await expect(page.getByTestId('map-area')).toBeVisible();
@@ -220,7 +221,7 @@ test.describe('固定行のシェル（地図セルは窓の大きさだけで�
         .not.toBe(initial.panX);
 
       const moved = await readCamera(page);
-      // 既定へ戻って偶然同じ値になるのを除くため、起動時の値と違うことを確かめておく。
+      // 既定値に戻って偶然同じ値になるのを防ぐため、起動時の値と異なることを確かめておく。
       expect(moved.zoom).not.toBe(initial.zoom);
       expect(moved.panX).not.toBe(initial.panX);
 
@@ -302,7 +303,8 @@ test.describe('鍵と道具の 1 段', () => {
   });
 
   test('読むだけでも地図クリックで選べて、Escape で外せる（裁定 N-4(A)）', async () => {
-    // 鍵が閉じていても選べて読めるが、直せない。選ぶ手だけで外す手が無いと行き止まりになるので、Escape も通す。
+    // 閲覧モードでも選択して閲覧できるが、編集はできない。選択するだけで解除する手段が無いと行き
+    // 止まりになるので、Escape も通す。
     const { app, page } = await launchApp();
     try {
       const { cx, cy, faceId } = await commitOneFace(page);
@@ -345,7 +347,8 @@ test.describe('選択を捨てない・鍵盤の持ち主・Esc の階段', () =
       const active = page.getByTestId('app-active-feature');
       await expect(active).toHaveText(faceId);
 
-      // 追加のツールへ替えると内部の `mode` も変わるので、編集のツールだけでなく全部を回す。
+      // 追加のツールへ切り替えると内部の `mode` も変わるので、編集のツールだけでなくすべて
+      // 検証する。
       for (const tool of [...ALL_TOOL_TESTIDS, 'tool-edit.select']) {
         await page.getByTestId(tool).click();
         await expect(active, `${tool} を構えたら選択が消えた`).toHaveText(faceId);
@@ -635,8 +638,8 @@ test.describe('確定の列はオプションバーへ（地図に押せる部�
   });
 
   test('K-2: 台帳 #8 の「捨てますか」の板は本物のモーダルで、答えるまで背後へ抜けない', async () => {
-    // 確認は背面を覆うモーダルなので、出ているあいだは 25 点すべてがモーダルに当たり、答えたら地図へ戻る。背面の
-    // 覆いが無いと、ツールの入力層がダイアログの上に乗って［続ける］を押せなくなる。
+    // 確認ダイアログは背面を覆うモーダルなので、表示中は 25 点すべてがモーダルに当たり、応答すると地図へ戻る。
+    // 背面の覆いが無いと、ツールの入力層がダイアログの上にかぶさり［続ける］を押せなくなる。
     const { app, page } = await launchApp();
     try {
       await armAddAreaTool(page);
@@ -663,8 +666,8 @@ test.describe('確定の列はオプションバーへ（地図に押せる部�
     }
   });
 
-  // 本物のモーダル（背面の覆い＋`role="alertdialog"` / `"dialog"`）。出ているあいだは地図の 25 点すべてを受け止め、
-  // 閉じたら 1 点も残らない。
+  // 本物のモーダル（背面の覆い＋`role="alertdialog"` / `"dialog"`）。表示中は地図の 25 点すべてを受け止め、閉じると
+  // 1 点も覆わない。
   const imageDirs = createScratchDirs('tmap-e2e-k2-aspect-');
   test.afterEach(imageDirs.removeAll);
 
@@ -1051,8 +1054,8 @@ test.describe('左のレールは縦に収まり、文字も切れない', () =>
 
 test.describe('設定欄の畳み「≫」', () => {
   test('どの窓幅でも設定欄の部品は枠に収まり、「表示 ▾」に必ず手が届く', async () => {
-    // `scrollWidth` には、左へはみ出す部品と、自分の中で切られて縮む部品が出ないので、部品ごとの矩形を枠と比べる
-    // （教訓 5.74）。
+    // `scrollWidth` には、左へはみ出す部品と、自身の枠内で切られて縮む部品が反映されないため、部品ごとの矩形を
+    // 枠と比べる（教訓 5.74）。
     const { app, page } = await launchApp();
     try {
       await expect(page.getByTestId('option-bar-settings')).toBeVisible();
@@ -1133,8 +1136,8 @@ test.describe('設定欄の畳み「≫」', () => {
   });
 });
 
-// Escape で 1 段ずつ戻る動きは、ツールのリスナーと全体のリスナーが 1 つのキー入力を分け合う結果である。単体テスト
-// ではツール側しか動かないので、ここで通して確かめる。
+// Escape で 1 段ずつ戻る動きは、ツールのリスナーと全体のリスナーが 1 つのキー入力を分担して処理する結果である。
+// 単体テストではツール側しか動かないので、ここで通して確かめる。
 
 test.describe('Esc の階段は 1 回で 1 段だけ下りる', () => {
   test('分ける: 点列 → 対象 → 地物 → 道具、の順に 1 段ずつ戻る', async () => {
@@ -1150,7 +1153,8 @@ test.describe('Esc の階段は 1 回で 1 段だけ下りる', () => {
       await page.mouse.click(cx + 200, cy);
       await expect(page.getByTestId('knife-cut-count')).toHaveText('2');
 
-      // 点列だけが消える。分断線 2 点は確定できる点数なので 1 度聞かれる。もう一度の Escape は「破棄する」になる。
+      // 点列だけが消える。分断線 2 点は確定できる点数なので、確認が 1 度表示される。もう一度 Escape を押すと
+      // 「破棄する」になる。
       await page.keyboard.press('Escape');
       await expect(page.getByTestId('knife-draft-discard-confirm')).toBeVisible();
       await page.keyboard.press('Escape');
@@ -1277,8 +1281,9 @@ test.describe('案内・断り・対象欄はオプションバーが出す', ()
 
 test.describe('最上位へは、何が起きるかを見せてから確定する', () => {
   test('［最上位へ（所属を外す）］は押した瞬間には確定せず、確認の板を出す', async () => {
-    // ［最上位へ］は、「独立」が選ばれた状態でダイアログを開く。描いただけの面にはもともと所属が無いので、所属しなく
-    // なるとは言わない（`reparent-detach-confirm` は所属のある地物のときだけ出る。inc7-structure が確かめる）。
+    // ［最上位へ］は、「独立」が選ばれた状態でダイアログを開く。描いただけの面にはもともと所属が無いので、
+    // 所属しなくなる旨は表示しない（`reparent-detach-confirm` は所属のある地物のときだけ出る。inc7-structure で
+    // 確かめる）。
     const { app, page } = await launchApp();
     try {
       await commitOneFace(page);
@@ -1678,7 +1683,7 @@ test.describe('手順のある道具から降りても帯が踏み消されな�
 test.describe('道具を構えても「≫」が設定欄からこぼれない', () => {
   test('面・分ける・測る を構えた 1024〜1280px で「≫」が設定欄の中に完全に見える', async () => {
     // 設定欄に割り当てる幅の計算が実際の幅とずれると、右端の「≫」が欄の外へ出て、`overflow: hidden` で見えないまま
-    // 格子・深さに手が届かなくなる。
+    // 格子・深さを操作できなくなる。
     const { app, page } = await launchApp();
     try {
       await leaveViewMode(page);

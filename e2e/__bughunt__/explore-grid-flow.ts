@@ -1,4 +1,4 @@
-// r3/r4 の先行場面を捨てずに、離れた空き領域へカメラを移して格子を描く。
+// r3/r4 で作成した場面を残したまま、離れた空き領域へカメラを移して格子を描く。
 import { expect, type Page } from '@playwright/test';
 
 import { liveCamera, projectStats, returnToViewMode } from '../helpers';
