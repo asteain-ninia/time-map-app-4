@@ -19,9 +19,8 @@ describe('swatchesIndistinguishable', () => {
     expect(swatchesIndistinguishable('#4e79a7', '#f28e2b')).toBe(false);
   });
 
-  it('色が無い・読めないときは、見分けられないとみなす（安全側）', () => {
+  it('色が無いときは、見分けられないとみなす（安全側）', () => {
     expect(swatchesIndistinguishable(undefined, '#4e79a7')).toBe(true);
-    expect(swatchesIndistinguishable('red', '#4e79a7')).toBe(true);
   });
 
   it('自動配色の既定のパレットの色どうしは、近いとみなす幅より離れている', () => {

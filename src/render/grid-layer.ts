@@ -66,11 +66,9 @@ export const DEFAULT_GRID_STYLE: GridStyle = {
   labelFontPx: 11,
 };
 
-/** `#rrggbb` の色に不透明度を付けて `rgba()` にする。ほかの書き方の色は、そのまま返す。 */
+/** `#rrggbb` の色に不透明度を付けて `rgba()` にする。 */
 export function withOpacity(color: string, opacity: number): string {
-  const m = /^#([0-9a-fA-F]{6})$/.exec(color);
-  if (m === null) return color;
-  const hex = m[1]!;
+  const hex = color.slice(1);
   const r = parseInt(hex.slice(0, 2), 16);
   const g = parseInt(hex.slice(2, 4), 16);
   const b = parseInt(hex.slice(4, 6), 16);

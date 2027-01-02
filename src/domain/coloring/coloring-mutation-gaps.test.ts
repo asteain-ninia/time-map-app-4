@@ -18,10 +18,10 @@ describe('coloring-mutation-gaps: 色相の原点と派生色の向き', () => {
 
   it('派生色は奇数段で暗く、偶数段で明るくなる（明るさの向きが段の偶奇で決まる）', () => {
     const base = '#4e79a7';
-    const baseRgb = parseHex(base)!;
+    const baseRgb = parseHex(base);
     const baseHsl = rgbToHsl(baseRgb.r, baseRgb.g, baseRgb.b);
     const hslOf = (hex: string) => {
-      const rgb = parseHex(hex)!;
+      const rgb = parseHex(hex);
       return rgbToHsl(rgb.r, rgb.g, rgb.b);
     };
     const step1 = hslOf(deriveColor(base, 1));
