@@ -1439,7 +1439,10 @@ export function createSessionStore<S>(
     setLedgerQuery(query) {
       const cur = get().ledger;
       if (cur.query === query) return;
-      set({ ledger: { ...cur, query } });
+      // 語が変わったら、利用者が閉じた印を空にする。残すと、後から絞り込みで下位領域が
+      // 一致しても自動で開かず、一致した地物が一覧に出ない（B1536）。同じ語のまま
+      // 閉じた親は、ここを通らないので閉じたままになる。
+      set({ ledger: { ...cur, query, collapsed: new Set() } });
     },
 
     toggleLedgerExpanded(featureId, expandedNow) {

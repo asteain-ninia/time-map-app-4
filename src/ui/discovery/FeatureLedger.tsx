@@ -1111,6 +1111,8 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
           // 行の中のボタンにフォーカスがあるときは、そのボタンに対する空白キーの操作を妨げない。
           if (row === undefined || !editable || target !== scrollerRef.current) return;
           e.preventDefault();
+          // 一覧が使った Space を、window で受ける再生／一時停止まで届けない（B1534）。
+          e.stopPropagation();
           store.getState().toggleFeatureMark(row.featureId);
           return;
         }
