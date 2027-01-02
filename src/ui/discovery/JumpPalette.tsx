@@ -203,9 +203,13 @@ export function JumpPalette<S>(props: JumpPaletteProps<S>): JSX.Element | null {
         case JUMP_CANDIDATE_KIND.Year:
           // 範囲外の年は押せない候補なので、鍵盤の Enter でも動かさない。
           if (candidate.outOfTimeline) break;
+          // 未確定の入力があると、移る前に捨てるか聞く確認画面が出る（B1558）。その画面を
+          // 閉じた後の戻り先を、コマンド候補と同じく欄を開く前の要素にする。
+          publishOpener();
           (onMoveTime ?? s.setCurrentTime)(timePointYear(candidate.year), TIME_CHANGE_SOURCE.NumericJump);
           break;
         case JUMP_CANDIDATE_KIND.Feature:
+          publishOpener();
           s.requestSelection(selectActiveFeature(s.selection, candidate.featureId),
             () => onFocusFeatureCamera?.(candidate.featureId));
           break;

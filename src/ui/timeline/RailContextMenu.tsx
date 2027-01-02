@@ -4,7 +4,7 @@
 
 import { useEffect } from 'react';
 
-import { useModalRegistration } from '../a11y/index';
+import { useModalRegistration, useRestoreFocusOnClose } from '../a11y/index';
 import { useMenuInWindow } from '../shell/useMenuInWindow';
 
 import type { RailMenuItem, RailMenuItemId } from './rail-menu';
@@ -26,6 +26,13 @@ export function RailContextMenu(props: RailContextMenuProps): JSX.Element {
   useModalRegistration(onModalChange, true);
   // レールは窓の下端に居るので、上へ開く（下へ開くと窓の外へ切れる）。
   const placed = useMenuInWindow(clientX, clientY, 'up');
+  // 開いたらフォーカスをメニューへ移し、閉じたら開く前へ戻す（B1557、地図の右クリック
+  // メニューと同じ）。移さないと、開いている間に Tab が背後の部品へ抜け、項目から開いた
+  // 画面の戻り先も無くなる。
+  const { publishOpener } = useRestoreFocusOnClose(true, placed.ref);
+  useEffect(() => {
+    placed.ref.current?.focus();
+  }, [placed.ref]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
@@ -51,9 +58,46 @@ export function RailContextMenu(props: RailContextMenuProps): JSX.Element {
       data-testid="context-menu"
       data-rail-target={target}
       ref={placed.ref}
+      tabIndex={-1}
       style={placed.style}
       onPointerDown={(e) => e.stopPropagation()}
       onContextMenu={(e) => e.preventDefault()}
+      onKeyDown={(e) => {
+        if (e.altKey || e.ctrlKey || e.metaKey) return;
+        const enabled = Array.from(
+          e.currentTarget.querySelectorAll<HTMLElement>('button:not([disabled])'),
+        );
+        const at = enabled.indexOf(document.activeElement as HTMLElement);
+        switch (e.key) {
+          case 'ArrowDown':
+            e.preventDefault();
+            e.stopPropagation();
+            enabled[at < 0 ? 0 : (at + 1) % enabled.length]?.focus();
+            return;
+          case 'ArrowUp':
+            e.preventDefault();
+            e.stopPropagation();
+            enabled[at <= 0 ? enabled.length - 1 : at - 1]?.focus();
+            return;
+          case 'Home':
+            e.preventDefault();
+            e.stopPropagation();
+            enabled[0]?.focus();
+            return;
+          case 'End':
+            e.preventDefault();
+            e.stopPropagation();
+            enabled[enabled.length - 1]?.focus();
+            return;
+          case 'Tab':
+            e.preventDefault();
+            e.stopPropagation();
+            onClose();
+            return;
+          default:
+            return;
+        }
+      }}
     >
       {items.map((it) => (
         <li key={it.id} role="none">
@@ -68,6 +112,9 @@ export function RailContextMenu(props: RailContextMenuProps): JSX.Element {
             title={it.reason ?? undefined}
             onClick={() => {
               if (!it.enabled) return;
+              // 項目が確認の画面を開くとメニューが先に消えるので、開く前の部品を先に保存し、
+              // その画面を閉じたときにそこへ戻せるようにする（B1557）。
+              publishOpener();
               onClose();
               onSelect(it.id);
             }}
