@@ -89,8 +89,8 @@ export function buildDirectDomainForLeaf(
    */
   earlierMinted: readonly Vertex[] = [],
   /**
-   * 輪の id を残すための、組み直す前の輪（`ring-identity.ts`）。渡さなければ、すべての輪が新しい
-   * id になる。
+   * 輪の id を残すための、組み直す前の輪（`ring-identity.ts`）。渡さなければ、すべての輪が新しい id
+   * になる。
    */
   priorRings: readonly PriorRing[] = [],
 ): DirectDomainForLeafResult {
@@ -151,8 +151,8 @@ export function buildDirectDomainForLeaf(
 }
 
 /**
- * `leaf` から作る直轄領の名前・属性・色。名前は `nameOverride` か既定の名前で、ほかは
- * `leaf` から引き継ぐ。
+ * `leaf` から作る直轄領の名前・属性・色。名前は `nameOverride` か既定の名前で、ほかは `leaf` から
+ * 引き継ぐ。
  */
 function directDomainLookOf(
   leaf: LeafFeature,

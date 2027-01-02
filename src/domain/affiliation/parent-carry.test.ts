@@ -21,7 +21,7 @@ import {
 
 const calendar = getCalendar('gregorian');
 
-/** 以前と同じ、時点ごとに正規化をやり直す比較。判定対象と最初の結果を照らし合わせる。 */
+/** 以前と同じく、時点ごとに正規化をやり直す比較用の関数。判定対象と最初の結果を照らし合わせる。 */
 function referenceStarts(histories: readonly FeatureHistory[]): readonly TimePoint[] {
   const sorted = histories.flatMap((h) => h.series.entries.map((e) => e.start))
     .sort((a, b) => compare(a, b, calendar));
@@ -160,7 +160,7 @@ describe('B247: 所属先の最初の時点を探す判定', () => {
     const index = existenceIndexOf(histories, calendar);
     expect(firstTimeUnder(histories, fid('D'), fid('A'), timePointYear(0), null, calendar, index))
       .toBe(unrelatedStart);
-    // 10 年から下にあるが、その区間に記録の始まりがない期間（15 年まで）で区切れば当たらない。
+    // 10 年から下にあるが、その区間に記録の開始がない期間（15 年まで）で区切れば該当しない。
     expect(firstTimeUnder(histories, fid('D'), fid('A'), timePointYear(0), timePointYear(15), calendar, index))
       .toBeNull();
     // 10 年の前で区切れば、まだ X の下に居るので当たらない。
@@ -280,7 +280,7 @@ describe('B389: 形だけ無い期間を越えるかどうかを選ぶ（復活�
     expect(a.series.entries.map((e) => e.start)).toEqual([timePointYear(1500), timePointYear(2300)]);
     const parentAt = (i: number) =>
       a.series.entries[i]!.anchor.snapshot.features.find((f) => f.id === fid('A'))?.parentId;
-    // 前側は確定の側が書き換えるのでここでは元のまま。後ろ側も元のまま（最上位）。
+    // 前側は確定処理が書き換えるため、ここでは元のままにする。後ろ側も元のまま（最上位）。
     expect(parentAt(0)).toBeUndefined();
     expect(parentAt(1)).toBeUndefined();
   });
@@ -385,7 +385,7 @@ describe('変異検査で残った境目（parent-carry）', () => {
       history('D', [{ start: timePointYear(0), end: null, parent: 'G' }]),
       history('A', [{ start: timePointYear(0), end: null }]),
     ];
-    // G が A の下に居るのは 10〜20 年で、その間に始まる記録は無い。20 年はもう X の下である。
+    // G が A の下にあるのは 10〜20 年で、その間に始まる記録は無い。20 年には既に X の下にある。
     expect(firstTimeUnder(histories, fid('D'), fid('A'), timePointYear(0), null, calendar)).toBeNull();
   });
 
@@ -605,7 +605,7 @@ describe('変異検査で残った境目（parent-carry）', () => {
       { absentFrom: timePointYear(2100), reappearsAt: timePointYear(2300) },
     ]);
 
-    // 再び現れる年ちょうどに所属が変わる記録で止まる形では、越える所として数えない。
+    // 再出現する年ちょうどに所属が変わる記録で止まる場合は、越えた箇所として数えない。
     const stopped = planParentCarry(
       [aggregateA([{ start: 1500 }, { start: 2300, parent: 'X' }]), childHistory],
       [fid('A')],
@@ -727,7 +727,7 @@ describe('変異検査で残った境目（parent-carry）', () => {
       from: timePointYear(2350),
       reappearsAt: timePointYear(2400),
     });
-    // 止める選択では引き継ぎが 2300 年で止まるので、その後の不在は言わない。
+    // 止める選択では引き継ぎが 2300 年で止まるため、それ以降の不在は報告しない。
     expect(
       upcomingParentAbsence(
         histories,

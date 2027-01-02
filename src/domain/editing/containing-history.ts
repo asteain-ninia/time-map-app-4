@@ -97,7 +97,7 @@ export function featureDisplayNameIn(
 ): string | undefined {
   if (at !== undefined) {
     const own = featureRecordAtIn(histories, featureId, at, calendar);
-    // その年に居る地物は、名前が無ければ id で呼ぶ（仮決定 74）。別年の名前へ進まない。
+    // その年に存在する地物は、名前が無ければ id で表す（仮決定 74）。別年の名前へ進まない。
     if (own !== undefined) return visibleFeatureName(own) ?? undefined;
     // その年に効く写し（ほかの系列の錨に載った記録）。複数あれば錨の始まりが最も新しいもの。
     let copy: { readonly start: TimePoint; readonly name: string } | undefined;

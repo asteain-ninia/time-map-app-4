@@ -71,7 +71,7 @@ export function cellBoxesTouch(a: CellBox, b: CellBox): boolean {
   return a.west <= b.east && b.west <= a.east && a.south <= b.north && b.south <= a.north;
 }
 
-/** 続いた辺（始点が `from` 以上 `until` 未満）の外接矩形。多ければ半分ずつに分けて持つ。 */
+/** 連続した辺（始点が `from` 以上 `until` 未満）の外接矩形。多ければ半分ずつに分けて持つ。 */
 interface EdgeBlock extends CellBox {
   readonly from: number;
   readonly until: number;
@@ -173,7 +173,7 @@ interface Passage {
   readonly outside: boolean;
 }
 
-/** 1 本の辺の上の、触れる点と重なる区間。位置は、始点から長いほうの軸で測った目盛り。 */
+/** 1 本の辺上で接する点と重なる区間。位置は、始点から長いほうの軸に沿って測った目盛りで表す。 */
 interface EdgeContacts {
   readonly points: { readonly along: number; readonly point: WorldCoordinate }[];
   readonly runs: { readonly from: number; readonly to: number }[];

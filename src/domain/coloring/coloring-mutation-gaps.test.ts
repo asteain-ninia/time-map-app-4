@@ -6,7 +6,7 @@ import { computeColorPlan } from './auto-color';
 import { deriveColor, parseHex, rgbToHsl } from './color-math';
 import { colorAtIndex, createPalette } from './palette';
 
-// 変異検査（条件の反転・境の等号外し）で既存の検査が落ちなかった所を固定する。
+// 変異検査（条件の反転・境界条件の等号外し）で既存のテストが失敗しなかった箇所を固定する。
 describe('coloring-mutation-gaps: 色相の原点と派生色の向き', () => {
   it('赤の色相は 360 でなく 0（色相は 0 以上 360 未満）', () => {
     expect(rgbToHsl(255, 0, 0)).toEqual({ h: 0, s: 1, l: 0.5 });

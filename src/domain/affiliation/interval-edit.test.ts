@@ -54,7 +54,7 @@ function entryOf(id: string, year: number, features: readonly Feature[], vertice
   return { anchor: anchorOf(`anchor-${id}-${year}`, features, vertices), start: y(year), end: end === null ? null : y(end), secondary: false };
 }
 
-/** その年に `id` が存在するか（下位領域の居ない集約地物などは、記録があっても存在しない）。 */
+/** その年に `id` が存在するか（下位領域のない集約地物などは、記録があっても存在しない）。 */
 function existsAt(histories: readonly FeatureHistory[], id: string, year: number): boolean {
   return insideAny(y(year), existenceIntervals(existenceIndexOf(histories, calendar), fid(id)), calendar);
 }
@@ -67,7 +67,7 @@ function parentAt(histories: readonly FeatureHistory[], id: string, year: number
   return existsAt(histories, raw, year) ? raw : null;
 }
 
-/** その年に `id` が居れば、記録に書かれた生の親（書かれていなければ null）。居なければ undefined。 */
+/** その年に `id` が存在すれば、記録に書かれた生の親（書かれていなければ null）。存在しなければ undefined。 */
 function rawParentAt(histories: readonly FeatureHistory[], id: string, year: number): string | null | undefined {
   for (const h of histories) {
     const r = resolveAt(h.series, y(year), calendar);
@@ -612,7 +612,7 @@ function allIssues(histories: readonly FeatureHistory[]): string[] {
     .map((i) => `${i.kind}/${i.detail ?? ''}@${i.atTime?.year ?? '?'}:${i.featureIds.map(String).join(',')}`);
 }
 
-/** 集約地物 `id` の、その年に効いている錨に終わりを置き直す（`null` = 継続中にする）。 */
+/** 集約地物 `id` の、その年に有効な歴史の錨の終了年を再設定する（`null` = 継続中にする）。 */
 function setEndAt(histories: readonly FeatureHistory[], id: string, atYear: number, newEnd: number | null) {
   const own = histories.find((h) => h.featureId === fid(id))!;
   const r = resolveAt(own.series, y(atYear), calendar);
@@ -772,7 +772,8 @@ describe('editFeatureInterval — 終わらせた集約地物の終わりを外�
     const result = editFeatureInterval(histories, fid('P'), (s: AnchorSeries) => changeStart(s, anchorId, y(1500), calendar), calendar);
     expect(result.ok ? 'ok' : result.reason?.code).toBe('leafPeriodChildrenPresent');
 
-    // B が 2000 年より前に居なければ、増えた区間は 2000 年の形の末端地物になり、子の所属は変えない。
+    // B が 2000 年より前に存在しなければ、増えた区間は 2000 年の形状の末端地物になり、子の所属は
+    // 変えない。
     const later = histories.map((h) =>
       h.featureId === fid('b') ? { featureId: h.featureId, series: { entries: h.series.entries.slice(1) } } : h,
     );
@@ -785,7 +786,8 @@ describe('editFeatureInterval — 終わらせた集約地物の終わりを外�
   });
 
   it('延ばした期間の途中の空は末端地物にする。形の元の子が別の上位領域の下に居れば断る（B74）', () => {
-    // P は 1000〜1500 年に子 A（1500 年から別の上位領域 Q へ）、2000 年から子 B。P の最初の錨の終わりを 2000 年へ延ばす。
+    // P は 1000〜1500 年に子 A（1500 年から別の上位領域 Q へ）、2000 年から子 B。P の最初の歴史の錨の終了年を 2000
+    // 年へ延ばす。
     const a = leafTile('a', 0, 0, 10, 10, 'P');
     const b = leafTile('b', 10, 0, 10, 10, 'P', [a]);
     const q = leafTile('qq', 50, 0, 10, 10);
@@ -851,7 +853,7 @@ describe('editFeatureInterval — 終わらせた集約地物の終わりを外�
   });
 
   it('B184: 利用者が最上位にした年が延ばした期間の途中なら、その年の手前までだけ戻す', () => {
-    // 1500 年で終わらせた agg。a は 2000 年の記録から利用者が「最上位へ」（1500〜2000 年は agg を指したまま）。
+    // 1500 年で終了させた agg。a は 2000 年の記録から利用者が「最上位へ」（1500〜2000 年は agg を指したまま）。
     const base = endedNested().map((h) => {
       if (h.featureId !== fid('a')) return h;
       const last = h.series.entries[h.series.entries.length - 1]!;
@@ -1309,7 +1311,7 @@ describe('editFeatureInterval — 集約地物が再び載る年に、直轄領�
 
   it('終わりを打った後の年へ開始年を戻す形（歴史の錨が覆う年が増える形）は、下位領域が指したままなので戻る', () => {
     const base = vanishedThenBorn(1500, 2500);
-    // 形を無くした記録を、明示の終わりに替えた形（B は 1500〜2500 年に歴史の錨を持たない）。
+    // 形を無くした記録を、明示的な終了に置き換えた状態（B は 1500〜2500 年に歴史の錨を持たない）。
     const ended: readonly FeatureHistory[] = base.map((h) =>
       h.featureId !== fid('B')
         ? h
@@ -1369,7 +1371,8 @@ it('B518: 集約地物の先頭の歴史の錨の開始年を動かしても、�
     expect(relevant(next)).toEqual([]);
     return next;
   }
-  // 所属変更は、下位領域が離れた C の記録を切らない。利用者が C を 1900 年で終わらせた形にする。
+  // 所属変更では、下位領域が離れた C の記録は終了されない。利用者が C を 1900 年で終了させた
+  // 状態にする。
   const moved = move(move(move(initial, '5', null, 1050), '4', 'A', 1800), '1', 'C', 1200);
   const ended = editFeatureInterval(moved, fid('C'), (s) => setEnd(s, anchorStartingAt(moved, 'C', 1600), y(1900), calendar), calendar);
   if (!ended.ok) throw new Error('interval edit rejected');
@@ -1526,7 +1529,8 @@ it('B396: 空の錨の存続期間を短くしても、下位領域の所属の�
   expect(rawParentAt(result.histories, 't', 2200)).toBe('p');
   expect(parentAt(result.histories, 't', 2200)).toBeNull();
   expect(allIssues(result.histories)).toEqual([]);
-  // 終わりを外せば元の形に戻り、空の錨は削除できる（所属の錨が増えて断られない）。
+  // 終了を解除すれば元の状態に戻り、空の歴史の錨は削除できる（所属の錨が増えて
+  // 拒否されることはない）。
   const unended = setEndAt(result.histories, 'p', 1500, null);
   if (!unended.ok) throw new Error(JSON.stringify(unended));
   expect(unended.restored).toEqual([]);

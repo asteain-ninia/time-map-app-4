@@ -44,7 +44,7 @@ export interface FsOps {
   rename: (from: string, to: string) => Promise<void>;
   /** 失敗時に一時ファイルを可能な限り削除する。例外は投げない。 */
   unlink: (path: string) => Promise<void>;
-  /** プロジェクトの保存に成功した後だけ、同じ保存先の古い書きかけを片付ける。 */
+  /** プロジェクトの保存に成功した後だけ、同じ保存先の古い一時ファイルを削除する。 */
   cleanupStaleTemps?: (targetPath: string, now: number) => Promise<void>;
 }
 
@@ -52,14 +52,15 @@ export interface FsOps {
 export const nodeFsOps: FsOps = {
   open: (path) => fsOpen(path, 'wx'),
   write: async (handle, data) => {
-    // OS は、1 回の呼び出しで一部しか書かないことがある（書いた量は `bytesWritten`）。
-    // 全部書けるまで繰り返す。
+    // OS は、1 回の呼び出しでデータの一部しか書き込まないことがある（書き込んだ量は
+    // `bytesWritten`）。すべて書き込むまで繰り返す。
     const file = handle as FileHandle;
     let offset = 0;
     while (offset < data.length) {
       // 同じ配列の、まだ書いていない所を指すので、写しは作らない。
       const { bytesWritten } = await file.write(data, offset, data.length - offset);
-      // 進まなければ、例外にする。続けると終わらない。`!(n > 0)` と書くのは、NaN も拾うため。
+      // 書き込みが進まなければ、例外を投げる。続けると終わらない。`!(n > 0)` と書くのは、NaN も
+      // 検出するため。
       if (!(bytesWritten > 0)) {
         throw new Error(
           `write made no progress after ${offset} of ${data.length} bytes (the descriptor accepted no bytes; a full volume would reject with ENOSPC instead)`,
@@ -119,7 +120,7 @@ export function tempPathFor(targetPath: string, token: string): string {
 }
 
 function tempPrefix(name: string): string {
-  // UUID と区切りと拡張子が収まらないときも、保存先ごとに書きかけを区別する。
+  // UUID と区切りと拡張子が収まらないときも、保存先ごとに一時ファイルを区別する。
   const length = process.platform === 'win32' ? name.length : Buffer.byteLength(name);
   if (length + 41 <= 255) return name + '.';
   return `.gimoza-${createHash('sha256').update(name).digest('hex')}-`;
@@ -176,8 +177,8 @@ export async function cleanupStaleTemps(fs: StaleTempFsOps, targetPath: string, 
 }
 
 /**
- * `data` を `targetPath` に書く。手順はファイルの頭の説明のとおり。失敗したら、一時ファイルを
- * 消して `ok: false` を返す。
+ * `data` を `targetPath` に書き込む。手順はファイル先頭の説明のとおり。失敗したら、一時ファイルを
+ * 削除して `ok: false` を返す。
  */
 export async function atomicWrite(
   fs: FsOps,

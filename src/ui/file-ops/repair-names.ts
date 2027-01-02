@@ -41,7 +41,7 @@ interface Gathered {
   createdAt: TimePoint;
 }
 
-/** 読み込んだプロジェクトから、修復ダイアログの呼び名の引き先を作る（純粋）。 */
+/** 読み込んだプロジェクトから、修復ダイアログで使う呼び名の参照先を作る（純粋）。 */
 export function buildRepairNamer(project: DomainProject): RepairNamer {
   const calendar = getCalendar(project.settings.calendarId);
   // ここで集めるのは、種類・作成年・持ち主以外の地物だけ。

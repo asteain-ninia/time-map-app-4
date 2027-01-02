@@ -241,8 +241,8 @@ describe('dispatchMenuItem — 受け入れ基準 6/8: 単一所有 VertexOnly �
 });
 
 describe('dispatchMenuItem — 受け入れ基準 8: 多所有/所有者不明では地物項目がブロック', () => {
-  // owner kind が解決できない (multi/unknown) ときだけ NoFeatureTarget。これは
-  // composer がそれらの地物項目を出さない条件と一致する (drift なし)。
+  // owner kind が解決できない（multi/unknown）ときだけ NoFeatureTarget になる。これは composer が
+  // 該当する地物項目を表示しない条件と一致する（乖離なし）。
   it('多所有 (owner=null, kind=null) の削除は NoFeatureTarget でブロック', () => {
     const target: MenuTarget = {
       kind: MENU_TARGET_KIND.VertexOnly,

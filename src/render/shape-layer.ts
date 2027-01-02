@@ -244,7 +244,7 @@ interface ShapeBounds {
   readonly maxLat: number;
 }
 
-/** 形ごとの範囲の控え。形は書き換えずに差し替えるので、参照で引ける。 */
+/** 形ごとの範囲のキャッシュ。形は書き換えずに差し替えるため、参照をキーにして取得できる。 */
 const boundsCache = new WeakMap<PolygonShapePrimitive['pieces'], ShapeBounds>();
 const pointsBoundsCache = new WeakMap<readonly WorldPoint[], ShapeBounds>();
 

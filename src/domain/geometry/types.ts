@@ -25,7 +25,7 @@ export function isMultiPolygonEmpty(mp: GeoMultiPolygon): boolean {
   return mp.length === 0;
 }
 
-/** 座標の数と、面・輪の数の合計。覚えておく計算結果の大きさを決めるのに使う。 */
+/** 座標の数と、面・輪の数の合計。保持する計算結果の大きさを決めるのに使う。 */
 export function countValues(mp: GeoMultiPolygon): number {
   let n = 1;
   for (const poly of mp) {

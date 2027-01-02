@@ -63,7 +63,7 @@ function featureAt(root: DomainProject, owner: string, year: number) {
   return feature === undefined ? undefined : { feature, vertices: r.entry.anchor.snapshot.vertices };
 }
 
-/** 確定 1 つ（頂点の id まで決めたもの）。同じものを、N を先に足した記録にも掛ける。 */
+/** 確定 1 つ（頂点の id まで決めたもの）。同じものを、N を先に足した記録にも適用する。 */
 type Step =
   | { readonly kind: 'snap'; readonly owner: string; readonly year: number; readonly dragged: VertexId; readonly target: VertexId }
   | { readonly kind: 'move'; readonly owner: string; readonly year: number; readonly vertex: VertexId; readonly dLon: number; readonly dLat: number }
@@ -88,7 +88,7 @@ function applyStep(root: DomainProject, step: Step): DomainProject | undefined {
     step.kind === 'snap'
       ? {
           feature: at.feature,
-          // 離した場所は吸着先そのものではない（確定が吸着先の座標へ置き直す）。
+          // 離した場所は吸着先そのものではない（確定処理で吸着先の座標へ置き直す）。
           vertices: [createVertex(step.dragged, { lon: body.coordinate.lon + 0.25, lat: body.coordinate.lat + 0.25 })],
           sharePair: { dragged: step.dragged, target: step.target },
         }
@@ -99,7 +99,7 @@ function applyStep(root: DomainProject, step: Step): DomainProject | undefined {
   return applyEditProposal(root, createEditProposal(fid, timePointYear(step.year), snapshot), CAL);
 }
 
-/** 生成器が出す確定の下書き（頂点は「線の何番目」で指す。記録に当てて {@link Step} にする）。 */
+/** 生成器が出す確定の下書き（頂点は「線の何番目」で指す。記録に当てはめて {@link Step} にする）。 */
 type Draft =
   | { readonly kind: 'snap'; readonly owner: number; readonly year: number; readonly slot: number; readonly targetOwner: number; readonly targetSlot: number }
   | { readonly kind: 'move'; readonly owner: number; readonly year: number; readonly slot: number; readonly dLon: number; readonly dLat: number }

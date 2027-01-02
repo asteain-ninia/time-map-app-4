@@ -132,7 +132,7 @@ export function placeSquareScene(b: SceneBox, spec: SquareSceneSpec): PlacedSqua
         `(world x∈[${Math.round(world.left)}, ${Math.round(world.right)}], box=${JSON.stringify(b)})`,
     );
   }
-  // 帯を避けられるかの判定が丸めで変わらないように、実際にクリックする整数の座標へ先に決める。
+  // 帯を避けられるかの判定が丸めで変わらないように、実際にクリックする整数の座標を先に決める。
   const cx = snapInside(b.x + spec.fx * b.width, cxMin, cxMax);
 
   const bottom = bottomChromeBand(b);
@@ -190,7 +190,8 @@ export function maxFeasibleHalf(
   const extra = opts.pierceExtra ?? 0;
   const bottomTop = bottomChromeBand(b).top;
   const topBottom = topChromeBand(b).bottom;
-  // 縦の範囲は `placeSquareScene` と同じく、世界の範囲でも限る。食い違うと、収まると答えた大きさを置けずに落ちる。
+  // 縦の範囲は `placeSquareScene` と同じく、世界の範囲でも制限する。食い違うと、収まると判定された大きさを
+  // 配置できずに例外が発生する。
   const world = worldBand(b);
   const upper = Math.max(
     opts.avoidTopChrome ? Math.max(b.y + m, topBottom + m) : b.y + m,

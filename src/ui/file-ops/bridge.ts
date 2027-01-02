@@ -103,7 +103,7 @@ export interface FileOpsHost {
   readonly reportUnsharedSeams?: (count: number) => void;
   /** 開いた記録の、傷のある領土リングの件数。 */
   readonly reportBrokenTerritoryRings?: (count: number) => void;
-  /** 開いた記録の、普通の輪と記録されたまま世界を一周する領土リング（地物の名前と年）。 */
+  /** 開いた記録のうち、通常の輪として記録されたまま世界を一周している領土リング（地物の名前と年）。 */
   readonly reportWorldCirclingRings?: FileCommandPorts['reportWorldCirclingRings'];
   /** 開いた記録の、隣り合う頂点が同じ位置にある線情報の件数。 */
   readonly reportLineZeroLengthEdges?: (count: number) => void;
@@ -114,7 +114,7 @@ export interface FileOpsHost {
   readonly calendar: Calendar;
 }
 
-/** 保存を起こしたのは誰か（自動保存は状態行の「直前の結果」を書き替えない）。 */
+/** 保存の実行元（自動保存は状態行の「直前の結果」を書き替えない）。 */
 export type SaveOrigin = 'manual' | 'auto';
 
 /** {@link FileOpsHost.preSaveGate} の答え。 */

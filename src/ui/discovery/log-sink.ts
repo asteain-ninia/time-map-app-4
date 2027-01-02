@@ -9,8 +9,8 @@ export const SESSION_START_MESSAGE = DIAGNOSTICS_TEXT.sessionStart;
 export type DiagnosticLogAppendApi = Pick<TimeMapApi, 'appendLog'>;
 
 /**
- * 失敗は同期の例外も Promise の失敗も握りつぶす。外へ漏らすと、エラーの捕捉 → ログ → ここ、と
- * 無限に回る。
+ * 失敗は同期の例外も Promise の失敗も握りつぶす。外へ漏らすと、エラーの捕捉 → ログ → ここ、の無限
+ * ループになる。
  */
 export function createDiagnosticLogSink(api: DiagnosticLogAppendApi): LogSink {
   return {

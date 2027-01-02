@@ -30,7 +30,7 @@ export const MOVED_TARGET_DROP = {
   EmptyAggregate: 'empty-aggregate',
   /** 一緒に選んだ地物の下にあるので、それと一緒に移る。 */
   UnderSelected: 'under-selected',
-  /** もう新しい上位領域のすぐ下にある。最上位なら、利用者がもう最上位にしている。 */
+  /** すでに新しい上位領域のすぐ下にある。最上位なら、利用者がすでに最上位にしている。 */
   AlreadyThere: 'already-there',
 } as const;
 
@@ -61,7 +61,7 @@ export function detachesAny(features: readonly Feature[], movedIds: readonly Fea
   return features.some((feature) => moved.has(feature.id) && feature.parentId !== undefined);
 }
 
-/** `feature` が、もう `decision` の上位領域のすぐ下にあるか。最上位なら、利用者が選んだものか。 */
+/** `feature` が、すでに `decision` の上位領域のすぐ下にあるか。最上位なら、利用者が選んだものか。 */
 function alreadyThere(feature: Feature, decision: ParentDecision | null, forest: Forest): boolean {
   if (decision === null) return false;
   switch (decision.kind) {
@@ -92,7 +92,7 @@ export function planMovedTargets(
 ): MovedTargetPlan {
   const forest = buildForest(features);
   const selected = new Set<FeatureId>(targetIds);
-  /** `feature` から上へたどって見つかる、いちばん上の選んだ地物。所属が循環していても止まる。 */
+  /** `feature` から上へたどって見つかる、最も上にある選択済みの地物。所属が循環していても止まる。 */
   const topSelectedAbove = (feature: Feature): FeatureId | undefined => {
     const seen = new Set<FeatureId>([feature.id]);
     let found: FeatureId | undefined;

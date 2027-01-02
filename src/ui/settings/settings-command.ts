@@ -18,9 +18,9 @@ import { changedProjectKeys } from './diff';
 
 export type DomainRoot = DomainProject;
 
-/** 検査済みの設定から用意した一度限りの記録。返事より先に何も書かない。 */
+/** 検査済みの設定から用意した一度限りの記録。応答より先に何も書き込まない。 */
 export interface PreparedProjectSettingsChange {
-  /** 保存すると右サイドバーの入力が失われる（配色が変わる・年が範囲へ寄る）ので、先に聞く。 */
+  /** 保存すると右サイドバーの入力が失われる（配色が変わる・年が範囲内に寄せられる）ので、先に確認する。 */
   readonly needsPropertyConsent: boolean;
   readonly commit: () => boolean;
 }

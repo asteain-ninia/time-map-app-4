@@ -104,7 +104,7 @@ function squaredDistance(mask: Uint8Array, width: number, height: number, target
   const result = new Float64Array(size);
   const apex = new Int32Array(size);
   const bound = new Float64Array(size + 1);
-  // 1 列ごとに、放物線の下側の包みを取る。縦と横に 1 回ずつ通すと、平面の距離になる。
+  // 1 列ごとに放物線の下側包絡線を取る。縦と横に 1 回ずつ適用すると、平面上の距離になる。
   const sweep = (n: number): void => {
     let k = 0;
     apex[0] = 0;
@@ -279,7 +279,7 @@ interface Walk {
   readonly previous: Int32Array;
 }
 
-/** `from` から土地の中を通って全部のますへ行く、いちばん安い道。`stepCost` は、ますへ入る費用の倍率。 */
+/** `from` から土地の中を通ってすべてのマスへ至る最小コストの経路。`stepCost` は、マスへ入る際のコストの倍率。 */
 function walkLand(field: LandField, from: number, verticalWeight: number, stepCost: Float64Array | null): Walk {
   const { width, height, distance } = field;
   const total = new Float64Array(width * height).fill(Infinity);

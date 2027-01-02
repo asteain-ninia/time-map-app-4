@@ -127,7 +127,8 @@ describe('vertexMovesFrom: 後の錨が同じ点を別の表記で持つ頂点�
 });
 
 describe('vertexMovesFrom: 後の錨が同じ点を末尾の桁だけ違う体で持つ頂点', () => {
-  // 目盛りの外の体（10 + 1.13 = 11.129999999999999）と目盛りの上の体（11.13）。データ整合性チェックは同じ座標と読む。
+  // 目盛りから外れた座標（10 + 1.13 = 11.129999999999999）と目盛り上の座標（11.13）。データ整合性チェックは同じ
+  // 座標とみなす。
   const OFF_GRID = 10 + 1.13;
   const P = leaf('P', ['p0', 'p1', 'p2', 'p3']);
   const Q = leaf('Q', ['q0', 'q1', 'q2', 'q3']);
@@ -209,7 +210,8 @@ describe('過去に動かした頂点（B357 の前者）: 動いた後の年の
 });
 
 describe('applyEdgeInsertToHistories: 分割の後に、元の地物の側だけが元の番号へ戻って動いた切り口', () => {
-  // 1500 年の分割が a・b を n・m に替え、3000 年に元の地物 O の側だけが a・b へ戻って d・e へ動く。片 F は n・m のまま。
+  // 1500 年の分割で a・b が n・m に替わり、3000 年に元の地物 O の側だけが a・b へ戻って d・e へ動く。断片 F は n・m
+  // のまま。
   const mark = (year: number, from: string, to: string, before: number | null) => ({
     at: timePointYear(year), from: vid(from), to: vid(to), trackedBefore: before === null ? null : timePointYear(before),
   });

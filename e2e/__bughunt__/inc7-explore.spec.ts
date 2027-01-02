@@ -29,7 +29,7 @@ const DIRECT_DOMAIN_SUFFIX = '直轄領';
 /** 組み替えに使う下位領域の件数（60 件全部を回すと 1 本の spec が長くなりすぎる）。 */
 const SAMPLE_SIZE = 5;
 
-/** 一覧を平らにして名前で絞り込む（後始末はしない ―― 呼んだ側が続けて使う）。 */
+/** 一覧をフラットにして名前で絞り込む（後始末はしない。呼び出し側がそのまま使う）。 */
 async function filterList(page: Page, needle: string): Promise<void> {
   await page.getByTestId('sidebar-tab-list').click();
   await page.getByTestId('list-mode-current').click();

@@ -17,7 +17,7 @@ export interface DetailPanelsProps {
   /** 作業メモを引く。無ければ空文字。 */
   readonly detailDocumentOf: (featureId: FeatureId) => string;
   readonly onClose: (id: string) => void;
-  /** 記録から計算した値を、描くたびに引く。省略すると、その行を出さない。 */
+  /** 記録から計算した値を、描画のたびに引く。省略すると、その行を出さない。 */
   readonly valuesOf?: (featureId: FeatureId) => DetailValues;
   /**
    * 年か設定が変わったら描き直すための購読先。App は年の変化では描き直さないので、購読しないと、

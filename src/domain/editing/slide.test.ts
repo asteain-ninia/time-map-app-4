@@ -73,8 +73,8 @@ describe('constrainSlide — detection by segment crossing, not target inclusion
   });
 });
 
-// 菱形の尖りは軸上にあり、水平な引きは左右の尖り (0,2)・(4,2) をちょうど通る。辺は全て斜めなので、
-// 尖りでは 2 辺に共有頂点でだけ触れる（Endpoint で Proper にならない）。
+// 菱形の角は軸上にあり、水平な引きは左右の角 (0,2)・(4,2) をちょうど通る。辺はすべて斜めなので、
+// 角では 2 辺に共有頂点でだけ触れる（Endpoint で Proper にならない）。
 const DIAMOND: GeoPolygon = [[coord(2, 0), coord(4, 2), coord(2, 4), coord(0, 2)]];
 const DIAMOND_EDGES: BoundaryEdge[] = [
   { featureId: 'D', edgeKey: 'r:0', a: coord(2, 0), b: coord(4, 2) },
@@ -226,7 +226,7 @@ describe('constrainSlide — 穴/飛び地頂点は親外周を横切らない (
   });
 
   it('in→in: a straight path that stays inside the parent is accepted', () => {
-    // 始点も目的地も中、直線も親の中だけを通るので、目的地がそのまま通る。
+    // 始点も目的地も中、直線も親の中だけを通るので、目的地がそのまま採用される。
     const r = constrainSlide({
       start: coord(9, 1),
       target: coord(9, 9),
@@ -323,9 +323,9 @@ function pointInPolygonOutside(p: { lon: number; lat: number }): boolean {
   return p.lon < -0.0001 || p.lon > 10.0001 || p.lat < -0.0001 || p.lat > 10.0001;
 }
 
-// 親の中に別の末端地物がある場合（受け入れ基準6 / FR-28 / FR-89）。収まりの処理を
-// 別の末端地物の処理の後に走らせると、頂点をその中へ置いてしまうことがある。
-// OTHER は親の中の lon[7,10] × lat[4,7]。
+// 親の中に別の末端地物がある場合（受け入れ基準6 / FR-28 / FR-89）。収まりの処理を別の末端地物の
+// 処理の後に実行すると、頂点をその中へ配置してしまうことがある。OTHER は親の中の lon[7,10] ×
+// lat[4,7]。
 const OTHER_POLY: GeoPolygon = [[coord(7, 4), coord(10, 4), coord(10, 7), coord(7, 7)]];
 const OTHER_EDGES: BoundaryEdge[] = [
   { featureId: 'OTHER', edgeKey: 'o:0', a: coord(7, 4), b: coord(10, 4) },
@@ -412,8 +412,8 @@ describe('constrainSlide — containment FINAL fallback commits a position safe 
         fc.record({
           sx: fc.double({ min: 0.2, max: 9.8, noNaN: true, noDefaultInfinity: true }),
           sy: fc.double({ min: 0.2, max: 9.8, noNaN: true, noDefaultInfinity: true }),
-          // 目的地は親の両側の遠く外まで引く。代わりの元（preContainmentPos）自体が
-          // 親の外になる形を繰り返し作るため。
+          // 目的地は親の両側の遠く外まで引く。代替処理の元位置（preContainmentPos）自体が親の
+          // 外になる形を繰り返し作るため。
           tx: fc.double({ min: -30, max: 40, noNaN: true, noDefaultInfinity: true }),
           ty: fc.double({ min: -30, max: 40, noNaN: true, noDefaultInfinity: true }),
         }),
@@ -518,8 +518,8 @@ describe('constrainSlide — a fallback that pins the vertex at start reports NO
   });
 });
 
-// 複数の候補（受け入れ基準6 / FR-28）。隣り合う 2 つの正方形は lon=4 の継ぎ目を共有し、
-// A の右辺を滑る頂点が B の中で確定してはならない。
+// 複数の候補（受け入れ基準6 / FR-28）。隣り合う 2 つの正方形は lon=4 の境界を共有し、A の右辺を滑る
+// 頂点が B の中で確定してはならない。
 const SQUARE_B: GeoPolygon = [[coord(4, 0), coord(8, 0), coord(8, 4), coord(4, 4)]];
 const SQUARE_B_EDGES: BoundaryEdge[] = [
   { featureId: 'B', edgeKey: 'b:0', a: coord(4, 0), b: coord(8, 0) },
@@ -558,12 +558,11 @@ describe('constrainSlide — multi-candidate (受け入れ基準6 / FR-28)', () 
   });
 });
 
-// 短い境界の辺: EPS の単位の取り違え（受け入れ基準6 / FR-28）。
-// 退化の判定は二乗した大きさ（`dot(v,v)`）と比べるので、閾値は長さの許容 EPS の
-// 二乗 (=1e-18) でなければならない。EPS そのもの (=1e-9) と比べると、
-// sqrt(1e-9)=3.16e-5 度（約 3.5 m）より短い辺や動きが退化とみなされ、辺に沿う成分が
-// {0,0} になって小さい末端地物を通り抜ける。座標は 1e-7 の格子に丸まるので、
-// 1e-5 度の辺は実在する境界である。
+// 短い境界の辺: EPS の単位の取り違え（受け入れ基準6 / FR-28）。退化の判定は二乗した大きさ
+// （`dot(v,v)`）と比べるので、閾値は長さの許容誤差 EPS の二乗 (=1e-18) でなければならない。EPS
+// そのもの (=1e-9) と比べると、sqrt(1e-9)=3.16e-5 度（約 3.5 m）より短い辺や移動が退化とみなされ、
+// 辺に沿う成分が {0,0} になって小さい末端地物を通り抜ける。座標は 1e-7 の格子に丸められるので、1e-5
+// 度の辺は実在する境界である。
 const TINY = 1e-5; // 10× above the quantize grid (1e-7), 3× below sqrt(EPS) (3.16e-5)
 const TINY_SQUARE: GeoPolygon = [
   [coord(0, 0), coord(TINY, 0), coord(TINY, TINY), coord(0, TINY)],
@@ -593,8 +592,8 @@ describe('constrainSlide — short boundary edges still constrain (EPS² unit re
   });
 
   it('a diagonal move into a short edge keeps a NON-ZERO tangential slide', () => {
-    // 左辺へ斜めに押す。辺に沿う成分まで落とすと頂点は上へ滑らないので、
-    // 緯度が増えることまで見る。
+    // 左辺へ斜めに押す。辺に沿う成分まで落とすと頂点は上へ滑らないので、緯度が増えることも
+    // 確認する。
     const r = constrainSlide({
       start: coord(-TINY * 0.001, TINY * 0.25),
       target: coord(TINY * 0.5, TINY * 0.75), // +lon into square, +lat along left edge
@@ -785,8 +784,8 @@ describe('constrainSlide — 始点が隣の境界の上で、線分が隣の中
   });
 
   it('性質: 始点が T の周の上なら、始点から結果までの線分は T の中を通らない', () => {
-    // T の周の上の点（辺の番号と、辺の上の割合）。拘束処理は始点を丸めて判定するので、
-    // 丸める前の始点から線分を刻むと、拘束処理が扱っていない点を参照することになる。
+    // T の周上の点（辺の番号と、辺上の割合）。拘束処理は始点を丸めて判定するので、丸める前の
+    // 始点から線分を刻むと、拘束処理が扱っていない点を参照することになる。
     const onPerimeter = fc
       .tuple(fc.integer({ min: 0, max: 3 }), fc.integer({ min: 0, max: 1000 }))
       .map(([i, k]) => {
@@ -808,8 +807,8 @@ describe('constrainSlide — 始点が隣の境界の上で、線分が隣の中
   });
 
   it('始点から格子 1 つの距離にある頂点を通る入口は、長い引きでも始点でのふれあいとして外さない', () => {
-    // 始点での接触を線分の長さに対する比で除くと、180 度引く 1 コマでは格子 1 つ強の
-    // 距離までの頂点が除かれ、三角形を通り抜けて出口の辺で止まる。
+    // 始点での接触を線分の長さに対する比で除外すると、180 度引く 1 コマでは格子 1 つ強の距離までの
+    // 頂点が除外され、三角形を通り抜けて出口の辺で止まる。
     const tri: GeoPolygon = [[coord(1e-7, 0), coord(2e-7, -1e-7), coord(2e-7, 1e-7)]];
     const ring = tri[0]!;
     const triEdges: BoundaryEdge[] = ring.map((a, i) => ({
@@ -828,9 +827,9 @@ describe('constrainSlide — 始点が隣の境界の上で、線分が隣の中
   });
 
   it('目的地から格子 1 つ手前にある頂点を通る入口も、目的地でのふれあいとして外さない（鏡像）', () => {
-    // 目的地 (180,0) は三角形の向こうの辺の上で、その格子 1 つ手前に先の頂点がある。
-    // 比で判定すると先の頂点が目的地での接触として除かれ、最後の格子 1 つ分だけ三角形の
-    // 中を通る。先の頂点の両脇の辺は縦に長くして、滑りが丸めで目的地へ戻らない形にする。
+    // 目的地 (180,0) は三角形の向こうの辺の上で、その格子 1 つ手前に先の頂点がある。比で判定すると
+    // 先の頂点が目的地での接触として除外され、最後の格子 1 つ分だけ三角形の中を通る。先の頂点の
+    // 両脇の辺は縦に長くして、滑りが丸めで目的地へ戻らない形にする。
     const tri: GeoPolygon = [[coord(180 - 1e-7, 0), coord(180, -1e-6), coord(180, 1e-6)]];
     const ring = tri[0]!;
     const triEdges: BoundaryEdge[] = ring.map((a, i) => ({
@@ -869,10 +868,10 @@ describe('constrainSlide — 始点が隣の境界の上で、線分が隣の中
   });
 
   it('2 周目の始点が角から格子の半分以内に来る短い引き: 角を外して辺に沿って面の内側を先の頂点まで進まない（GPT の審査の候補 2）', () => {
-    // 座標は格子 h の倍数。最初の接触後の始点は角 V=(0,0) から約 0.28h の位置にある。
-    // 端とみなす距離を格子の半分にすると V が除かれ、辺 V→(129,1) のすぐ内側を格子 129 個分
-    // 通ってしまう。短い引きでは端とみなす距離を比率のまま小さく保つ。穴は、最初の滑りの
-    // 先を面の外にするために置いてある。
+    // 座標は格子 h の倍数。最初の接触後の始点は角 V=(0,0) から約 0.28h の位置にある。端とみなす
+    // 距離を格子の半分にすると V が除外され、辺 V→(129,1) のすぐ内側を格子 129 個分通ってしまう。
+    // 短い引きでは端とみなす距離を比率のまま小さく保つ。穴は、最初の滑りの先を面の外にするために
+    // 置いてある。
     const h = 1e-7;
     const rings: readonly (readonly [number, number])[][] = [
       [[-128, -1], [0, 0], [129, 1], [169, 2], [600, 0], [-128, 100]],
@@ -962,7 +961,8 @@ describe('constrainSlide — 斜めの辺に沿って滑る（FR-28 / FR-89、B8
 });
 
 describe('長くて細い斜めの面を突き抜けない（B870）', () => {
-  // 幅 0.3〜3 目盛りの帯へ、片側から引く。側は製品の関数を使わず、目盛りの整数の外積で見る。
+  // 幅 0.3〜3 目盛りの帯へ、片側から引く。どちら側かは製品の関数を使わず、目盛りの整数の外積で
+  // 判定する。
   type Cell = readonly [number, number];
   const CELLS = 1e7;
   const at = ([x, y]: Cell) => coord(x / CELLS, y / CELLS);

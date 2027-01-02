@@ -38,9 +38,9 @@ export interface ReleaseGoneTargetDeps<S> {
   readonly store: StoreApi<SessionStore<S>>;
   readonly targetId: FeatureId | null;
   readonly resolveFeature: (id: FeatureId) => unknown;
-  /** 道具の下書きの見張り。この hook は見張りの後ろに置くので、捨てた知らせが先に出る。 */
+  /** ツールの下書きを監視するオブジェクト。この hook はその後ろに置くので、破棄の通知が先に出る。 */
   readonly guard: DraftSwitchGuard;
-  /** 対象を見張る局面か（何もしていない間と、重なりで止まっている間は見ない）。 */
+  /** 対象を監視する段階か（何もしていない間と、重なりで止まっている間は監視しない）。 */
   readonly watching: boolean;
   readonly releaseTarget: () => void;
   readonly forgetOwnPromotion: () => void;
@@ -59,7 +59,7 @@ export function useReleaseGoneTarget<S>({
   onTargetGone,
 }: ReleaseGoneTargetDeps<S>): void {
   const present = useTargetStillThere(store, targetId, resolveFeature);
-  // 道具を降りるコミットでは見ない（読み込みで対象が消えても、手放したとは言わない）。
+  // ツールを終了するコミットでは監視しない（読み込みで対象が消えても、手放したとは判定しない）。
   const watchesTarget = guard.armed && watching;
   // 確認が出ている間は待つ。［続ける］で選択が戻ることがある。
   const { isBoardOpen, pending: board } = guard;

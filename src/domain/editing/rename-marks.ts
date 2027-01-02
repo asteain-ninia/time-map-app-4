@@ -1,4 +1,4 @@
-// 同じ角の頂点の番号を替えた確定（頂点の移動・結合）が残す、付け替えの記録。読む側は
+// 同じ角の頂点の番号を替えた確定（頂点の移動・結合）が残す付け替えの記録。読む側は
 // `vertex-track-follow.ts` の `vertexTracksAfter`。
 
 import { compare as compareTime } from '../time/normalized';
@@ -13,7 +13,7 @@ import { appendSnapMarks, sameSnapMark, type SnapMark } from '../snap-mark';
 export interface VertexRename {
   readonly from: VertexId;
   readonly to: VertexId;
-  /** 番号が `from` へ戻る年（引き継ぎが、頂点の動く記録で止まる年）。戻らなければ undefined。 */
+  /** 番号が `from` へ戻る年（引き継ぎが、頂点が動く記録で止まる年）。戻らなければ undefined。 */
   readonly until: TimePoint | undefined;
   /** 戻った後でまた `to` になる年。 */
   readonly resumeAt: TimePoint | undefined;

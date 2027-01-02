@@ -50,7 +50,7 @@ function actual(histories: readonly FeatureHistory[]): unknown {
   return existingSlicesAtStarts(histories, calendar).map((s) => ({ features: s.features, absentIds: s.absentIds, vertices: s.vertices() }));
 }
 
-/** 集約地物の子が自分の系列を持ち、始まりの年が系列ごとにずれる形（探針の小さい版）。 */
+/** 集約地物の子が独自の系列を持ち、開始年が系列ごとにずれる構成（探針の小さい版）。 */
 function nestedStaggered(): FeatureHistory[] {
   const out: FeatureHistory[] = [];
   for (let i = 0; i < 6; i += 1) {

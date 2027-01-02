@@ -24,7 +24,7 @@ export interface ExplorationFaceOptions {
 /** 面の道具の押し直しに対する確認を、押した結果を見てから答える。 */
 export async function armExplorationArea(page: Page, record: RecordFinding): Promise<void> {
   const discard = page.locator('[data-testid$="-draft-discard-confirm"]');
-  // ここへ来る前から板があれば、今回の持ち替えと混同して承認しない。
+  // ここへ来る前から確認ダイアログが開いていれば、今回の操作によるものと混同して承認しない。
   await expect(discard, '面を構える前から別の操作の確認が開いている').toHaveCount(0);
   await leaveViewMode(page);
   const area = page.getByTestId('tool-add.area');
@@ -50,7 +50,7 @@ export async function armExplorationArea(page: Page, record: RecordFinding): Pro
   await expect(page.getByTestId('add-vertex-count')).toHaveText('0');
 }
 
-/** 実際の保存の終わりを見てから次の面へ進む。前の選択は成功の証拠にしない。 */
+/** 実際の保存が完了したことを確認してから次の面へ進む。直前の選択は成功の証拠にしない。 */
 export async function commitExplorationFace(
   page: Page,
   record: RecordFinding,

@@ -20,16 +20,16 @@ export interface StagedBaseMap {
 
 export class BasemapStaging {
   private staged: StagedBaseMap | null = null;
-  /** 選んだ回の世代。捨てる・選び直すたびに進め、古い回の遅れて終わった処理を登録させない。 */
+  /** 選択操作の世代番号。破棄や選び直しのたびに進め、古い世代で遅延して終わった処理を登録させない。 */
   private generation = 0;
-  /** ［保存］の確認では、まだ画像が届いていない選び直しも違う依頼として読む。 */
+  /** ［保存］の確認では、まだ画像が届いていない選び直しも別の依頼として扱う。 */
   private saveRevision = 0;
   private readonly bytesByRef = new WeakMap<object, Uint8Array>();
   private currentBytes: () => Uint8Array | undefined = () => undefined;
   private onUnusable: (bytes: Uint8Array) => void = () => {};
   private readonly listeners = new Set<() => void>();
 
-  /** 置いたものが変わった（置いた・捨てた・取り出した）ときの合図を受ける。返す関数で外す。 */
+  /** 保持した内容が変わった（設定・破棄・取り出し）ときの通知を受け取る。返り値の関数で購読を解除する。 */
   subscribe(listener: () => void): () => void {
     this.listeners.add(listener);
     return () => {
@@ -49,7 +49,7 @@ export class BasemapStaging {
     return this.staged;
   }
 
-  /** 置いた物を読んだ時点から、選び直し・到着・取り出しが無いことを確かめる印。 */
+  /** 保持した内容を読み取った時点から、選び直し・到着・取り出しが無いことを確認する値。 */
   readSaveRevision(): number {
     return this.saveRevision;
   }
@@ -109,7 +109,7 @@ export class BasemapStaging {
     this.onUnusable(bytes);
   }
 
-  /** この背景地図の参照に対応する画像のバイトを覚える（同じバイトを共有する。写さない）。 */
+  /** この背景地図の参照に対応する画像のバイト列を記録する（同じバイト列を共有し、コピーしない）。 */
   remember(ref: object, bytes: Uint8Array): void {
     this.bytesByRef.set(ref, bytes);
   }

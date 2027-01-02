@@ -60,8 +60,8 @@ export interface MountObservation {
 }
 
 /**
- * 読む口を付ける。`createAddHostPorts` が作るときに `onCameraChange` を呼ぶので、
- * 付ける先はそれより先に決める。
+ * 読み取り用の入口を設定する。`createAddHostPorts` が作成時に `onCameraChange` を呼ぶので、
+ * 設定先はそれより先に決める。
  */
 export function createMountObservation(
   options: MountObservationOptions,
@@ -134,7 +134,7 @@ export function createMountObservation(
       getPrimitiveCounts: (): E2EFrameSummary => ({ ...lastFrame }),
       /** このフレームにツールのプレビューがあるかどうか。 */
       hasLivePreview: (): boolean => lastFrame.hasLivePreview,
-      /** いま描いている地物の数。描画と同じ関数で求める。片がいくつあっても 1 と数える。 */
+      /** 現在描画している地物の数。描画と同じ関数で求める。片がいくつあっても 1 と数える。 */
       getDrawnFeatureCount: (): number => {
         const s = store.getState();
         const drawn = buildCommittedFeatures(
@@ -170,7 +170,7 @@ export function createMountObservation(
         clientY: number,
       ): { readonly lon: number; readonly lat: number } | null =>
         rendererRef.current?.screenToWorld(clientX, clientY) ?? null,
-      /** 今の年の地物の頂点。どの頂点が動いたかを調べるのに使う。引けなければ空。 */
+      /** 今の年の地物の頂点。どの頂点が動いたかを調べるのに使う。取得できなければ空を返す。 */
       getCommittedVertices: (
         featureId: string,
       ): readonly { readonly id: string; readonly lon: number; readonly lat: number }[] => {
@@ -198,7 +198,7 @@ export function createMountObservation(
       // 錨レーンに描画した名前ラベル。
       getAnchorLaneLabels: (): readonly AnchorLaneLabelSnapshot[] =>
         readRailObservation()?.getAnchorLaneLabels() ?? [],
-      /** いま描いている面の形（ID ごとの、リングの経度・緯度）。描画と同じ関数で求める。 */
+      /** 現在描画している面の形（ID ごとの、リングの経度・緯度）。描画と同じ関数で求める。 */
       getDrawnFeatureShapes: (): Record<string, number[][][][]> => {
         const s = store.getState();
         const out: Record<string, number[][][][]> = {};

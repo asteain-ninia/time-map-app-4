@@ -4,8 +4,8 @@
 import type { ParseResult } from '../../domain/persistence/boundary';
 import type { Manifest } from '../../domain/persistence/schema';
 
-// チャネルの名前。文字列を書くのはここだけ。Electron の内部のチャネルと重ならないよう
-// `tmap:` を付ける。
+// チャネル名。文字列を定義するのはここだけ。Electron の内部チャネルと重複しないよう `tmap:` を
+// 付ける。
 export const IPC_CHANNEL = {
   /** 今の保存先へ保存する。保存先が無ければ、選ぶ画面を出すことがある。 */
   Save: 'tmap:save',
@@ -15,7 +15,7 @@ export const IPC_CHANNEL = {
   Load: 'tmap:load',
   /** ドラッグ＆ドロップされたファイルを、絶対パスで読む。 */
   LoadDropped: 'tmap:load-dropped',
-  /** 背景地図の画像を選ばせて読み、バイト列を返す。検査と差し替えは画面の側が行う。 */
+  /** 背景地図の画像を選択して読み込み、バイト列を返す。検査と差し替えは画面側が行う。 */
   OpenImage: 'tmap:open-image',
   /**
    * 自動保存の時刻になったことを画面へ通知する。データは画面側が保持しているため、画面が手動保存と
@@ -147,7 +147,7 @@ export type OpenImageResponse =
       readonly reason: 'cancelled' | 'too-large' | 'read-failed';
     };
 
-/** 開けなかったファイル。知らせの文で、名前と次にすることを言うために使う。 */
+/** 開けなかったファイル。通知のメッセージで、名前と次の操作を示すために使う。 */
 export interface FailedFile {
   /** ファイル名（パスではない）。世代を開こうとした場合は、元の保存ファイルの名前。 */
   readonly name: string;
@@ -272,7 +272,7 @@ export interface AppPrefs {
   readonly undoStackSize: number;
   /** 重なり解決画面の使い方を出すか。 */
   readonly showConflictGuide: boolean;
-  /** 面の名前を、土地の形に合わせて大きく描くか。偽なら、同じ大きさで土地のまん中に描く。 */
+  /** 面の名前を、土地の形に合わせて大きく描くか。偽なら、同じ大きさで土地の中央に描く。 */
   readonly fitNamesToArea: boolean;
   /** 右サイドバーの境界を動かして決めた「地物一覧」の高さ（px）。動かしていなければ null（既定の割合）。 */
   readonly sidebarListHeight: number | null;
@@ -331,8 +331,8 @@ export interface TimeMapApi {
   /** 自動保存の時刻を受け取る。画面はこれで保存する。 */
   readonly onAutoSaveTick: (listener: () => void) => Unsubscribe;
   /**
-   * 閉じる問い合わせを受け取る。`runGuard()` の答えを、メインプロセスへ返す。例外なら、
-   * 閉じないと答える。
+   * 閉じる問い合わせを受け取る。`runGuard()` の結果をメインプロセスへ返す。例外が発生した場合は
+   * 閉じないと返す。
    */
   readonly onCloseRequest: (runGuard: () => Promise<boolean>) => Unsubscribe;
   /** 診断ログを 1 件書く。書けなくてもエラーにしない。 */

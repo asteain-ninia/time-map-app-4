@@ -30,7 +30,7 @@ const leaf = (id: string, specs: readonly { year: number; end?: number; tile: Re
 const agg = (id: string, specs: readonly { year: number; end?: number; f: Feature }[]): FeatureHistory =>
   history(id, specs.map(({ year, end, f }) => ({ year, ...(end === undefined ? {} : { end }), features: [f], vertices: [] })));
 
-/** 画面の道と同じ引き方（その年に存在する地物だけ。空で存在しない上位領域は載らない）。 */
+/** 画面と同じ引き方（その年に存在する地物だけ。空で存在しない上位領域は載らない）。 */
 function sliceAt(root: DomainProject, year: number) {
   const slice = existingSliceAt(root.histories, Y(year), CAL);
   return { features: slice.features, store: sliceVertexStore(slice) };

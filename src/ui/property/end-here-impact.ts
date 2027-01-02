@@ -31,7 +31,7 @@ export interface CascadedImpact {
   readonly whole?: boolean;
   /** `whole` のとき、一緒に消える直轄領の記録の年。無ければ省く。 */
   readonly droppedDirectDomainYears?: readonly TimeInterval[];
-  /** 編集した地物自身か。下位領域を失って消えるとは限らないので、理由を言わない文にする。 */
+  /** 編集した地物自身か。下位領域を失って消えるとは限らないため、理由を示さない文にする。 */
   readonly self?: true;
   /** どの年にも存在しなくなるもの。`whole` でなければ、ほかの地物に影響が出るので記録は残る。 */
   readonly existsNowhere?: boolean;
@@ -242,7 +242,7 @@ export function intervalLeafPeriodsStatus(leafPeriods: readonly LeafPeriod[], ca
  */
 export function intervalDoneStatus(
   input: {
-    /** 元の所属へ戻した下位領域の文（呼び手が名前を引いて作る）。無ければ `null`。 */
+    /** 元の所属へ戻した下位領域の文（呼び出し側が名前を取得して作成する）。なければ `null`。 */
     readonly restoredStatus: string | null;
     readonly leafPeriods: readonly LeafPeriod[];
     /** 一緒に終わった集約地物。編集した地物は含まない（{@link cascadedImpactsFrom}）。 */
@@ -261,7 +261,7 @@ export function intervalDoneStatus(
 export interface EndHereImpactView {
   readonly title: string;
   readonly groups: readonly ImpactGroup[];
-  /** 下位領域を残すか、同じ年に終わらせるか。どちらでも同じ結果なら無い。 */
+  /** 下位領域を残すか、同じ年に終わらせるか。どちらでも同じ結果になる場合は省く。 */
   readonly choices?: ImpactChoice;
   readonly confirmLabel: string;
   readonly cancelLabel: string;
@@ -275,7 +275,7 @@ export function buildEndHereImpactView(input: {
   readonly targetHistoryRemoved?: boolean;
   /** 終わる時点。 */
   readonly at: TimePoint;
-  /** その年から最上位になる下位領域の件数（名前が引けないものも数える）。 */
+  /** その年から最上位になる下位領域の件数（名前を取得できないものも含む）。 */
   readonly promotedCount: number;
   /** その名前（引けたものだけ）。 */
   readonly promotedNames: readonly string[];

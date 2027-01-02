@@ -73,7 +73,7 @@ export function centeredPanelPosition(
   return { x: along(viewport.width, panel.width), y: along(viewport.height, panel.height) };
 }
 
-/** 浮かぶパネルの見出しが、窓の端から最低これだけは窓の中に残る（px。4 回目の 1-9）。 */
+/** フローティングパネルの見出しが、ウィンドウの端から最低限ウィンドウ内に残る幅（px。4 回目の 1-9）。 */
 export const PANEL_MIN_VISIBLE_PX = 48;
 
 /**

@@ -191,7 +191,7 @@ describe('canConfirm (FR-76 完了可否)', () => {
 
 describe('terminalAroundAll（入れ子の見分け。FR-29 の但し書き）', () => {
   const [A, B, D] = ['f-a', 'f-b', 'f-d'].map(asFeatureId) as [FeatureId, FeatureId, FeatureId];
-  /** 頂点ごとに触れている末端地物を与えて、次の点が `next` に触れるときの答え。 */
+  /** 頂点ごとに触れている末端地物を与えて、次の点が `next` に触れるときの期待する結果。 */
   const around = (placed: readonly (readonly FeatureId[])[], next: readonly FeatureId[]) =>
     terminalAroundAll(
       placed.reduce((s, ids, i) => placeVertex(s, C(i, 0), null, null, ids), startSession(ADD_TOOL_KIND.Face)),

@@ -1,4 +1,4 @@
-// 選んだ項目を、始める操作の値に直す純粋関数。無効の項目はここでも断る。
+// 選んだ項目を、開始する操作の値に変換する純粋関数。無効な項目はここでも拒否する。
 
 import { assertNever } from '../assert-never';
 import type { FeatureId, VertexId } from '../ids';
@@ -40,7 +40,7 @@ export function isBlocked(result: DispatchResult): result is DispatchBlocked {
   return 'blocked' in result;
 }
 
-// 項目が働く地物。アクティブ地物か、頂点の選択のただ 1 つの所有者。定まらなければ null。
+// 項目の対象となる地物。アクティブ地物か、頂点の選択のただ 1 つの所有者。定まらなければ null。
 
 function featureTargetOf(target: MenuTarget): FeatureId | null {
   switch (target.kind) {
@@ -112,7 +112,7 @@ function findItem(
 /** 模型が印を持っていないときの空集合（同一性を保つ）。 */
 const EMPTY_MARKED: ReadonlySet<FeatureId> = new Set();
 
-/** 選んだ項目を、始める操作に直す。項目が無効か、メニューに無いか、対象が定まらなければ断る。 */
+/** 選んだ項目を、開始する操作に変換する。項目が無効か、メニューに無いか、対象が定まらなければ拒否する。 */
 export function dispatchMenuItem(
   itemKind: MenuItemKind,
   model: ContextMenuModel,

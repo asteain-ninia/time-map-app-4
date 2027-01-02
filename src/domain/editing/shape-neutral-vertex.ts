@@ -68,7 +68,7 @@ export interface EdgeBearingList {
   readonly circling?: boolean;
 }
 
-/** 地物の、辺を持つ入れ物の全部（面情報は輪ごと、線情報は線 1 本。ほかは無い）。 */
+/** 地物で辺を持つ要素のすべて（面情報は輪ごと、線情報は線 1 本。ほかは無い）。 */
 export function vertexIdLists(feature: Feature): readonly EdgeBearingList[] {
   switch (feature.kind) {
     case FEATURE_KIND.Line:
@@ -84,14 +84,14 @@ export function vertexIdLists(feature: Feature): readonly EdgeBearingList[] {
   }
 }
 
-/** 同じ輪・線が付け替え元と先を両方引く（付け替えると同じ頂点が 2 度並ぶ。FR-32）。 */
+/** 同じ輪・線が付け替え元と先の両方を参照する（付け替えると同じ頂点が 2 度並ぶ。FR-32）。 */
 export function collapsesOnRepoint(feature: Feature, from: VertexId, to: VertexId): boolean {
   return vertexIdLists(feature).some(({ ids }) => ids.includes(from) && ids.includes(to));
 }
 
 /**
- * たくさんの組を順に付け替えるときの {@link collapsesOnRepoint}。{@link CollapseTest.join} で
- * 付け替えた後の輪・線として答える。
+ * 多くの組を順に付け替えるときの {@link collapsesOnRepoint}。{@link CollapseTest.join} で付け替えた
+ * 後の輪・線として判定する。
  */
 export interface CollapseTest {
   (from: VertexId, to: VertexId): boolean;
@@ -404,7 +404,7 @@ function withoutOverlapping(
  */
 type HeldEdge = readonly [VertexId, VertexId, readonly VertexId[], EdgeWay | undefined];
 
-/** 半周以上の辺 a → b の終わりと、その辺の経度の範囲へ移した点 p（連続の経度）。 */
+/** 半周以上の辺 a → b の終点と、その辺の経度の範囲へ移した点 p（連続経度）。 */
 export function placedAlongLongWay(
   p: WorldCoordinate,
   a: WorldCoordinate,
@@ -421,8 +421,8 @@ export function placedAlongLongWay(
 }
 
 /**
- * 点 p が、`way` の向きに進む辺 a → b の途中に乗るか。半周未満の辺と、向きの分からない辺は
- * {@link liesMidEdge} で見る。
+ * 点 p が `way` の向きに進む辺 a → b の途中に乗るか。半周未満の辺と向きの分からない辺は
+ * {@link liesMidEdge} で判定する。
  */
 export function liesMidWay(p: WorldCoordinate, a: WorldCoordinate, b: WorldCoordinate, way: EdgeWay | undefined): boolean {
   if (way?.long !== true) return liesMidEdge(p, a, b);
@@ -446,7 +446,7 @@ export const wayFrom = ({ a, way }: CollinearEdge, start: VertexId): EdgeWay | u
   way === undefined || a.has(start) ? way : { ...way, eastward: !way.eastward };
 
 /**
- * 辺 a–b の両端の番号を、錨の始まる年ごとに答える（{@link edgeOverTime}）。同じ組なら同じ値を
+ * 辺 a–b の両端の番号を、歴史の錨が始まる年ごとに返す（{@link edgeOverTime}）。同じ組なら同じ値を
  * 返す。
  */
 export type EdgeOverTime = (start: TimePoint) => CollinearEdge;
@@ -697,14 +697,15 @@ export function insertCollinearVertex(
     // 頂点が、辺の線からわずかに外れて入った錨（斜めの辺で目盛りに丸めた頂点）。より古い年の
     // 重なりは、これだけを調べる。
     const bent = new Set<AnchorEntry>();
-    // 書き換えた錨の、頂点を入れた辺と頂点の外接矩形（前の年を調べる地物を、この近くに絞る）。
+    // 書き換えた歴史の錨の、頂点を入れた辺と頂点の外接矩形（前の年を調べる地物を、この近くに
+    // 絞る）。
     const region = new BoxBuilder();
     const next = aligned.map((history, h) => {
       let touched = false;
       const entries = history.series.entries.map((entry, e) => {
         const snap = entry.anchor.snapshot;
         const accepted = vertices.filter((_, k) => perVertex[k]![h]![e] === true);
-        // 入れる先から外した錨も、操作した年に効いていれば、T 字が残るものとして数える。
+        // 入れる先から外した歴史の錨も、操作した年に効いていれば、T 字が残るものとして数える。
         const missed = vertices.some(
           (v, k) => carries(snap, entry.start, v) && (perVertex[k]![h]![e] !== true || !into(entry)),
         );
@@ -814,7 +815,7 @@ function rewriteWithoutBreaks(
   let trial = rewrite(canRewrite, isReduced);
   while (trial.changed) {
     const { next, bent, region, leftover } = trial;
-    // 頂点が辺の線にちょうど乗る錨だけなら形は変わらないので、領土リングは調べない。
+    // 頂点が辺の線にちょうど乗る歴史の錨だけなら形は変わらないので、領土リングは調べない。
     const ringBreaking = bent.size === 0 ? new Set<AnchorEntry>() : ringHierarchyBreakingEntries(before, next, calendar);
     if (
       ringBreaking.size === 0 &&
@@ -822,7 +823,7 @@ function rewriteWithoutBreaks(
     ) {
       return { next, leftover };
     }
-    // 新しい食い違いが生じる期間の錨を外し、残りの組み合わせでも境が揃うかを確かめる。
+    // 新しい食い違いが生じる期間の歴史の錨を外し、残りの組み合わせでも境が揃うかを確かめる。
     const breaking = new Set<AnchorEntry>(ringBreaking);
     next.forEach((history, h) => {
       if (history === before[h]) return;
@@ -1185,7 +1186,7 @@ function breaksWithin(
   return newBreakWithin(before, after, { spans, changed, region }, calendar);
 }
 
-/** T の年に効く錨から、辺の両端の座標を引く。両端がそろう錨が無ければ undefined。 */
+/** T の年に効く歴史の錨から、辺の両端の座標を取得する。両端がそろう歴史の錨が無ければ undefined。 */
 export function edgeEndsAt(
   histories: readonly FeatureHistory[],
   edge: CollinearEdge,
@@ -1260,7 +1261,7 @@ function effectiveAt(entries: readonly AnchorEntry[], e: number, at: TimePoint, 
   return end === null || compare(at, end, calendar) < 0;
 }
 
-/** 付け替える前に頂点を引いていた錨 1 つの、効く期間（開始〜`effectiveEnd`）と、付け替えたか。 */
+/** 付け替える前に頂点を参照していた歴史の錨 1 つの、効く期間（開始〜`effectiveEnd`）と、付け替えたか。 */
 export interface RenamedSpan {
   readonly start: TimePoint;
   readonly end: TimePoint | null;
@@ -1454,7 +1455,7 @@ function renameDistinctTargets(
   });
 }
 
-/** 輪の中での頂点の役。引いていない・全部の出てくる所で両隣と一直線・どこかで角。 */
+/** 輪の中での頂点の役割。参照されていない・出現するすべての箇所で両隣と一直線・どこかで角。 */
 export type RingRole = 'absent' | 'mid' | 'corner';
 
 /** 輪 `ring` での頂点 `v` の役。座標が分からなければ、角とみなして消さない。 */
@@ -1498,7 +1499,7 @@ export function dropCollinearVertex(
     return resolved.kind === 'present' ? [resolved.entry.anchor.snapshot.vertices] : [];
   }).map((store) => getVertex(store, id)).find((body) => body !== undefined);
   if (current === undefined) return histories;
-  // 同じ点の別の表記は、今の表記へそろえてから判定する。外す錨が無ければ、元の記録に戻す。
+  // 同じ点の別の表記は、今の表記へそろえてから判定する。外す歴史の錨が無ければ、元の記録に戻す。
   const aligned = alignVertexNotation(histories, [current]);
 
   const holders = new WeakMap<AnchorSnapshot, readonly Feature[]>();

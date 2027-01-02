@@ -88,7 +88,7 @@ export function SurveyMeasurementPanel<S>(
   const readout = useMemo(() => currentMeasurement(survey, geo), [survey, geo]);
 
   const showClear = survey.active || survey.lines.length > 0;
-  // 測量に触っていないあいだは設定欄に 1 文字も出さない（帯の一等地を空で埋めない）。
+  // 測量を使っていない間は設定欄に 1 文字も出さない（帯のスペースを空の表示で埋めない）。
   if (!showClear) return null;
 
   return (

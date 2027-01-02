@@ -33,8 +33,8 @@ export function RailYearInput(props: RailYearInputProps): JSX.Element {
   }, [focusYearSignal]);
 
   const confirmYear = (): void => {
-    // 正しい移動要求なら、確認が出る前に欄から離れる。板が閉じた後のキーも地図へ渡す。
-    // 読めない文字や範囲外なら、打ち直せるようにそのまま残す。
+    // 正しい移動要求なら、確認が出る前に欄からフォーカスを外す。板が閉じた後のキー入力も地図へ
+    // 渡す。読めない文字や範囲外なら、打ち直せるようにそのまま残す。
     if (confirm(() => { yearRef.current?.blur(); })) yearRef.current?.blur();
   };
 

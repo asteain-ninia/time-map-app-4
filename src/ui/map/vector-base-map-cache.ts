@@ -37,7 +37,7 @@ export const VECTOR_BAKE_ZOOM_STEPS = 4;
 
 /** 一度に描画する領域と、そのキャッシュキー。 */
 export interface VectorBakePlan {
-  /** 描画する世界座標の矩形。経度は連続した経度であり、±180° をまたいでよい。 */
+  /** 描画する世界座標の矩形。経度は連続しており、±180° をまたいでよい。 */
   readonly rect: EquirectangularMeta;
   readonly widthPx: number;
   readonly heightPx: number;

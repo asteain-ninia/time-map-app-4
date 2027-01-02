@@ -138,7 +138,7 @@ export function useAnchorEdit({
     [store, calendar, statusMessageStore, binding, deps],
   );
 
-  // 編集メニューのコマンド。表示中の時点に効いている、選択中の地物の歴史の錨を対象にする。
+  // 編集メニューのコマンド。表示中の時点に有効な、選択中の地物の歴史の錨を対象にする。
   useEffect(() => {
     const targetOf = () => {
       const live = store.getState();

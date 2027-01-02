@@ -154,7 +154,7 @@ export class OptionBarStore {
    */
   private targetWriter: unknown = null;
 
-  /** 次の一手と確定欄を最後に書いた人の印（この 2 つは同じ呼び出し側が対で書く）。 */
+  /** 次の一手と確定欄を最後に書き込んだ呼び出し元の識別子（この 2 つは同じ呼び出し側が対で書く）。 */
   private chromeWriter: unknown = null;
 
   /**
@@ -232,7 +232,8 @@ export class OptionBarStore {
 
   /** 対象欄。どちらも null にできる。 */
   setTarget(stage: string | null, name: string | null, writer: unknown = null): void {
-    // 値が同じでも書いたものを更新する。前に書いた側の後片付けが効かないようにするため。
+    // 値が同じでも書き込んだ呼び出し元を更新する。前に書き込んだ側の後片付けが
+    // 効かないようにするため。
     this.targetWriter = writer;
     const current = this.state.target;
     if (current.stage === stage && current.name === name) return;
@@ -247,7 +248,7 @@ export class OptionBarStore {
 
   /**
    * 次の一手。`actions` は文に添えるボタンで、省略すると前のボタンは消える。`isRefusal` は、文が
-   * 断りのときに真。
+   * 拒否の内容であるときに真。
    */
   setNextStep(
     nextStep: string | null,

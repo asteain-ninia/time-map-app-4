@@ -58,7 +58,7 @@ export type WorldAreaResult =
 
 const failed = (reason: WorldAreaFailure): WorldAreaResult => ({ ok: false, reason });
 
-/** 計算の途中で、結果を書けないと分かったときの抜け道。この中だけで投げて受ける。 */
+/** 計算の途中で、結果を書けないと分かったときの例外。この中だけでスローしてキャッチする。 */
 class Unwritable extends Error {
   constructor(readonly reason: WorldAreaFailure) {
     super(reason);
@@ -81,7 +81,7 @@ interface Edge {
 
 const cellOf = (p: WorldCoordinate): Cell => ({ lon: toCell(p.lon), lat: toCell(p.lat) });
 const degreesOf = (c: Cell): WorldCoordinate => createCoordinate(c.lon / QUANTIZE_SCALE, c.lat / QUANTIZE_SCALE);
-/** 同じ点なら同じ文字列。経度は 1 周の違いを同じと読み、極は経度によらず 1 点。 */
+/** 同じ点なら同じ文字列。経度は 1 周の違いを同じとみなし、極は経度によらず 1 点。 */
 const nodeOf = ({ lon, lat }: Cell): string =>
   Math.abs(lat) === POLE ? (lat > 0 ? 'N' : 'S') : `${String(modTurn(lon))},${String(lat)}`;
 const isPoleNode = (node: string): boolean => node === 'N' || node === 'S';
@@ -589,9 +589,9 @@ function* areaOfCalculated(
 
 /**
  * 面 `a` を、面 `b` の内側と外側（この順）に分ける。2 つの片が同じ切り口を同じ座標で持つように、
- * 共通部分と差を同じ計算で求める。度のままの計算がどちらかを断ったら、両方を格子の整数で組み直す。
- * 片方だけを組み直すと、ほぼ平行な辺の交点が 1〜2 目盛り食い違う。差は組み直して求めることがある
- * ので、使う側は広さを確かめること。
+ * 共通部分と差を同じ計算で求める。度のままの計算でどちらかが失敗したら、両方を格子の整数で組み
+ * 直す。片方だけを組み直すと、ほぼ平行な辺の交点が 1〜2 目盛り食い違う。差は組み直して
+ * 求めることがあるので、使う側は広さを確かめること。
  */
 export function cutWorldArea(a: WorldArea, b: WorldArea): readonly [WorldAreaResult, WorldAreaResult] {
   const ops = [BOOLEAN_OP.Intersection, BOOLEAN_OP.Difference] as const;
@@ -614,7 +614,7 @@ export function cutWorldArea(a: WorldArea, b: WorldArea): readonly [WorldAreaRes
 const written = (area: WorldArea | undefined): WorldAreaResult =>
   area === undefined ? failed(WORLD_AREA_FAILURE.Calculation) : { ok: true, area };
 
-/** 計算の途中で投げた例外を断りに直す。このモジュールの例外でなければ、そのまま投げる。 */
+/** 計算の途中で発生した例外を、処理の拒否を示す結果に変換する。このモジュールの例外でなければ、そのまま投げ直す。 */
 function refusalOf(error: unknown): WorldAreaResult {
   if (error instanceof Unwritable) return failed(error.reason);
   if (error instanceof UnreadableRingError) return failed(WORLD_AREA_FAILURE.Unreadable);
@@ -753,8 +753,8 @@ function partitionEdges(area: WorldArea, along: PointsAlong): Edge[] {
 }
 
 /**
- * 分割が作った互いに重ならない土地から、反対向きに 2 度現れる分断線の辺だけを消す。
- * 集合演算で改めて交点を丸めず、残った境を分割と同じ輪の組み立てへ渡す。
+ * 分割で作られた互いに重ならない土地から、反対向きに 2 度現れる分断線の辺だけを削除する。集合演算で
+ * 交点を丸め直さず、残った境を分割と同じ輪の組み立て処理へ渡す。
  */
 export function joinPartitionedWorldArea(area: WorldArea): WorldAreaResult {
   return attempt(() => {
@@ -770,7 +770,8 @@ export function joinPartitionedWorldArea(area: WorldArea): WorldAreaResult {
     if (remaining.size === input.length) return area;
     const joined = areaFromEdges([...remaining.values()], originals, priorRingsOf(area));
     if (joined === undefined || joined.length === 0 || exactCellAreaX2(joined) !== exactCellAreaX2(area)) return undefined;
-    // 半周以上の辺を記録可能にするために点が足された場合も、格子上の同じ辺の上でのみ許す。
+    // 半周以上の辺を記録可能にするために点が追加された場合も、格子上の同じ辺の上にある場合のみ
+    // 許可する。
     const along = pointsAlong([...originals, ...pointsOf(joined)]);
     const split = (edge: Edge): string[] => {
       const points = [edge.from, ...along(edge, false), edge.to];

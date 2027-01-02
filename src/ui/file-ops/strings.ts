@@ -87,8 +87,8 @@ export const UNSAVED_STRINGS = {
 } as const;
 
 /**
- * 上書き保存の確認。似た名前のファイルの取り違えを防ぐ（教訓 §5.48）。保存先ごとに、
- * 初回だけ聞く。
+ * 上書き保存の確認。似た名前のファイルの取り違えを防ぐ（教訓 §5.48）。保存先ごとに、初回だけ
+ * 確認する。
  */
 export const OVERWRITE_STRINGS = {
   title: '上書き保存の確認',
@@ -105,14 +105,14 @@ export const OVERWRITE_STRINGS = {
     `保存しました（${fileName}）。バックアップは作成できませんでした。保存先の空き容量と書き込み権限を確認してください。`,
   /** 状態行に出す結果（利用者がやめた）。 */
   cancelled: '保存をキャンセルしました。ファイルは変更されていません。',
-  /** 未保存の変更が無いので、書かなかった。書くと世代が 1 つ増え、古い世代が押し出される。 */
+  /** 未保存の変更が無いため、書き込まなかった。書き込むと世代が 1 つ増え、古い世代が押し出される。 */
   noChanges: '変更はありません。ファイルは更新されていません。',
   /** 状態行に出す結果（保存できなかった）。 */
   failed: '保存できませんでした。保存先が利用可能か確認してください。',
   /** 保存できなかった。理由はメインプロセスが返す。 */
   failedWith: (reason: string): string =>
     `保存できませんでした: ${reason} 保存先が利用可能か確認してください。`,
-  /** 保存の途中で例外になり、理由の文が取れなかったときの理由の代わり。 */
+  /** 保存の途中で例外が発生し、原因の文を取得できなかったときの代替文。 */
   failedUnknownReason: '原因が不明です。',
   /** 上の例外を診断ログに書くときの文。元の文は一緒に書く原因に入る。 */
   logException: '保存処理の途中で例外が発生しました。',
@@ -124,8 +124,8 @@ export const OVERWRITE_STRINGS = {
 } as const;
 
 /**
- * 保存の前に、年をまたぐ所属の食い違いを見せて聞く画面。止めずに、保存もできる。
- * 保存したファイルは、次に開くときに修復を聞かれる。
+ * 保存の前に、年をまたぐ所属の食い違いを表示して確認を求める画面。保存を止めずに続行できる。
+ * 保存したファイルは、次に開くときに修復するかどうかを確認される。
  */
 export const PRE_SAVE_STRINGS = {
   title: '保存前の確認',
@@ -151,7 +151,7 @@ export interface RepairSummary {
 /** 読み込みのときの修復の画面。 */
 export const REPAIR_STRINGS = {
   title: '読み込みデータの不整合',
-  /** 一覧の上の説明。直し方が 1 つの行は選ばないので、「選んでください」とは言わない。 */
+  /** 一覧の上の説明。修復方法が 1 つしかない行は選択が不要なため、「選んでください」とは表記しない。 */
   intro: '読み込んだデータに次の不整合が見つかりました。それぞれの修復方法を確認してください。',
   /** 直し方が 1 つしか無い行の頭。 */
   fixLabel: '修復内容: ',
@@ -202,9 +202,9 @@ export const REPAIR_STRINGS = {
   worldCirclingRingShape: (featureName: string, atLabel: string): string =>
     `${FEATURE_NAME_TEXT.quoted(featureName)}の${atLabel}の形`,
   /**
-   * 普通の輪と記録されたまま世界を一周する輪の知らせ。`shapes` は
-   * {@link REPAIR_STRINGS.worldCirclingRingShape} の並び。状態行に収まるよう、名前は
-   * 3 件まで並べ、残りは件数にする。
+   * 普通の輪として記録されたまま、世界を一周している輪についての通知。`shapes` は
+   * {@link REPAIR_STRINGS.worldCirclingRingShape} の一覧。状態行に収まるよう、名前は 3 件まで並べ、
+   * 残りは件数で表示する。
    */
   worldCirclingRings: (shapes: readonly string[]): string => {
     const shown = shapes.slice(0, WORLD_CIRCLING_RINGS_SHOWN);
@@ -217,10 +217,10 @@ export const REPAIR_STRINGS = {
 } as const;
 
 /**
- * ファイルを開けなかったとき（組み立ては `load-flow.ts` の `loadRejectionNotice`）。
- * バックアップは残っていないこともあるので、開けるとは言い切らない。一覧は今開いている
+ * ファイルを開けなかったときの文（組み立ては `load-flow.ts` の `loadRejectionNotice`）。
+ * バックアップは残っていないこともあるため、開けるとは言い切らない。一覧は今開いている
  * ファイルのものなので、元のファイルの選び直し（{@link BACKUP_LIST_STRINGS} の `pickOther`）まで
- * 言う。
+ * 案内する。
  */
 export const LOAD_REJECTION_STRINGS = {
   file: {
@@ -251,8 +251,8 @@ export const BACKUP_LIST_STRINGS = {
   /** 世代が 1 つも無いとき。 */
   empty: '戻せる世代はまだありません。保存するたびに 1 世代ずつ残ります。',
   /**
-   * どのファイルの世代を見ればよいか分からないとき。世代が残っていることもあるので、「無い」とは
-   * 言わない。
+   * どのファイルの世代を見ればよいか分からないとき。世代が残っていることもあるため、「無い」とは
+   * 表記しない。
    */
   noBasis: '開いているファイルがありません。元のファイルを選択すると、保存された世代を一覧表示します。',
   /** 元のファイルをメインプロセスのダイアログで選ばせるボタン。 */

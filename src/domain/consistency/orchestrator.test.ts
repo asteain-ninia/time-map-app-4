@@ -671,7 +671,8 @@ describe('削りへ、同じ回に当てる全部の行を渡す（B668）', () 
       expect(seen.map((call) => call.conflictId)).toEqual([first[0]!.id, first[1]!.id, second[0]!.id]);
       const round1 = [{ conflict: first[0], resolution: answers[0] }, { conflict: first[1], resolution: answers[1] }];
       expect(seen[0]!.rows).toEqual(round1);
-      // 同じ回の行には同じ並び（同じ物）を渡す。削りは、この並びを鍵に、合わせて見た結果を覚える。
+      // 同じ回の行には同じ配列（同じ参照）を渡す。削減処理は、この配列をキーにして、合わせて調べた
+      // 結果を保持する。
       expect(seen[1]!.rows).toBe(seen[0]!.rows);
       expect(seen[2]!.rows).toEqual([{ conflict: second[0], resolution: answers[2] }]);
     }
@@ -698,7 +699,7 @@ describe('座標の目盛りより細い重なり（Conflict.belowGrid）', () =
     const ports = makePorts(log, {
       detectSpatial() {
         detectCalls += 1;
-        // 1 回目は太い重なり、削った後の 1 回目は細い重なりが残り、もう 1 周削ると消える。
+        // 1 回目は太い重なり、1 回目の削減後は細い重なりが残り、もう一度削減すると消える。
         return detectCalls === 1 ? [c] : detectCalls === 2 ? [thin(c)] : [];
       },
     });

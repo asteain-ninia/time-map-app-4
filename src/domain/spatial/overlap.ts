@@ -64,7 +64,7 @@ export interface OverlapPair {
   readonly world?: true;
 }
 
-/** 重なりを計算した回数。候補の絞り込みが効いているかを、テストが確かめるために渡す。 */
+/** 重なりを計算した回数。候補の絞り込みが効いているかを、テストで確かめるために渡す。 */
 export interface PredicateCounter {
   count: number;
 }
@@ -410,8 +410,8 @@ interface WorldOrPlanar {
 }
 
 /**
- * 一周の輪を持つ面が入る組の {@link overlapArea}。計算できない組は、
- * 確定の前の検査（`ui/world-circling-gate.ts`）が断る。
+ * 一周の輪を持つ面が入る組の {@link overlapArea}。計算できない組は、確定前の検査
+ * （`ui/world-circling-gate.ts`）で拒否する。
  */
 function worldOverlapArea(a: WorldOrPlanar, b: WorldOrPlanar): GeoMultiPolygon | undefined {
   const area = ({ shape, world }: WorldOrPlanar): WorldArea => world ?? worldAreaOfPlanar(shape);

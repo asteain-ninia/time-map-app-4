@@ -50,7 +50,7 @@ export function ringFlaws(coordinates: readonly WorldCoordinate[]): RingFlaws {
   return inspectRingFlaws(coordinates, false);
 }
 
-/** 読み込みでは最初の傷の種類だけを言う。数百万の交差を全部数えなくてよい。 */
+/** 読み込みでは最初の不具合の種類だけを返す。数百万の交差を全部数えなくてよい。 */
 export function firstRingFlaw(coordinates: readonly WorldCoordinate[]): RingFlawDetail | undefined {
   return grownFlaw(inspectRingFlaws(coordinates, true), NO_FLAWS);
 }

@@ -144,7 +144,7 @@ export function readPoleSpanDraft<P extends Placed>(
 /** 記録した輪の土地の側。`narrow` は、狭いほうが土地か。同じ広さなら null。 */
 export interface RecordedPoleSpan {
   readonly narrow: boolean | null;
-  /** 土地を反対側にした輪の点。数は元の並びの番号、座標は新しく置く極の点。 */
+  /** 土地を反対側にした輪の点。数値は元の並びの番号、座標は新しく置く極の点。 */
   readonly flipped: readonly (number | WorldCoordinate)[];
 }
 

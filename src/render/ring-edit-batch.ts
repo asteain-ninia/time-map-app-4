@@ -61,7 +61,7 @@ function accentStroke(mode: RingAddMode | null, style: RingEditStyle): string {
   return mode === RING_ADD_MODE.Hole ? style.holeStroke : style.enclaveStroke;
 }
 
-/** 穴・飛び地の制約に反している線。面の追加の、確定できない長い線と同じ赤で描く。 */
+/** 穴・飛び地の制約に反している線。面を追加するときに確定できない長い線と同じ赤で描く。 */
 function breakPrimitives(edges: readonly DraftEdge[]): DrawPrimitive[] {
   return edges.map((edge) => ({
     kind: 'line',

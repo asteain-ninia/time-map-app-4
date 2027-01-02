@@ -466,7 +466,7 @@ interface WideCells {
   readonly cells: CellRing;
 }
 
-/** 展開した一周の輪。1 つの外周を多くの輪と比べるので、輪ごとに覚える。 */
+/** 展開した一周の輪。1 つの外周を多くの輪と比べるので、輪ごとにキャッシュする。 */
 const wideCells = new WeakMap<CirclingRing, WideCells>();
 
 /**
@@ -514,7 +514,7 @@ export function worldRingContainment(outer: WorldRing, inner: WorldRing): RingCo
     return ringContainment(wideCellsOf(outer, west, east), toCellRing(placed));
   }
   if (inner.kind === WORLD_RING_KIND.Circling) {
-    // 普通の輪は一周の輪を収められない。海岸線が交わるかだけを、逆向きに比べて答える。
+    // 普通の輪は一周の輪を収められない。海岸線が交わるかだけを、逆向きに比べて判定する。
     return worldRingContainment(inner, outer) === RING_CONTAINMENT.Crosses
       ? RING_CONTAINMENT.Crosses
       : RING_CONTAINMENT.Outside;
@@ -539,7 +539,7 @@ export function worldRingsOverlap(a: WorldRing, b: WorldRing): boolean {
   if (a.kind !== WORLD_RING_KIND.Circling && b.kind === WORLD_RING_KIND.Circling) return worldRingsOverlap(b, a);
   const ringB = toCellRing(developedRing(b));
   const [west, east] = [ringB.box!.west / QUANTIZE_SCALE, ringB.box!.east / QUANTIZE_SCALE];
-  // 一周の輪は、覚えてある形を使う。島と比べるたびに海岸線の全部を並べ直さない。
+  // 一周の輪は、キャッシュした形を使う。島と比べるたびに海岸線の全部を並べ直さない。
   if (a.kind === WORLD_RING_KIND.Circling) return landsOverlap([wideCellsOf(a, west, east)], [ringB]);
   return developedPiece({ outer: a, holes: [] }, west, east).some((copy) => landsOverlap(copy.map(toCellRing), [ringB]));
 }

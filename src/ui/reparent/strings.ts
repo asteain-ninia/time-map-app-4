@@ -9,7 +9,7 @@ function yearList(years: readonly string[]): string {
   return `${years.slice(0, 2).join('・')}ほか ${String(years.length - 2)} 件`;
 }
 
-/** 記録の予告は少数なら名前をすべて言い、長い一覧でも残り件数を言う。 */
+/** 記録の予告は、件数が少なければ名前をすべて示し、長い一覧でも残りの件数を示す。 */
 function recordNameList(names: readonly string[]): string {
   const quoted=names.map(n=>`「${n}」`);
   return quoted.length<=5?quoted.join('・'):`${quoted.slice(0,5).join('・')}ほか ${quoted.length-5} 件`;

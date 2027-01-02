@@ -177,7 +177,8 @@ describe('computeColorPlan — 色が効く期間の隣（FR-101）', () => {
 
   it('色を書く年の隣の色は、期間の隣がどうであっても取らない', () => {
     const everything = Array.from({ length: base * 2 }, (_, i) => neighbor(f(9), color(i), i === 1 ? 1 : 1000));
-    // 番号 1 が最も短いが、色を書く年の隣（手動の色）と同じなので、次に短い番号 3 を取る。
+    // 番号 1 が最も短いが、色を設定する年の隣接要素（手動の色）と同じなので、次に短い番号 3 を
+    // 選ぶ。
     const list = everything.map((n, i) => (i === 3 ? { ...n, days: 5 } : n));
     expect(planFor(list, [[0, 1]], new Map([[f(1), color(1)]])).get(f(0))?.colorIndex).toBe(3);
   });
@@ -206,7 +207,7 @@ describe('computeColorPlan — 色が効く期間の隣（FR-101）', () => {
   });
 
   it('この塗り直しが色を書く隣（planned）は、決まった色で数え、まだ決まっていなければ数えない', () => {
-    // 面 0 と面 1 は色を書く年には隣り合わず、期間の途中から隣り合う。どちらも決め直す。
+    // 面 0 と面 1 は色を設定する年には隣接せず、期間の途中から隣接する。どちらも色を決め直す。
     const graph = graphOf(2, []);
     const plan = computeColorPlan(graph, DEFAULT_PALETTE, allNodes(2), new Map(), new Map(), () =>
       new Map([

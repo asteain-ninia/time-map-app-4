@@ -53,7 +53,7 @@ const cal = getCalendar('gregorian');
 const F = asFeatureId('f');
 const G = asFeatureId('g');
 
-/** 地物 `id` だけが載る記録の中身。呼ぶたびに新しい参照を返す。同じ `name` なら同じ内容。 */
+/** 地物 `id` だけを含む記録内容。呼ぶたびに新しい参照を返す。同じ `name` なら同じ内容。 */
 function snapshotOf(id: typeof F, name: number): AnchorSnapshot {
   const vid = asVertexId(`v-${String(id)}`);
   const feature = createPointFeature(
@@ -162,7 +162,8 @@ describe('系列の操作を重ねても、二次錨の印は勝手に変わら�
             case 'edit': {
               const year = op.onRecord ? picked!.start.year : op.year;
               const existing = want.get(year);
-              // ユーザーの編集は歴史の錨にする。アプリの都合は、記録があれば印を保ち、無ければ理由の印で足す。
+              // ユーザーの編集は歴史の錨にする。アプリによる書き込みは、既存の記録があれば印を保ち、無ければ
+              // 書き込み理由に応じた印を付けて追加する。
               want.set(year, isUserWrite(op.reason) ? false : existing ?? addsSecondary(op.reason));
               next = applyPastEdit(series, y(year), () => anchorOf(F, op.name), cal, op.reason);
               written.add(`${existing === undefined ? '足す' : existing ? '二次錨へ' : '歴史の錨へ'}:${op.reason}`);
@@ -196,7 +197,8 @@ describe('系列の操作を重ねても、二次錨の印は勝手に変わら�
             }
             case 'split':
               next = splitSeriesAt(series, F, y(op.year), cal, op.reason);
-              // 分けてできた新しい側の印は、理由で決まる。もうある記録の年では分けない。
+              // 分割でできた新しい側の印は、書き込み理由で決まる。既存の記録がある年では
+              // 分割しない。
               if (next !== series) want.set(op.year, addsSecondary(op.reason));
               break;
             case 'cut': {
@@ -223,7 +225,8 @@ describe('系列の操作を重ねても、二次錨の印は勝手に変わら�
               const own = kept.histories.find((h) => h.featureId === F);
               if (own !== undefined && own.series !== series) {
                 next = own.series;
-                // 戻す年より古い記録は確定の後の印、戻す年からは確定の前の印。戻す年で割ってできた記録は理由の印。
+                // 戻す年より古い記録は確定後の印、戻す年以降の記録は確定前の印にする。戻す年で分割してできた記録は
+                // 書き込み理由に応じた印にする。
                 const old = marksByYear(remembered);
                 want = new Map(next.entries.map((e) => [
                   e.start.year,
@@ -258,7 +261,7 @@ describe('系列の操作を重ねても、二次錨の印は勝手に変わら�
       { year: 100, secondary: true, end: 'none', name: 1 },
       { year: 200, secondary: false, end: 'stop', name: 2 },
     ]);
-    // 分けてできた新しい側の印は、元の記録の印ではなく、分けた理由で決まる。
+    // 分割でできた新しい側の印は、元の記録の印ではなく、分割した理由で決まる。
     const split = splitSeriesAt(series, F, y(150), cal, 'sharedVertexMoved');
     expect(text(split)).toBe('0歴 100二 150二 200歴〜205');
     expect(text(splitSeriesAt(series, F, y(150), cal, 'userEdit'))).toBe('0歴 100二 150歴 200歴〜205');
@@ -336,7 +339,7 @@ describe('理由の表', () => {
       expect(createEntryFor(reason, anchorOf(F, 0), y(0)).secondary, reason).toBe(rule.secondary);
       expect(splitOffEntry(reason, source, anchorOf(F, 1), y(150), y(200)).secondary, reason).toBe(rule.secondary);
       expect(splitOffEntry(reason, withEntrySecondary(source, false), anchorOf(F, 1), y(150), y(200)).secondary, reason).toBe(rule.secondary);
-      // もうある記録への書き込み: ユーザーの編集だけが、二次錨を歴史の錨に変える。
+      // 既存の記録への書き込みでは、ユーザーの編集だけが二次錨を歴史の錨に変える。
       expect(withWriteMark(source, reason).secondary, reason).toBe(rule.promotes !== true);
       expect(withWriteMark(withEntrySecondary(source, false), reason).secondary, reason).toBe(false);
     }
@@ -360,7 +363,7 @@ describe('確定の前の記録へ戻す処理は、印も確定の前へ戻す'
     expect(text(before)).toBe('0歴 100二 200歴');
     expect(restored(flipped(before, 200), 150)).toBe('0歴 100二 150歴 200歴');
     expect(restored(flipped(before, 100), 50)).toBe('0歴 50歴 100二 200歴');
-    // 戻す年で割ってできた記録の印は、元の記録の印ではなく、戻す理由で決まる。
+    // 戻す年で分割してできた記録の印は、元の記録の印ではなく、戻す理由で決まる。
     expect(restored(flipped(before, 200), 150, 'sharedVertexMoved')).toBe('0歴 100二 150二 200歴');
     expect(restored(flipped(before, 100), 50, 'sharedVertexMoved')).toBe('0歴 50二 100二 200歴');
   });
@@ -438,7 +441,7 @@ describe('正規化でぶつかった記録は、どちらかが歴史の錨な�
           createAnchorEntry(createAnchor(asAnchorId(`id-${String(r.id)}`), snapshotOf(F, 0)), y(r.year * 10), r.ends ? y(r.year * 10 + 5) : null),
           r.secondary,
         ));
-        // 実装を使わない期待値。id ごとに最後のものを残し（並びは最初に現れた順）、開始ごとに最後のものを残す。
+        // 実装を使わない期待値の計算。id ごとに最後の要素を残し（並びは初出順）、開始年ごとに最後の要素を残す。
         const byId = new Map<number, { year: number; secondary: boolean }>();
         for (const r of raw) {
           const earlier = byId.get(r.id);

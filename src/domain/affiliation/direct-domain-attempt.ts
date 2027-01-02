@@ -38,7 +38,7 @@ export interface DirectDomainRefusal {
     | 'remainder-mismatch'
     /** 集合演算そのものが断った。 */
     | 'diff-failed'
-    /** 元の形・下位領域の和を解けない。直轄領なしで確定すると、元の形が失われる。 */
+    /** 元の形や下位領域の和を求められない。直轄領なしで確定すると、元の形が失われる。 */
     | 'internal';
   readonly message: string;
   readonly detail: { readonly featureId: FeatureId; readonly stage: UnresolvedStage };

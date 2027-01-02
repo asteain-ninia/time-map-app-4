@@ -44,7 +44,7 @@ interface YearState {
   readonly childrenOf: ReadonlyMap<FeatureId, readonly Feature[]>;
   /** 末端の面の土地。輪が読めなければ undefined。 */
   readonly area: (feature: LeafFeature) => WorldArea | undefined;
-  /** 2 つの末端の面の重なりを計算できないか。どちらかが末端の面として居なければ偽。 */
+  /** 2 つの末端の面の重なりを計算できないか。どちらかが末端の面として存在しなければ偽。 */
   readonly overlapUnknown: (a: FeatureId, b: FeatureId) => boolean;
 }
 
@@ -173,7 +173,7 @@ export function* worldCirclingViolationSteps(
     for (const [id, start] of firstStart) {
       const lost = was.byId.get(id);
       if (lost === undefined || now.byId.has(id) || compare(start, time, calendar) <= 0) continue;
-      // 上位領域も一緒に存在しなくなる年は、その上の、まだ存在する上位領域が土地を受け取る。
+      // 上位領域も同時に存在しなくなる年は、その上の、まだ存在する上位領域が土地を引き継ぐ。
       const parentBefore = (id: FeatureId): FeatureId | undefined => {
         const feature = was.byId.get(id);
         return feature === undefined ? undefined : effectiveParentId(feature, was.byId);

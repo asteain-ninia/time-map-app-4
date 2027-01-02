@@ -57,10 +57,11 @@ describe('featureDisplayNameIn（記録から名前を引く順）', () => {
     const histories = [
       history('F', [[1000, null, [named('旧名')]], [1500, null, [named('')]], [1600, null, [named('F')]]]),
     ];
-    // 1700 年に居る記録の名前は内部 ID と同じ。一覧・地図と同じく id で呼ぶ年なので、旧名は返さない。
+    // 1700 年にある記録の名前は内部 ID と同じ。一覧・地図と同じく id で参照する年なので、旧名は
+    // 返さない。
     expect(nameAt(histories, Y(1700))).toBeUndefined();
     expect(nameAt(histories, Y(1550))).toBeUndefined();
-    // 年を指定しない引き（修復ダイアログ・読み込み検査）は、名前のある最も新しい記録へ戻る。
+    // 年を指定しない参照（修復ダイアログ・読み込み検査）は、名前のある最も新しい記録へ戻る。
     expect(nameAt(histories, undefined)).toBe('旧名');
   });
 

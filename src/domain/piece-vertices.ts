@@ -53,13 +53,13 @@ export interface VertexPool {
    * 元の id のままにする。
    */
   readonly endRemap: Map<VertexId, VertexId>;
-  /** ほかの地物も引く端。切り口の両側で 1 つにまとめると、その地物との共有が外れる。 */
+  /** ほかの地物も参照する端の頂点。切り口の両側で 1 つにまとめると、その地物との共有が外れる。 */
   readonly endsOfOthers?: ReadonlySet<VertexId>;
   /** 一周につなぐとき、片端だけを共有する隣の番号を優先する。 */
   readonly sharedEnd?: ReadonlyMap<string, Vertex>;
   /**
-   * 東西両方の頂点を残す場合に、片を元の輪と同じ経度の範囲に戻すための土地。輪の辺の途中には、
-   * 片の切り口が入っている（{@link landWithCuts}）。
+   * 東西両方の頂点を残す場合に、分割片を元の輪と同じ経度の範囲に戻すための面。輪の辺の途中には、
+   * 分割片の切り口が入っている（{@link landWithCuts}）。
    */
   readonly original?: GeoMultiPolygon;
   /** 採番したすべての頂点。 */
@@ -109,7 +109,7 @@ function landWithCuts(
 /**
  * 世界を一周する面を切った切り口も、1 つの頂点にする。ただし、隣の面か、元の面の新しい年の
  * 歴史の錨が両端を使っているときは、元の輪の両端を残す。1 つにすると、付け替えた輪が同じ頂点を 2
- * 回通る。`edgeCuts` は、片が元の辺の途中に持つ切り口。
+ * 回通る。`edgeCuts` は、分割片が元の辺の途中に持つ切り口。
  */
 export function createCarvePool(
   target: LeafFeature,
@@ -210,7 +210,7 @@ export function pieceVertexIds(
     const known = end ? own ?? shared : pool.byKey.get(poolKey) ?? (sided ? across() : undefined);
     let id = known;
     if (id === undefined || used.has(id)) {
-      // 使い回す頂点は、そのまま使う。採番し直す頂点は、経度の書き方（180 か -180 か）を引き継ぐ。
+      // 使い回す頂点は、そのまま使う。採番し直す頂点は、経度の表記（180 か -180 か）を引き継ぐ。
       const reuse = existing.reuse.get(key);
       const candidate = reuse && (end ?? pool.sharedEnd?.get(key) ?? reuse);
       const vertex = candidate && !used.has(candidate.id) ? candidate : createVertex(nextVertexId(),

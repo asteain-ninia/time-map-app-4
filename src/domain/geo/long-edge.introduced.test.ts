@@ -6,7 +6,7 @@ import { createCoordinate } from '../coordinate';
 
 import { introducedLongEdgeStartIndexes, type VertexRun } from './long-edge';
 
-/** 「番号, 経度, 緯度」の並びから、頂点の並びを作る。経度は保存の形（-180 以上 180 未満）へ畳む。 */
+/** 「番号, 経度, 緯度」の並びから、頂点の並びを作る。経度は保存形式（-180 以上 180 未満）へ収める。 */
 function run(...points: ReadonlyArray<readonly [string, number, number]>): VertexRun<string> {
   const fold = (lon: number): number => ((((lon + 180) % 360) + 360) % 360) - 180;
   return { ids: points.map((p) => p[0]), coordinates: points.map((p) => createCoordinate(fold(p[1]), p[2])) };

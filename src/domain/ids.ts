@@ -1,4 +1,4 @@
-// id の型。中身は文字列だが、種類ごとに別の型にして、取り違えを型の検査で止める。
+// id の型。中身は文字列だが、種類ごとに別の型にして、取り違えを型検査で防ぐ。
 
 declare const VertexIdBrand: unique symbol;
 declare const FeatureIdBrand: unique symbol;

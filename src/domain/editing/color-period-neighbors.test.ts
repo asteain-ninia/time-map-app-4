@@ -87,7 +87,8 @@ describe('colorPeriodNeighbors — 色が効く期間の隣', () => {
       hist([1600, null, leaf('L', EAST, '#dddddd')]),
       hist([1000, null, leaf('Z', APART, '#eeeeee')]),
     ];
-    // 1050 年から書く色は 1500 年まで効く。1500 年からの歴史の錨は自分の色を持つので、L は数えない。
+    // 1050 年から設定する色は 1500 年まで有効である。1500 年からの歴史の錨は独自の色を持つので、L は
+    // 数えない。
     expect(summary(histories, 'X', 1050)).toEqual([
       `M:#cccccc:${days(1400, 1500)}`,
       `N:#aaaaaa:${days(1050, 1100)}`,
@@ -252,7 +253,10 @@ interface EntryPlan {
   readonly length: number;
   readonly ended: boolean;
   readonly ring: readonly string[];
-  /** 末端地物では 0 = 所属なし、1・2 = P0・P1、3 = F0（末端地物を上位領域に指す記録）。集約地物では 1〜3 = P0〜P2（互いを指す輪もできる）。 */
+  /**
+   * 末端地物では 0 = 所属なし、1・2 = P0・P1、3 = F0（末端地物を上位領域として指す記録）。集約地物では 1〜3 = P0〜P2
+   * （互いを指す循環もできる）。
+   */
   readonly parent: number;
   readonly directDomain: boolean;
   readonly fill: number;
@@ -274,7 +278,7 @@ const worldArb = fc.record({
   parents: fc.array(fc.array(entryArb, { maxLength: 2 }), { minLength: PARENTS.length, maxLength: PARENTS.length }),
 });
 
-/** 始まりの年が重ならないように並べた歴史（終わりは、次の歴史の錨の始まりまでに切る）。 */
+/** 開始年が重ならないように並べた履歴（終了年は、次の歴史の錨の開始年までに切る）。 */
 function historyOf(plans: readonly EntryPlan[], make: (plan: EntryPlan) => Feature): FeatureHistory | undefined {
   const byStart = new Map<number, EntryPlan>();
   for (const plan of plans) if (!byStart.has(plan.start)) byStart.set(plan.start, plan);
@@ -373,7 +377,8 @@ describe('色が効く期間の隣は、年ごとの断面から作るグラフ�
             for (let y = at; y < HORIZON; y += 1) {
               const now = recordAt(histories, id, year(y));
               if (now === undefined) continue;
-              // 色を書く記録: その年の歴史の錨と、intoLater なら同じ色の、より新しい年に始まる歴史の錨。
+              // 色を書き込む記録: その年の歴史の錨と、intoLater なら同じ色の、より新しい年に始まる
+              // 歴史の錨。
               const written =
                 now.entry === first.entry ||
                 (intoLater && compare(now.entry.start, year(at), calendar) > 0 &&
@@ -401,7 +406,7 @@ describe('色が効く期間の隣は、年ごとの断面から作るグラフ�
   });
 });
 
-// B587: たくさんの改名錨を持つ州でも、親を各錨の数だけ引き直す 2 乗の経路に戻らない。
+// B587: 改名の歴史の錨が多い州でも、親を歴史の錨の数だけ参照し直す 2 乗の処理に戻らない。
 // 時間ではなく区間の交差を数える。色の歴史の錨そのものはまとめない。
 it.each([[true, false], [false, false], [true, true]])('B587: 4国×20州×100錨、同じ土地・所属なら根と引用の区間の計算を増やさない（同じ形の物=%s、4国が連合の中=%s）', (sameShape, inUnion) => {
   const make = (anchorCount: number): FeatureHistory[] => {

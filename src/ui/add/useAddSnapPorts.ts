@@ -1,4 +1,4 @@
-// 描いている間の吸着の口を作る。地物の追加と、穴・飛び地の追加で使う。
+// 描いている間の吸着の接続口を作る。地物の追加と、穴・飛び地の追加で使う。
 
 import { useMemo } from 'react';
 import type { StoreApi } from 'zustand/vanilla';

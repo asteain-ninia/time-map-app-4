@@ -70,7 +70,7 @@ function summary(bodies: readonly string[]): { owners: number; ids: Set<string>;
   };
 }
 
-/** 分けた・結んだ年から先の年ごとに、境の頂点 (±180, 10) を `owners` の地物が 1 つの id と経度 `lon` で引く。 */
+/** 分割・結合した年から先の年ごとに、境の頂点 (±180, 10) を `owners` の地物が 1 つの id と経度 `lon` で参照する。 */
 function expectOneSeamVertex(root: DomainProject, years: readonly number[], owners: number, lon: string): void {
   expect(checkConsistency(root, CAL).inconsistencies).toEqual([]);
   for (const year of years) {

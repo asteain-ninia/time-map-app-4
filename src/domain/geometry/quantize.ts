@@ -38,7 +38,7 @@ export function toCellCoordinates(ring: GeoRing): GeoRing {
 
 /** 1 つのスカラー値を座標の格子へ丸め、格子上の値を返す。 */
 export function quantizeScalar(value: number): number {
-  // ちょうど半分は +∞ の側へ丸める。どの座標も同じなので、位置の関係は変わらない。
+  // ちょうど半分は +∞ の側へ丸める。どの座標も同じ規則で丸めるため、位置の関係は変わらない。
   return Math.round(value * QUANTIZE_SCALE) / QUANTIZE_SCALE;
 }
 
@@ -97,7 +97,7 @@ export function quantizeRing(ring: GeoRing): WorldCoordinate[] {
   return out;
 }
 
-/** 面の全部の輪を丸める。頂点が 3 つ未満になった輪も残し、検査に断らせる。 */
+/** 面の全部の輪を丸める。頂点が 3 つ未満になった輪も残し、検査で弾くようにする。 */
 export function quantizePolygon(polygon: GeoPolygon): WorldCoordinate[][] {
   return polygon.map((ring) => quantizeRing(ring));
 }

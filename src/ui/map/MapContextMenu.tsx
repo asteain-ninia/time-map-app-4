@@ -31,8 +31,8 @@ import type { createSessionStore } from '../state/store';
 import type { ContextMenuRequest } from './live-context-menu-port';
 
 /**
- * 「この線を消す」の 1 項目。計測 1 回分（正距円筒の線と大円の線の 2 本）に当たる。文は
- * `ui/survey/survey-menu.ts` が作る。
+ * 「この線を消す」の 1 項目。計測 1 回分（正距円筒の線と大円の線の 2 本）に当たる。文言は
+ * `ui/survey/survey-menu.ts` が作成する。
  */
 export interface SurveyLineMenuEntry {
   readonly lineId: number;
@@ -57,7 +57,7 @@ export interface MapContextMenuProps<S> {
   readonly bindOpener: (opener: ContextMenuOpener | null) => void;
   /** 要求ごとにドメイン項目を組み立てる関数（FR-96）。 */
   readonly composeFor: ComposeContextMenuFor;
-  /** 選択された項目と凍結されたモデルを引数に呼ばれ、処理の振り分けを行う。 */
+  /** 選択された項目と固定されたモデルを引数に呼ばれ、処理の振り分けを行う。 */
   readonly onSelectItem: OnSelectMenuItem;
   /**
    * 開閉の通知。アンマウントのときも `false` を必ず渡す（教訓 5.2）。開いている間は、
@@ -90,12 +90,12 @@ const NO_OPTION_BAR_UNSUBSCRIBE = (): void => {
 /** オプションバーが無いときの確定欄。参照の同一性を保つための空配列。 */
 const NO_COMMIT_BUTTONS: readonly OptionBarCommitButton[] = [];
 
-/** 開いているメニュー 1 回分の情報。要求と、開いた瞬間に凍結した組み立て済みモデルを持つ。 */
+/** 開いているメニュー 1 回分の情報。要求と、開いた時点で固定した組み立て済みモデルを持つ。 */
 interface MenuEntry {
   readonly request: ContextMenuRequest;
   /** 項目のモデル。`null` は操作できる地物が無いことを表し、表示の操作だけを出す。 */
   readonly model: ContextMenuModel | null;
-  /** 開いた瞬間に凍結した「この線を消す」の項目。線に当たっていなければ空配列になる。 */
+  /** 開いた時点で固定した「この線を消す」の項目。線に当たっていなければ空配列になる。 */
   readonly surveyItems: readonly SurveyLineMenuEntry[];
 }
 
@@ -147,8 +147,8 @@ export function MapContextMenu<S>(props: MapContextMenuProps<S>): JSX.Element | 
   // 外されたリスナーが動かず、メニューが閉じない。
   const onClose = useCallback((): void => setEntry(null), []);
 
-  // ファイルを開き直したときと、実際に元に戻す・やり直すで記録が変わったときは閉じる。
-  // 開いた瞬間に凍結した項目を、変わった記録に対して使わせない。
+  // ファイルを開き直したときや、元に戻す・やり直すで実際に記録が変わったときは閉じる。開いた時点で
+  // 固定した項目を、変更後の記録に対して使わないようにするため。
   const loadNonce = useStore(store, (s) => s.projectLoadNonce);
   const historyNonce = useStore(store, (s) => s.undoRedoNonce);
   useLayoutEffect(() => setEntry(null), [loadNonce, historyNonce]);
@@ -203,7 +203,7 @@ function OpenContextMenu(props: OpenContextMenuProps): JSX.Element {
     () => optionBar?.get().commit ?? NO_COMMIT_BUTTONS,
   );
 
-  // 確定が押せないとき、道具が帯で既に知らせている案内をメニューにも出す。
+  // 確定が押せないとき、帯に既に表示しているツールの案内をメニューにも出す。
   const toolNextStep = useSyncExternalStore(
     (onChange) => (optionBar === undefined ? NO_OPTION_BAR_UNSUBSCRIBE : optionBar.subscribe(onChange)),
     () => optionBar?.get().nextStep ?? null,
@@ -243,7 +243,7 @@ function OpenContextMenu(props: OpenContextMenuProps): JSX.Element {
   };
 
   /**
-   * どこを右クリックしても使える表示の操作。使えるかは、メニューバーと同じ
+   * どこを右クリックしても使える表示操作。有効かどうかは、メニューバーと同じ
    * `resolveCommandEnabled` で決める。
    */
   const viewAxisCommands = [

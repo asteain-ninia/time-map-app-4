@@ -54,8 +54,8 @@ export function PreSaveConfirmDialog(props: PreSaveConfirmDialogProps): JSX.Elem
         id="pre-save-confirm"
         title={PRE_SAVE_STRINGS.title}
         initialPosition="center"
-        // 終了・差し替えの確認に続いて出るので、同じ高さ（1200）にし、重なりの解決の
-        // 画面（1000）より手前に出す。
+        // 終了・差し替えの確認に続いて表示されるため、同じ重なり順（1200）にし、重なりの解決の画面
+        // （1000）より手前に表示する。
         zIndex={zIndex ?? 1200}
         onClose={cancel}
       >

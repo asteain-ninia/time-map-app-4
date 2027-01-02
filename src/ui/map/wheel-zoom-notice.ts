@@ -25,8 +25,8 @@ export class WheelGestureGate {
   constructor(private readonly now: () => number) {}
 
   /**
-   * ノッチ 1 回分を記録する。`refused` は上下限で拒否したか。状態行に出してよければ
-   * true を返す。
+   * ノッチ 1 回分を記録する。`refused` は上下限で拒否したかどうか。状態行に表示してよければ true を
+   * 返す。
    */
   notch(refused: boolean): boolean {
     const t = this.now();

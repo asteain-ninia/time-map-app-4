@@ -42,7 +42,7 @@ const touches = ([a,b]: Edge, [c,d]: Edge): boolean => {
   return false;
 };
 
-/** 順序の始点と正逆だけを許容。点数・種類・極・実頂点・辺の進み方は全て一致が要る。 */
+/** 順序の始点と正逆の違いだけを許容する。点数・種類・極・実頂点・辺の進み方は、すべて一致する必要がある。 */
 function ringKey(ring: WorldRing): string | undefined {
   const edges = edgesOf(ring);
   if (edges === undefined) return undefined;

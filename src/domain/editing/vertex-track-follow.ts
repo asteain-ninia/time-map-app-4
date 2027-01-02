@@ -97,7 +97,8 @@ export function followPieceVertices(
   const others = root.histories.filter((h) => h.featureId !== featureId);
   const tracks = vertexTracksAfter(others, root.snapMarks ?? [], candidates, at, calendar);
 
-  // 同じ年に動いた角はまとめて調べる。元の面だけの境界変更は片へ写さない（要件定義書 §4.8）。
+  // 同じ年に動いた角はまとめて調べる。元の面だけの境界変更は、分割された側へは反映しない
+  // （要件定義書 §4.8）。
   const byYear = new Map<string, { start: TimePoint; corners: VertexId[] }>();
   for (const from of renamed.keys()) {
     const first = tracks.get(from)?.moves[0];
@@ -126,7 +127,7 @@ export function followPieceVertices(
   return followVertexTracksIn(series, featureId, tracks, at, calendar);
 }
 
-/** 動いた年の角を引く面を調べ、隣のうち分けた年にも同じ角を引いていたものを区別する。 */
+/** 動いた年の角を参照する面を調べ、隣接する面のうち分けた年にも同じ角を参照していたものを区別する。 */
 function cornerHolders(
   histories: readonly FeatureHistory[],
   source: FeatureId,
@@ -423,7 +424,7 @@ export function vertexTracksAfter(
       for (const [origin, id] of heldIn(store)) {
         const now = current.get(origin)!;
         const body = getVertex(store, id)!;
-        // 表記の違い（180 と -180）も変化とする。しないと、追う側だけ古い表記のまま残る。
+        // 表記の違い（180 と -180）も変化として扱う。そうしないと、追う側だけ古い表記のまま残る。
         if (now.id === id && !quantizedEqual(body.coordinate, now.coordinate)) {
           note(origin, { start: entryStart, id, coordinate: body.coordinate });
         }

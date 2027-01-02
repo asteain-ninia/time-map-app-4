@@ -31,7 +31,7 @@ function naiveUnionAll(areas: readonly GeoMultiPolygon[]): GeoMultiPolygon | und
   return acc;
 }
 
-/** 全部の集約地物を、素直な組み方で調べる（違反の種類・地物 id・並びは本体と同じ決まり）。 */
+/** すべての集約地物を、単純な実装で調べる（違反の種類・地物 id・並びは本体と同じ決まり）。 */
 export function naiveCheckAggregateShapes(forest: Forest, store: VertexStore): HierarchyViolation[] {
   const out: HierarchyViolation[] = [];
   for (const id of forest.orderedIds) {

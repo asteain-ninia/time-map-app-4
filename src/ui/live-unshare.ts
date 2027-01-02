@@ -85,7 +85,7 @@ export interface UnshareContext {
   readonly reservedVertexIds: ReadonlySet<string>;
 }
 
-/** 持ち主がその頂点を引いている参照。引いていなければ `null`（その頂点は飛ばす）。 */
+/** 持ち主がその頂点を指している参照。参照していなければ `null`（その頂点は飛ばす）。 */
 function pickOwnerReference(
   refs: readonly ShapeReference[],
   ownerFeatureId: FeatureId,

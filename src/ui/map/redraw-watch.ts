@@ -47,7 +47,7 @@ export interface RedrawWatchInput {
   };
 }
 
-/** 見る値を、決まった順の配列で返す。描画が読む値を足したら、ここにも足す。 */
+/** 監視対象の値を決まった順の配列で返す。描画処理が参照する値を追加したら、ここにも追加する。 */
 export function redrawWatch(s: RedrawWatchInput): readonly unknown[] {
   return [
     s.domain,

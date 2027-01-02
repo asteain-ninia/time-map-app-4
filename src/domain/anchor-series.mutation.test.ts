@@ -45,7 +45,7 @@ describe('effectiveEnd', () => {
   });
 
   it('自分の終わりが次の錨の始まりと同じ時刻なら、自分の終わりを返す', () => {
-    // 同じ時刻でも書き方が違う（年月と年だけ）ので、どちらを返したか分かる。
+    // 同じ時刻でも表記が異なる（年月と年だけ）ため、どちらを返したか判別できる。
     const first = createAnchorEntry(makeAnchor(1), timePointYear(100), timePointYearMonth(200, 1));
     const entries = [first, entry(2, 200, null)];
     expect(effectiveEnd(entries, 0, cal)).toEqual(timePointYearMonth(200, 1));
@@ -121,7 +121,7 @@ describe('長い系列（128 本）の positionAfter / createSeriesResolver', ()
     const next = applyPastEdit(s, timePointYear(253), () => makeAnchor(999), cal, 'userEdit');
     expect(next.entries).toHaveLength(128);
     expect(Object.isFrozen(next.entries)).toBe(true);
-    // 書いた後の系列も「正規化しても変わらない」と覚えているので、positionAfter が答える。
+    // 書き込み後の系列も「正規化しても変わらない」と保持しているため、positionAfter が結果を返す。
     expect(positionAfter(next, timePointYear(10), cal)).toBe(6);
   });
 

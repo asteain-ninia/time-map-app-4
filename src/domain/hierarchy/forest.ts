@@ -6,7 +6,7 @@ import type { HistoriesHolder } from '../project-ids';
 
 import { effectiveParentId } from './effective-parent';
 
-/** ある年の地物の集まりを、上位・下位の両方から引けるようにしたもの。 */
+/** ある年の地物の集合を、上位・下位の両方向から参照できるようにした索引。 */
 export interface Forest {
   readonly byId: ReadonlyMap<FeatureId, Feature>;
   readonly childrenOf: ReadonlyMap<FeatureId, readonly FeatureId[]>;

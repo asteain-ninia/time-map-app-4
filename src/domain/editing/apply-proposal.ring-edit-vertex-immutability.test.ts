@@ -125,7 +125,7 @@ function ringVertexIdsAt(project: DomainProject, featureId: string, year: number
   return [...ring.vertexIds];
 }
 
-/** 全履歴・全錨に現れる頂点の番号→座標（同じ番号で座標が違えばここで落ちる）。 */
+/** 全履歴・全錨に現れる頂点の番号と座標の対応（同じ番号で座標が違えばここで失敗する）。 */
 function allVertexCoords(project: DomainProject): Map<string, { lon: number; lat: number }> {
   const coords = new Map<string, { lon: number; lat: number }>();
   for (const history of project.histories) {
@@ -193,7 +193,7 @@ describe('ring-edit 頂点不変化', () => {
       calendar,
     );
 
-    // 穴リング自体が新しい番号を引く（外周だけ付け替える実装ではここで落ちる）。
+    // 穴リング自体が新しい番号を参照する（外周だけ付け替える実装ではここで失敗する）。
     expect(ringVertexIdsAt(moved, 'f-a', 1000, 'r-hole')).toEqual([
       asVertexId('h0'),
       RENAMED,
@@ -242,7 +242,7 @@ describe('ring-edit 頂点不変化', () => {
       calendar,
     );
 
-    // 外周・穴・飛び地のどのリングも旧番号を1つも引かず、全頂点が新しい番号。
+    // 外周・穴・飛び地のどのリングも旧番号を 1 つも参照せず、全頂点が新しい番号になる。
     for (const ringId of ['r-outer', 'r-hole', 'r-enclave']) {
       const before = ringVertexIdsAt(project, 'f-a', 1000, ringId);
       const after = ringVertexIdsAt(moved, 'f-a', 1000, ringId);
@@ -339,7 +339,7 @@ describe('ring-edit 頂点不変化', () => {
     ).not.toContain(asRingId('r-enclave'));
     expect(referencedVertexIds(featureAt(afterEnclave, 'f-c', 2000))).toContain(SHARED);
 
-    // 穴リングの削除。穴の角を共有していた隣・後の錨は旧番号のまま残る。
+    // 穴リングの削除。穴の角を共有していた隣やより新しい年の錨は旧番号のまま残る。
     const delHole = deleteHoleRing(
       featureAt(project, 'f-a', 1000),
       asRingId('r-hole'),

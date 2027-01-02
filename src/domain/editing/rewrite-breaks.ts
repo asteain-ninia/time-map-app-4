@@ -50,13 +50,13 @@ export interface RewrittenSpan {
 
 export interface RewriteScope {
   readonly spans: readonly RewrittenSpan[];
-  /** 形の変わった地物。新しくできる重なりは、どれかがこの地物を含む組だけ。 */
+  /** 形が変わった地物。新しくできる重なりは、この地物を含む組だけ。 */
   readonly changed: ReadonlySet<FeatureId>;
   /** 書き換えた辺と頂点の外接矩形。調べる所をこの近くに絞る。 */
   readonly region: Box | undefined;
 }
 
-/** 書き換えた辺の近くの履歴（前後で同じ並び）と、書き換えた区間の中の、錨の切れ目の年。 */
+/** 書き換えた辺の近くの履歴（前後で同じ並び）と、書き換えた区間内の歴史の錨の切れ目の年。 */
 interface NearRewrite {
   readonly nearBefore: readonly FeatureHistory[];
   readonly nearAfter: readonly FeatureHistory[];
@@ -70,7 +70,7 @@ function nearRewrite(
   calendar: Calendar,
 ): NearRewrite {
   const within = intervalsTest(spans, calendar);
-  // 並びは保つ。同じ番号の頂点は後のものが勝つので、並びを変えると答えが変わる。
+  // 並びは保つ。同じ番号の頂点は後のものが優先されるので、並びを変えると結果が変わる。
   const near = before.flatMap((history, h) =>
     nearRegion(history, region) || (after[h] !== history && nearRegion(after[h]!, region)) ? [h] : [],
   );
@@ -288,7 +288,7 @@ function sameRingOutline(short: Ring, shortStore: VertexStore, long: Ring, longS
     if (strict) {
       const p = before[j]!;
       const q = after[cursor]!;
-      // 元の記録の体は動かさない。連続経度への展開も全頂点で同じ周を保つ。
+      // 元の記録の本体は変更しない。連続経度への展開も全頂点で同じ周を保つ。
       if (p.lon !== q.lon || p.lat !== q.lat || toCell(newFrame[cursor]!.lon) !== toCell(oldFrame[j]!.lon)) return false;
     }
     cursor += 1;
@@ -510,7 +510,7 @@ export class BoxBuilder {
   }
 }
 
-/** 近さの判定のゆとり（度）。丸めた頂点が辺から外れる幅（目盛り 1 つ未満）より十分大きい。 */
+/** 近さの判定の許容幅（度）。丸めた頂点が辺から外れる幅（目盛り 1 つ未満）より十分大きい。 */
 const NEAR_MARGIN = 1e-4;
 
 /**
@@ -553,8 +553,8 @@ const boxAround = (a: Box, b: Box): Box => ({
 });
 
 /**
- * 履歴 → 全部の歴史の錨の頂点を囲む外接矩形（頂点が無ければ undefined）。どの歴史の錨も離れていた
- * 履歴だけを覚える。近い履歴のために、残りの歴史の錨の頂点まで読まないためである。
+ * 履歴 → すべての歴史の錨の頂点を囲む外接矩形（頂点が無ければ undefined）。どの歴史の錨も
+ * 離れていた履歴だけを記録する。近い履歴で、残りの歴史の錨の頂点まで読まないようにするためである。
  */
 const historyBoxes = new WeakMap<FeatureHistory, { readonly box: Box | undefined }>();
 

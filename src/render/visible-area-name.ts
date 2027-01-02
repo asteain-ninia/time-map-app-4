@@ -86,7 +86,7 @@ function bandEdges(ring: GeoRing, bottom: number, top: number): readonly WorldPo
   return ends;
 }
 
-/** 一周する輪を広げた形も、面ごとに 1 組だけ覚える。形の参照と、広げた範囲が同じなら使える。 */
+/** 一周する輪を広げた形も、面ごとに 1 組だけ保持する。形の参照と、広げた範囲が同じなら再利用できる。 */
 const expandedWorlds = new WeakMap<WorldArea, { readonly west: number; readonly east: number; readonly shape: GeoMultiPolygon }>();
 export function ringsForView(world: WorldArea, west: number, east: number): GeoMultiPolygon {
   const known = expandedWorlds.get(world);
@@ -199,7 +199,7 @@ export function seatSearch(preferred: WorldPoint, pixelBox: NameBox, view: World
   const turn = Math.round((middle - preferred.lon) / LONGITUDE_PERIOD);
   const viewTurn = Math.round(middle / LONGITUDE_PERIOD);
   if (!Number.isSafeInteger(turn) || !Number.isSafeInteger(viewTurn)) return undefined;
-  // 一周する輪の展開を巨大な経度の周に頼まない。描画時にだけ元の周に戻す。
+  // 一周する輪の展開を巨大な経度の周に依存させない。描画時にだけ元の周に戻す。
   const shift = viewTurn * LONGITUDE_PERIOD;
   const screen = { ...view, minLon: view.minLon - shift, maxLon: view.maxLon - shift };
   const original = { lon: preferred.lon + turn * LONGITUDE_PERIOD - shift, lat: preferred.lat };
@@ -270,7 +270,7 @@ export function visibleNameSeat(
     };
     tryLat(y);
     if (distance <= lowerBound) return;
-    // 画面と土地の交差の高さに合わせる。両端も調べ、細い横長の片を落としにくくする。
+    // 画面と土地が重なる高さに合わせる。両端も調べ、細い横長の断片を見落としにくくする。
     for (let i = 0; i <= 8; i += 1) {
       const lat = minY + (maxY - minY) * i / 8;
       if (lat !== y) tryLat(lat);
@@ -286,7 +286,7 @@ export function visibleNameSeat(
         hi: minY + (maxY - minY) * (i + 1) / count,
       }));
       bands.sort((a, b) => Math.abs(a.lo + a.hi - 2 * y) - Math.abs(b.lo + b.hi - 2 * y));
-      // 斜めの細い土地が名前とほぼ同じ幅で続くときも、描画中の探索量を限る。
+      // 斜めの細い土地が名前とほぼ同じ幅で続くときも、描画中の探索量を制限する。
       for (let i = 0; i < bands.length && i < count + 256 && best === undefined; i += 1) {
         const { lo, hi } = bands[i]!;
         const mid = (lo + hi) / 2;

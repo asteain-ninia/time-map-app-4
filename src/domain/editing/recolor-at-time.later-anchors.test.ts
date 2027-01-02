@@ -176,7 +176,7 @@ describe('B587: 色の記録は存在する年と変わった色だけに書く'
     ];
     const next = rewriteFeatureColorAtTime(root, asFeatureId('P'), RED, AT, calendar);
     expect(fills(next, 'P')).toEqual(['0:#90caf9', '50:#ff0000', '150:#ff8800']);
-    // 親の不在年は独立して残る直轄領の色を戻すためだけの錨を作らない。
+    // 親の不在年には、独立して残る直轄領の色を戻すためだけの歴史の錨を作らない。
     expect(fills(next, 'D')).toEqual(['0:#90caf9', '50:#ff0000', '150:#90caf9']);
   });
 

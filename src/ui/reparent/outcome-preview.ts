@@ -108,8 +108,8 @@ export function reparentOutcome(
 }
 
 /**
- * 本体が名前を付けると決めた新しい区間で、確定を試した後にも直轄領として存在する記録から
- * 名前を読む。錨が統合されたり、上位領域に名前が追従したりしても、その区間の名前を使う。
+ * 本体が名前を付けると決めた新しい区間で、確定を試した後にも直轄領として存在する記録から名前を
+ * 読む。歴史の錨が統合されたり、上位領域に名前が追従したりしても、その区間の名前を使う。
  */
 function namePeriods(
   after: DomainProject, now: ExistenceIndex, generated: readonly GeneratedDirectDomainNamePeriod[],
@@ -131,7 +131,7 @@ function namePeriods(
     const named = intersectIntervals(mergeIntervals(intervals, calendar), actual, calendar);
     const periods = byOwner.get(ownerId) ?? [];
     byOwner.set(ownerId, periods);
-    // 錨と区間は古い順なので、読む場所を戻さない。記録の分かれ方は本体の最終結果を使う。
+    // 歴史の錨と区間は古い順なので、読み取り位置を戻さない。記録の分かれ方は本体の最終結果を使う。
     let cursor = 0;
     const entries = history.series.entries;
     for (const [i, entry] of entries.entries()) {
@@ -172,11 +172,10 @@ function namePeriods(
 }
 
 /**
- * 重なりの解決で止まった試しから、終わる年の文を作る。どの地物を残しても存在すると
- * 言い切れず終了年の文を省くときや、ずっと存在するはずの区間が途中で失われ得るときは、
- * 年が変わる可能性を一度だけ知らせる。変わるかどうかの判定ではない。全部覆われたり、
- * 相手の形が途中で変わったりして、
- * この試しでは終わる年を保証できない場合を含む。
+ * 重なりの解決で止まった試行結果から、終了年の文を作る。どの地物を残しても存在すると言い切れず
+ * 終了年の文を省くときや、ずっと存在するはずの区間が途中で失われ得るときは、年が変わる可能性を
+ * 一度だけ知らせる。変わるかどうかの判定ではない。全部覆われたり、相手の形が途中で変わったりして、
+ * この試行では終了年を保証できない場合を含む。
  */
 export function settledEndLines(
   before: DomainProject,
@@ -191,7 +190,7 @@ export function settledEndLines(
   const lines = gainedPeriods(before, after, snapshot, calendar).flatMap(({ featureId, start, goesOn, endsAt, openEnded }) => {
     if (endsAt === null) {
       // 本当に終わる年がない区間でも、残す地物によって途中で存在しなくなる可能性があれば知らせる。
-      // 別の文が終わりを言う区間や、元から存在する期間につながるだけの区間には知らせを足さない。
+      // 別の文で終わる年を示す区間や、元から存在する期間につながるだけの区間には知らせを足さない。
       if (openEnded && !endMayChange && !survives.gainedTail(featureId, start)) endMayChange = true;
       return [];
     }

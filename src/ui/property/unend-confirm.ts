@@ -141,9 +141,9 @@ export function buildUnendConfirmation(args: {
     }
   }
 
-  // 戻らない下位領域。終わる直前までこの地物の下にあったのに、試した結果の延ばした期間では、
-  // この地物を指していないもの。終わるより古い年に別の所へ移っていた下位領域は、終わりを外しても
-  // 何も変わらないので言わない。
+  // 戻らない下位領域。終わる直前までこの地物の下にあったのに、試した結果の延ばした期間では、この
+  // 地物を指していないもの。終わるより古い年に別の所へ移っていた下位領域は、終わりを外しても何も
+  // 変わらないので表示しない。
   const childLines: string[] = [];
   if (self?.kind === FEATURE_KIND.Aggregate) {
     const children = recordedChildrenUntil(beforeIndex, intent.featureId, extended.start);

@@ -50,7 +50,7 @@ export type SubtractRepairResult =
   | { readonly kind: 'ok'; readonly project: DomainProject }
   | { readonly kind: 'rejected'; readonly reason: SubtractRejection };
 
-/** 重なりの組の 2 つの面の、重なりを調べる形。その年に面として居なければ空。 */
+/** 重なりの組の 2 つの面の、重なりを調べる形状。その年に面として存在しなければ空。 */
 function participantsAt(conflict: Conflict, root: DomainProject): readonly [TerminalShape, TerminalShape] {
   const time = conflict.time.kind === 'range' ? conflict.time.from : conflict.time.at;
   const features = existingFeaturesAt(root, time);
@@ -214,7 +214,7 @@ export function subtractRepairPeriods(root: DomainProject, requests: readonly Su
   if (all.some(v => v === undefined)) return rejected(SUBTRACT_REJECTION.InvalidRequest);
   const valid = all.filter(v => v !== undefined);
   const times = sortUniqueTimes([...distinctAnchorTimes(root.histories, calendar), ...requests.flatMap(({ inconsistency }) => inconsistency.timeRange === undefined ? [] : [inconsistency.timeRange.start, ...(inconsistency.timeRange.end === null ? [] : [inconsistency.timeRange.end])])], calendar);
-  // 残す側が先になる順番（編集の確定と同じ処理）。どちらを残すかが循環する年があれば、断る。
+  // 残す側が先になる順番（編集の確定と同じ処理）。どちらを残すかが循環する年があれば、拒否する。
   const steps = times.map(time => orderByPriority(valid.filter((_, i) => active(requests[i]!, time, calendar)), row => row.resolution));
   if (steps.some(step => step.cyclic)) return rejected(SUBTRACT_REJECTION.PriorityCycle);
   const stepList = steps.map(step => step.order);
@@ -266,7 +266,7 @@ export function subtractRepairPeriods(root: DomainProject, requests: readonly Su
   if (newMarks.some(mark => !oldMarks.some(old => sameSnapMark(old, mark, calendar)) &&
       (!requests.some(request => active(request, mark.at, calendar)) || requests.some(request => active(request, mark.at, calendar) && request.inconsistency.timeRange?.end !== null)))) return rejected(SUBTRACT_REJECTION.SnapMark);
   const resultingTimes = sortUniqueTimes([...times, ...distinctAnchorTimes(work.histories, calendar)], calendar);
-  // 形が残らないときは、その理由で断る。先に期間の外の検査をすると、理由が変わってしまう。
+  // 形が残らないときは、その理由で拒否する。先に期間の外の検査をすると、理由が変わってしまう。
   for (const time of resultingTimes) {
     if (!requests.some(request => active(request, time, calendar))) continue;
     const adjusted = new Set(requests.filter(request => active(request, time, calendar)).map(request => request.choice.adjust));

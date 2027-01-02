@@ -59,7 +59,7 @@ const square = leaf([outer(['a0', 'a1', 'a2', 'a3'])]);
 const carriesOf = (feature: Feature, deleted: readonly string[], store: readonly Vertex[]) =>
   deletedVertexCarries(feature, ids(deleted), createVertexStore(store));
 
-/** 地物 A の系列 1 本だけの履歴に引き継ぎを当てた系列（変わらなければ同じ参照）。 */
+/** 地物 A の系列 1 本だけの履歴に引き継ぎを適用した系列（変わらなければ同じ参照）。 */
 function applyVertexDeleteCarry(s: AnchorSeries, carries: readonly DeletedCarry[]): AnchorSeries {
   const histories = [{ featureId: A, series: s }];
   const after = carryVertexDeleteIntoLaterAnchors(histories, A, T, carries, calendar);
@@ -197,7 +197,8 @@ describe('carryVertexDeleteIntoLaterAnchors（より新しい年の歴史の錨�
   });
 
   it('T で外した輪からだけ外す（同じ頂点を引く別の輪は変えない）', () => {
-    // T では外周から a2 を外した。1300 年の記録では、外周は a2 を引かず、飛び地だけが a2 を引いている。
+    // T では外周から a2 を外した。1300 年の記録では、外周は a2 を参照せず、飛び地だけが a2 を
+    // 参照している。
     const V = verts([['a0', 0, 0], ['a1', 20, 0], ['a2', 20, 20], ['a3', 0, 20], ['e1', 30, 20], ['e2', 30, 30], ['e3', 20, 30]]);
     const later = leaf([
       outer(['a0', 'a1', 'a3']),
@@ -245,7 +246,8 @@ describe('carryVertexDeleteIntoLaterAnchors（より新しい年の歴史の錨�
     });
 
     it('T の削除の後もその頂点を引いている輪からは、囲む土地が重なっていても外さない', () => {
-      // T では 2 つの片が a1 で触れていて、新しい id の片からだけ a1 を外す。1300 年の輪は、a1 を引いたままの片と同じ id。
+      // T では 2 つの片が a1 で接していて、新しい id の片からだけ a1 を外す。1300 年の輪は、a1 を参照したままの片と
+      // 同じ id。
       const all = [...SQUARE, ...verts([['d1', 20, -20], ['d2', 40, -20], ['d3', 40, 0]])];
       const touching = leaf([ring('r-new', ['a0', 'a1', 'a2', 'a3']), ring('r-out', ['a1', 'd1', 'd2', 'd3'])]);
       const s = series([{ year: 1300, features: [leaf([ring('r-out', ['a0', 'a1', 'd1', 'd2', 'd3', 'a2', 'a3'])])], vertices: all }]);
@@ -557,7 +559,8 @@ describe('止まる年は頂点ごとに決まる', () => {
 });
 
 describe('外すと新しい T 字ができる錨で止まる', () => {
-  // A の辺 a0–a1 の途中の m。B は 1300 年から m の点を角に持つ（同じ頂点を引く形と、別の頂点を同じ点に持つ形）。
+  // A の辺 a0–a1 の途中の m。B は 1300 年から m の点を角に持つ（同じ頂点を参照する形と、別の頂点を同じ点に持つ
+  // 形）。
   const V = verts([['a0', 0, 0], ['m', 10, 0], ['a1', 20, 0], ['a2', 20, 20], ['a3', 0, 20]]);
   const withMid = leaf([outer(['a0', 'm', 'a1', 'a2', 'a3'])]);
   const own = series([

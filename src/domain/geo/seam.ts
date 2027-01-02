@@ -86,7 +86,7 @@ export function samePointKey(coord: WorldCoordinate): string {
   return key;
 }
 
-/** 経度を [-180, 180) に収めるだけで、格子には丸めない。もう範囲にあれば、同じ値を返す。 */
+/** 経度を [-180, 180) に収めるだけで、格子には丸めない。すでに範囲内にあれば、同じ値を返す。 */
 export function foldedCoordinate(coord: WorldCoordinate): WorldCoordinate {
   return coord.lon >= -180 && coord.lon < 180 ? coord : normalizeCoordinate(coord);
 }

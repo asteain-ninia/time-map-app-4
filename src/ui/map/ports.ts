@@ -1,9 +1,9 @@
-// ディスパッチャが外の機能を呼ぶ口の型。テストでは偽の実装を渡す。
+// ディスパッチャが外部の機能を呼び出すためのインターフェース型。テストでは偽の実装を渡す。
 
 import type { Camera, ScreenPoint, Viewport } from '../../render';
 import type { HitResult } from '../../domain/selection';
 
-/** カメラの読み書き。`read` は呼んだ時点の値を返す。書くと、React を通さずに地図が描き直される。 */
+/** カメラの読み書き。`read` は呼んだ時点の値を返す。値を書き込むと、React を通さずに地図が再描画される。 */
 export interface CameraPort {
   read(): { readonly camera: Camera; readonly viewport: Viewport };
   write(camera: Camera): void;
@@ -30,8 +30,8 @@ export interface SelectionPort {
 }
 
 /**
- * 編集のドラッグの口。`begin` が true を返したときは、動いていなくても `release` か
- * `cancel` が必ず呼ばれる。
+ * 編集時のドラッグを扱うインターフェース。`begin` が true を返したときは、動かしていなくても
+ * `release` か `cancel` が必ず呼ばれる。
  */
 export interface EditSessionPort {
   /** 左ボタンを押した。ハンドルなどを掴んでドラッグが始まったら true。選択だけなら false。 */
@@ -44,7 +44,7 @@ export interface EditSessionPort {
   cancel(): void;
 }
 
-/** 地物追加のポートである（追加機能）。追加モードにおける指定位置での左ボタン操作を扱う。 */
+/** 地物追加のポートである。追加モードにおける指定位置での左ボタン操作を扱う。 */
 export interface AddPort {
   /** 追加モードでの左ボタンの押下である（例: 頂点の配置）。 */
   press(point: ScreenPoint, hit: HitResult, modifiers: PointerModifiers): void;

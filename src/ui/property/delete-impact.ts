@@ -38,7 +38,7 @@ export function summarizeNames(
     : PROPERTY_STRINGS.impactNamesWithRest(shown.join(separator), rest);
 }
 
-/** 一部の年だけ存在しなくなる集約地物の行を、存在し続ける側ごとに並べる順と、その文。 */
+/** 一部の年だけ存在しなくなる集約地物の行について、存在し続ける側ごとの並び順とその文言。 */
 const PARTLY_REMOVED_SENTENCES: readonly (readonly [RemainingSide, (count: number, names: string) => string])[] = [
   [REMAINING_SIDE.Older, PROPERTY_STRINGS.impactPartlyRemovedOlderRemains],
   [REMAINING_SIDE.Newer, PROPERTY_STRINGS.impactPartlyRemovedNewerRemains],
@@ -83,7 +83,7 @@ function cascadeLines(
  */
 export function buildDeleteImpactView(input: {
   readonly impact: DeletionImpact;
-  /** 対象のほかに存在しなくなる集約地物。削除を組み立てられなかった記録では null。 */
+  /** 対象のほかに存在しなくなる集約地物。削除を構成できなかった記録では null。 */
   readonly cascade: DeletionCascade | null;
   readonly targetName: string;
   readonly nameOf: (featureId: FeatureId) => string | null;

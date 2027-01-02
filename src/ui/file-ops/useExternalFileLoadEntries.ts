@@ -43,7 +43,7 @@ export function useExternalFileLoadEntries(
       void runExclusive(async () => {
         const before = store.getState().projectLoadNonce;
         await dropLoadCommand(ports, droppedPath);
-        // 開くことを中止・拒否したときは知らせない。反映した後に、既存の読み込みの知らせへ続ける。
+        // 開く操作を中止・拒否したときは通知しない。反映した後に、既存の読み込み通知へつなげる。
         if (multiple && store.getState().projectLoadNonce !== before) {
           statusMessagesRef.current?.noticeAfter(FILE_DROP_STRINGS.multipleFirstOnly);
         }
@@ -52,7 +52,7 @@ export function useExternalFileLoadEntries(
     [api, ports, runExclusive, store],
   );
 
-  // 受け口を App に預ける。App の一番外の要素で受けるので、地図の上に落としても届く。
+  // 受け口を App に渡す。App の一番外側の要素で受け取るため、地図の上にドロップしても反応する。
   useEffect(() => {
     if (registerDropTarget === undefined) return undefined;
     const cleanup = registerDropTarget({ onDragOver, onDrop });

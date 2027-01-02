@@ -92,7 +92,8 @@ export function JumpPalette<S>(props: JumpPaletteProps<S>): JSX.Element | null {
     inputRef.current?.focus();
   }, [open, ime]);
 
-  // Escape は document で聞く。入力欄だけで聞くと、外を押してフォーカスが外れたときに閉じられない。
+  // Escape キーは document で受け取る。入力欄だけで受け取ると、外を押してフォーカスが外れたときに
+  // 閉じられない。
   useEffect(() => {
     if (!open) return;
     const onPointerDown = (e: PointerEvent): void => {
@@ -127,7 +128,7 @@ export function JumpPalette<S>(props: JumpPaletteProps<S>): JSX.Element | null {
     onClose();
   }, [open, mode, activeTool, onClose]);
 
-  /** 候補の地物。母集団と同名の見分けは一覧と同じで、開いている間だけ組み立てる。 */
+  /** 候補の地物。母集団と同名の見分け方は一覧と同じで、開いている間だけ作成する。 */
   const features = useMemo(() => {
     if (!open) return [];
     const root = getRoot();
@@ -188,7 +189,7 @@ export function JumpPalette<S>(props: JumpPaletteProps<S>): JSX.Element | null {
     [query, features, commands, timelineMin, timelineMax],
   );
 
-  // 入力欄に焦点を残し、候補の種類にかかわらず矢印キーで選んだ行を見せる。
+  // 入力欄にフォーカスを残し、候補の種類にかかわらず矢印キーで選んだ行を表示する。
   const activeCandidateRef = useRef<HTMLButtonElement | null>(null);
   useEffect(() => {
     activeCandidateRef.current?.scrollIntoView?.({ block: 'nearest' });
@@ -212,14 +213,14 @@ export function JumpPalette<S>(props: JumpPaletteProps<S>): JSX.Element | null {
           const id = candidate.commandId as CommandId;
           // 可否をここでも確かめる。registry.dispatch を直接呼ぶと、閲覧モードから削除が走る。
           if (!resolveCommandEnabled(id, { runnable: registry.isRunnable(id), mode })) {
-            // 断る理由は打鍵と同じ判定で分ける（対象が無いだけのときに「読むだけ」と言わない）。
+            // 断る理由は打鍵と同じ判定で分ける（対象が無いだけのときに「読むだけ」と表示しない）。
             registry.reportRefusal(
               id,
               isViewOnlyRefusal(id, mode) ? COMMAND_REFUSAL.ViewOnly : COMMAND_REFUSAL.NotRunnable,
             );
             break;
           }
-          // コマンドが板を開くとき、板の戻り先を跳ぶ欄が開く前の部品にする。
+          // コマンドがパネルを開くとき、閉じた後の戻り先を、このパレットを開く前の要素にする。
           publishOpener();
           registry.dispatch(id);
           break;
@@ -243,7 +244,7 @@ export function JumpPalette<S>(props: JumpPaletteProps<S>): JSX.Element | null {
       aria-label={JUMP_STRINGS.title}
       data-testid="jump-palette"
       ref={panelRef}
-      // 開いている間はショートカットキーを止めるので、Tab も後ろの画面へ出さない。
+      // 開いている間はショートカットキーを止めるので、Tab キーも背面の画面へ渡さない。
       onKeyDown={(e) => {
         if (panelRef.current !== null) wrapTabInside(e, panelRef.current);
       }}

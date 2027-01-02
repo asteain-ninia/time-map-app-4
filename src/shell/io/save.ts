@@ -77,7 +77,7 @@ export async function saveTmap(
   try {
     await env.atomicFs.cleanupStaleTemps?.(targetPath, env.now());
   } catch {
-    // 削除できない書きかけは、次回同じ保存先へ保存するときに再度片付ける。
+    // 削除できない書きかけは、次回同じ保存先へ保存するときに再度削除する。
   }
 
   // 残す世代は、ファイル名だけで比べる。フォルダは `E:/d` と `E:\d` のように書き方が

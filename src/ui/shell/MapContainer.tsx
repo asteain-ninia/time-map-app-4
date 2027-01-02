@@ -1,4 +1,4 @@
-// 中央の地図の置き場。描画と入力の処理は、ここの要素へ React の外から取り付ける。
+// 中央の地図のコンテナ。描画と入力の処理は、この要素へ React の外から取り付ける。
 
 import { useEffect, useRef, type ReactNode } from 'react';
 
@@ -7,7 +7,7 @@ import { APP_STRINGS } from './strings';
 export interface MapContainerProps {
   /** 要素を 1 回だけ渡す。返した関数は後片付けで呼ばれる。 */
   readonly onMount?: (el: HTMLDivElement) => (() => void) | void;
-  /** 地図の区画の中だけに置くもの。入れ物は `pointer-events: none` で、中の部品だけが操作を受ける。 */
+  /** 地図の区画内だけに配置する要素。コンテナは `pointer-events: none` で、内部の部品だけが操作を受け取る。 */
   readonly mapOverlay?: ReactNode;
 }
 

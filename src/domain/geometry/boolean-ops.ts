@@ -135,7 +135,7 @@ function boxesApart(a: LibMultiPolygon, b: LibMultiPolygon): boolean {
  * 差だけが違う走査をするので覚えない。2 つを入れ替えた組は、別の組とする。
  */
 const endlessPairs: (readonly [LibMultiPolygon, LibMultiPolygon])[] = [];
-/** 覚える組の数。1 組の解決で、向きと原点を替えて試す組が入る数にする。 */
+/** 保持する組の数。1 組の解決で、向きと原点を替えて試す組が収まる数にする。 */
 const ENDLESS_PAIRS = 8;
 
 const sameLib = (a: LibMultiPolygon, b: LibMultiPolygon): boolean =>
@@ -194,8 +194,8 @@ function runBooleanOp(
   clipBoundaryPoints?: readonly WorldCoordinate[],
   allowCollapsedTrimTriangle = false,
 ): BooleanOpResult {
-  // 入力の丸めも try の中で行う。大きすぎる座標では `createCoordinate` が例外を投げるため。
-  // 例外は拒否に変える。
+  // 入力の丸めも try の中で行う。大きすぎる座標では `createCoordinate` が例外を投げるため、例外は
+  // 拒否結果に変換する。
   return runKernelAndConvert(op, () => {
     // 1. 入力を丸める。
     const qSubject = quantizeMultiPolygon(subject);
@@ -610,12 +610,12 @@ export function difference(a: GeoMultiPolygon, b: GeoMultiPolygon): BooleanOpRes
   return runBooleanOp(BOOLEAN_OP.Difference, a, b);
 }
 
-/** 面積の検算をする、重なりを削る計算だけが使う。ふつうの difference が断られた後に呼ぶ。 */
+/** 面積の検算をする、重なりを削る計算だけが使う。通常の difference が拒否された後に呼ぶ。 */
 export function differenceWithCollapsedTrimTriangle(a: GeoMultiPolygon, b: GeoMultiPolygon): BooleanOpResult {
   return runBooleanOp(BOOLEAN_OP.Difference, a, b, false, undefined, true);
 }
 
-/** 削減で生じる境界に、引く側の元の一直線上の頂点を未丸めの交点をもとに照合して戻す。 */
+/** 削減で生じる境界に、引く側の元の一直線上の頂点を、未丸めの交点をもとに照合して戻す。 */
 export function differenceWithClipBoundary(
   a: GeoMultiPolygon,
   b: GeoMultiPolygon,
@@ -656,7 +656,7 @@ export function settledIntersection(a: GeoMultiPolygon, b: GeoMultiPolygon): Boo
 }
 
 /**
- * 差（A − B）を、格子の整数で計算し直す。{@link difference} が拒否したか、面積が合わないときに
+ * 差（A − B）を、格子の整数で計算し直す。{@link difference} が拒否した場合や、面積が合わない場合に
  * 使う。ライブラリが「何も引かない」結果を返すこともあるので、呼び出し側は面積を必ず確かめる。
  */
 export function settledDifference(a: GeoMultiPolygon, b: GeoMultiPolygon): BooleanOpResult {
@@ -681,7 +681,7 @@ export function settledUnion(a: GeoMultiPolygon, b: GeoMultiPolygon): BooleanOpR
     return direct; // 非数の座標またはオーバーフロー。
   }
   if (operands.some((mp) => checkMultiPolygonInvariants(mp).length > 0)) return direct;
-  // ここでは度のままの計算は試さない。`union` が断った形では、同じ例外になりやすい。
+  // ここでは度のままの計算は試さない。`union` が拒否した形では、同じ例外になりやすい。
   const common = settle(BOOLEAN_OP.Intersection, a, b);
   if (!isOk(common)) return direct;
   const parts = operands.flat();
@@ -981,8 +981,8 @@ export function cutWithBoundary(
 }
 
 /**
- * 面を、閉じた形の内側と外側（この順）に、格子の整数で分ける。共通部分を度のままで、差を格子の
- * 整数で求めると、ほぼ平行な辺の交点が 1〜2 目盛り食い違い、2 つの片が同じ切り口を別の座標で持つ。
+ * 面を閉じた形の内側と外側（この順）に、格子の整数で分ける。共通部分を度のまま、差を格子の整数で
+ * 求めると、ほぼ平行な辺の交点が 1〜2 目盛り食い違い、2 つの片で同じ切り口が別の座標になる。
  */
 export function settledCut(
   subject: GeoMultiPolygon, clip: GeoMultiPolygon,

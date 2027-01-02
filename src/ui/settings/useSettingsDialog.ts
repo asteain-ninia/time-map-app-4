@@ -48,8 +48,8 @@ export interface SettingsStorePort {
    */
   refuseEditDuringLoad?(): boolean;
   /**
-   * アプリ全体設定を 1 つ書く。プロジェクトは未保存にならない。設定ファイルへは
-   * `app-settings-sync` が書く。
+   * アプリ全体設定を 1 つ更新する。プロジェクトは未保存にならない。設定ファイルへの書き込みは
+   * `app-settings-sync` が行う。
    */
   updateAppSetting<K extends AppSettingKey>(key: K, value: AppSettings[K]): void;
   /**
@@ -99,7 +99,7 @@ export interface ConfirmResult {
 export interface SettingsDialogState {
   readonly projectDraft: ProjectSettings;
   readonly appDraft: AppSettings;
-  /** 直前の確定で断られた理由。ほかの欄を変えても消さず、次の確定かキャンセルで消す。 */
+  /** 直前の確定で拒否された理由。ほかの欄を変更しても消さず、次の確定かキャンセルで消す。 */
   readonly errors: readonly SettingsValidationError[];
   /** 変えて確定していない欄があるか。 */
   readonly hasDraft: boolean;
@@ -181,7 +181,7 @@ export function useSettingsDialog(
     [],
   );
 
-  /** プロジェクト設定が変わっていて、読み込み中か。アプリ全体設定だけなら断らない。 */
+  /** プロジェクト設定が変更されており、かつ読み込み中か。アプリ全体設定のみの変更なら拒否しない。 */
   const refusedDuringLoad = (changedProject: readonly ProjectSettingKey[]): boolean =>
     (changedProject.length > 0 || store.hasStagedBaseMap?.() === true) &&
     store.refuseEditDuringLoad?.() === true;

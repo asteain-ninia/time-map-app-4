@@ -1,7 +1,7 @@
-// 検査の本体は split-merge-knife-geometry.property.test.ts と split-merge-knife-geometry-N.property.test.ts に割ってある。
-// vitest はファイル単位でしか並列に分配しないので、1 本に詰めると全件の待ち時間がその 1 本で決まる。
-// ここには各ファイルが共有する生成器・補助だけを置く。
-// 実欠陥は domain 側で直し、ここの主張を緩めて隠さない。
+// テストの本体は split-merge-knife-geometry.property.test.ts と split-merge-knife-geometry-N.property.test.ts に
+// 分割してある。vitest はファイル単位でしか並列に実行しないため、1 ファイルにまとめると全体の待ち時間がその 1
+// ファイルで決まる。ここには各ファイルが共有する生成器と補助関数だけを置く。実際の欠陥は domain 側で修正し、ここの
+// アサーションを緩めて隠さない。
 
 import { fcSeed } from '../../test-setup';
 import fc from 'fast-check';
@@ -297,8 +297,8 @@ export function applySplit(world: World, cmd: { leafPick: number; frac: number }
   if (exec === undefined) return world;
   expectSamePieces(check.pieces, exec.pieces);
 
-  // 全 piece の面積和 ≈ 元の面積（HB3-5/19、片落とし禁止）。凹・多重分割では
-  // k+1 piece になり得るため、2 辺でなく全 piece で保存を見る。
+  // 全 piece の面積の合計 ≈ 元の面積（HB3-5/19、片落とし禁止）。凹型や多重の分割では k+1 個の
+  // piece になり得るため、2 つだけでなく全 piece で面積の保存を確認する。
   const beforeMp = resolveLeafShape(leaf.shape, world.store)!;
   const beforeArea = mpFilledArea(beforeMp);
   const pieces = check.pieces;
@@ -468,9 +468,9 @@ export const cmd1004Arb: fc.Arbitrary<Cmd1004> = fc.oneof(
 );
 
 // (P1) piece-index 1 の分割: 継承側が入れ替わると頂点 pool の構築順が変わり、seam id の再利用順も変わる。
-// (P2) propertyInherit: 結果 leaf は選んだ元の attributes + color をそのまま持つ。
-// (P3) parentCreate / parentExisting: parentCreate では新しい集約の直接の子に結果 leaf が入る。
-// 状態モデルでは継承側と横・縦の切り方を乱択し、各操作後に不変条件・実保存往復・undo を見る。
+// (P2) propertyInherit: 結果の leaf は選んだ元の attributes + color をそのまま持つ。(P3) parentCreate /
+// parentExisting: parentCreate では新しい集約地物の直接の子に結果の leaf が入る。状態モデルでは継承側と
+// 縦・横の切り方をランダムに選び、各操作後に不変条件、実際の保存と読込の往復、undo を確認する。
 
 export const SEED_21001 = fcSeed(21001);
 export const RUNS_21001 = 400;
@@ -654,17 +654,19 @@ export const anchorCmdArb: fc.Arbitrary<AnchorCmd> = fc.oneof(
   fc.record({ t: fc.constant<'delete'>('delete'), pick: fc.nat({ max: 1_000_000 }) }),
 );
 
-// (M1) 混合統合: 結果集約は単独 leaf を直接の子のまま残し、元集約の子を平らに引き取り、元集約は消える（派生集約 = 子の和）。
-// (M2) FR-93 小さい方: smallestPieceIndex で継承側を選ぶと継承側の面積 ≤ 新 feature の面積。
-// (M3) W 字の開いた切り線: 境界交差が 2 回を超える形でも両側が有効で面積が保存される。
-// (M4) 集約を保つ状態モデル: 各操作後に森の不変条件と保存往復を見る。
-// (M5) 既存集約の下への統合: 結果 leaf が直接の子になり、空でない直接の子が実保存境界を往復する。落とすと [] になる。
+// (M1) 混合統合: 結果の集約は単独の leaf を直接の子のまま残し、元の集約の子をフラットに引き取り、元の集約は消える
+// （派生集約 = 子の和）。(M2) FR-93 小さい方: smallestPieceIndex で継承側を選ぶと継承側の面積 ≤ 新しい feature の
+// 面積。(M3) W 字の開いた切り線: 境界との交差が 2 回を超える形でも両側が有効で、面積が保存される。(M4) 集約を保つ状態
+// モデル: 各操作後に森構造の不変条件と保存・読込の往復を確認する。(M5) 既存集約の下への統合: 結果の leaf が直接の
+// 子になり、空でない直接の子が実際の保存境界を往復する（落とすと [] になる）。
 
 export const SEED_21003 = fcSeed(21003);
 export const RUNS_21003 = 400;
 
-/** 葉と集約の全体から作る。集約の直接の子が実保存境界をそのまま往復することを見るため。
- * anchor snapshot には feature 全体と store を入れる。 */
+/**
+ * 葉と集約の全体から作る。集約の直接の子が実際の保存境界をそのまま往復することを確認するため。
+ * anchor snapshot には feature 全体と store を入れる。
+ */
 export function worldToProject21003(
   features: readonly Feature[],
   store: VertexStore,
@@ -993,9 +995,9 @@ export const coupledCmdArb: fc.Arbitrary<CoupledCmd> = fc.oneof(
   fc.constant<CoupledCmd>({ t: 'undo' }),
 );
 
-// (Y1) FR-93 小さい方で継承側を選んで分割し、2 つの産物を統合し直すと元の面積に戻る。
-// (Y2) 斜めの切り線＋小さい方継承の状態モデル: 各操作後に不変条件・実保存往復・undo を見る。
-// (Y3) anchor series の逆操作: setEnd(x) の後に setEnd(null)、changeStart で動かして戻すと、元の射影に戻る。
+// (Y1) FR-93 小さい方で継承側を選んで分割し、2 つの結果を統合し直すと元の面積に戻る。(Y2) 斜めの切り線と
+// 小さい方継承を組み合わせた状態モデル: 各操作後に不変条件、実際の保存と読込の往復、undo を確認する。(Y3)
+// anchor series の逆操作: setEnd(x) の後に setEnd(null)、changeStart で動かして戻すと、元の射影に戻る。
 
 export const SEED_31003 = fcSeed(31003);
 export const RUNS_31003 = 500;
@@ -1184,8 +1186,10 @@ export function citedVertexIds31004(world: World): Set<VertexId31004> {
   return cited;
 }
 
-/** 選択を remap で運び、生き残った leaf が引用する id だけ残す。
- * store は追加専用で消えた leaf の旧頂点も残るため、「store にある」ことは生存ではない。 */
+/**
+ * 選択を remap で引き継ぎ、生き残った leaf が参照する id だけを残す。store は追加専用で消えた leaf
+ * の旧頂点も残るため、「store にある」だけでは生き残っていることにはならない。
+ */
 export function carrySelection31004(
   selected: ReadonlySet<VertexId31004>,
   remap: ReadonlyMap<VertexId31004, VertexId31004>,
@@ -1276,9 +1280,11 @@ export function selMerge(world: World, cmd: { aPick: number; bPick: number }): {
 export const SEED_41001 = fcSeed(41001);
 export const RUNS_41001 = 500;
 
-/** seam をまたぐ leaf 用。resolveLeafShape は seam 処理なしの代表値を返すため、そのままでは
- * 自己交差に見える。各 leaf を自分の外環の基準へ align してから有効性を見る。
- * 他の不変条件は checkWorldInvariants と同じ。 */
+/**
+ * seam をまたぐ leaf 用。resolveLeafShape は seam 処理なしの代表値を返すため、そのままでは
+ * 自己交差に見える。各 leaf を自分の外環の基準へ align してから有効性を確認する。他の不変条件は
+ * checkWorldInvariants と同じ。
+ */
 export function checkSeamWorldInvariants(world: World): void {
   const ids = world.features.map((f) => f.id);
   expect(new Set(ids).size).toBe(ids.length);
@@ -1300,7 +1306,7 @@ export function checkSeamWorldInvariants(world: World): void {
       }
     }
 
-    // (I2) seam に揃えてから有効性を見る（消費側の約束）。代表値のままでは無効に見える。
+    // (I2) seam に揃えてから有効性を確認する（利用側の前提）。代表値のままでは無効に見える。
     const mp = resolveLeafShape(leaf.shape, world.store);
     expect(mp).toBeDefined();
     if (mp) {
@@ -1321,9 +1327,11 @@ export function checkSeamWorldInvariants(world: World): void {
   expect(JSON.stringify(JSON.parse(saved))).toBe(saved);
 }
 
-/** 外箱の中心が centerLon の穴あき leaf。頂点は代表値（経度を [-180,180) に畳んだ値）で保存する。
- * 中心が ±180 付近だと箱が seam をまたぎ、代表値が両側に分かれる。切り線は同じ点の
- * 別の ±360° 複製（replicaTurns）上に引くことがある。 */
+/**
+ * 外箱の中心が centerLon の穴あき leaf。頂点は代表値（経度を [-180,180) に収めた値）で保存する。
+ * 中心が ±180 付近だと箱が seam をまたぎ、代表値が両側に分かれる。切り線は同じ点の別の ±360°
+ * 複製（replicaTurns）上に引くことがある。
+ */
 export function seamLeaf(opts: {
   readonly centerLon: number;
   readonly halfW: number;

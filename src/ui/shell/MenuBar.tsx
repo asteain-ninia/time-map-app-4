@@ -42,8 +42,8 @@ export function MenuBar(props: MenuBarProps): JSX.Element {
     topRefs.current.get(key)?.focus();
   };
   /**
-   * F10 で来る前にフォーカスのあった部品（どこにも無ければ `el` が null）。F10 で来ていなければ
-   * null。
+   * F10 で移動する前にフォーカスがあった部品（どこにも無ければ `el` が null）。F10 による
+   * 移動でなければ null。
    */
   const originRef = useRef<{ readonly el: HTMLElement | null } | null>(null);
   useEffect(() => {
@@ -90,9 +90,10 @@ export function MenuBar(props: MenuBarProps): JSX.Element {
     if (openKey === null) return;
     const onKey = (e: KeyboardEvent): void => {
       if (e.key !== 'Escape') return;
-      // 捕捉段で受けて止める。止めないと、メニューを閉じた 1 回の Escape で選択まで外れる。
+      // キャプチャフェーズで捕捉して伝播を止める。止めないと、メニューを閉じた 1 回の Escape で
+      // 選択まで解除される。
       e.stopPropagation();
-      // 閉じたら上の段のボタンへ焦点を戻す（戻さないと焦点が画面のどこにも無くなる）。
+      // 閉じたら上段のボタンへフォーカスを戻す（戻さないとフォーカスが失われる）。
       if (openKey !== null) focusTop(openKey);
       setOpenKey(null);
     };
@@ -158,7 +159,8 @@ export function MenuBar(props: MenuBarProps): JSX.Element {
           setOpenKey(null);
           return;
         }
-        // 開いているメニューの Esc は、上の捕捉段が先に受けてメニューだけを閉じる。
+        // 開いているメニューの Esc は、上位のキャプチャフェーズが先に受け取ってメニューだけを
+        // 閉じる。
         if (e.key !== 'F10' && e.key !== 'Escape') return;
         e.preventDefault();
         e.stopPropagation();
@@ -236,7 +238,8 @@ export function MenuBar(props: MenuBarProps): JSX.Element {
                     openWithFocus(neighbour(menu.key, e.key === 'ArrowRight' ? 1 : -1), 'first');
                     return;
                   case 'Tab':
-                    // メニューを閉じて上の段のボタンへ戻し、Tab の既定の動き（次／前の部品へ）に任せる。
+                    // メニューを閉じて上段のボタンへフォーカスを戻し、Tab の既定の動作（次／前の部品への
+                    // 移動）に任せる。
                     focusTop(menu.key);
                     setOpenKey(null);
                     return;

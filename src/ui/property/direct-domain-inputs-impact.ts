@@ -28,7 +28,7 @@ export const rangesText = (intervals: readonly TimeInterval[]): string =>
     .map(({ start, end }) => PROPERTY_STRINGS.anchorDeleteRange(formatTimePoint(start), end === null ? null : formatTimePoint(end)))
     .join(PROPERTY_STRINGS.existenceRunSeparator);
 
-/** 直轄領ごとの文。無ければ空。`before` は確定の前の記録で、上位領域の名前を引く。 */
+/** 直轄領ごとの文。なければ空。`before` は確定前の記録で、上位領域の名前を取得するために使う。 */
 export function directDomainInputLines(
   before: DomainRoot,
   lost: readonly LostDirectDomainInputs[],

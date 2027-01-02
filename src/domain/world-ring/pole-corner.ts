@@ -69,7 +69,7 @@ const goesOneWay = (path: readonly WorldCoordinate[], sweep: number): boolean =>
 const sameMeridian = (a: WorldCoordinate, b: WorldCoordinate): boolean =>
   (toCell(a.lon) - toCell(b.lon)) % TURN_CELLS === 0;
 
-/** そろった並びの 1 点。数なら元の並びの番号、座標なら新しく置く極の点。 */
+/** そろった並びの 1 点。数値なら元の並びの番号、座標なら新しく置く極の点。 */
 export type AlignedPoint = number | WorldCoordinate;
 
 /** 極に触れる所 1 つ。`run` は極の点の番号、`before` と `after` は両隣の頂点の番号。 */

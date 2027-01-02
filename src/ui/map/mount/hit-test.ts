@@ -122,9 +122,9 @@ export interface MountHitTestOptions {
   readonly recordCommitRef: MutableRefObject<RecordCommit | null>;
   /** 確定の検査が編集を断ったときに、理由を表示する関数。App.tsx が設定する。 */
   readonly announceEditRefusalRef?: MutableRefObject<((reason: EditRefusalKind) => void) | null>;
-  /** 辺の中点を押して、動かさずに離したとき、頂点を足さなかった理由を出す。引数は、線の辺か。 */
+  /** 辺の中点を押して動かさずに離したとき、頂点を追加しなかった理由を表示する関数。引数は線情報の辺かどうか。 */
   readonly announceEdgeAddUnmovedRef?: MutableRefObject<((ownerIsLine: boolean) => void) | null>;
-  /** 集約地物を動かそうとして、動かせる対象が無かったときに理由を出す関数。 */
+  /** 集約地物を動かそうとして、動かせる対象がなかったときに理由を表示する関数。 */
   readonly announceAggregateMoveBlockedRef?: MutableRefObject<
     ((block: AggregateMoveBlock) => void) | null
   >;
@@ -142,7 +142,7 @@ export interface MountHitTestOptions {
   readonly announceEditRejectionRef?: MutableRefObject<((rejected: RejectedResult) => void) | null>;
   /** 確定の計算を開始する関数。時間のかかる計算は分割して進め、結果は非同期で返る。 */
   readonly startEditProcess: StartEditProcess;
-  /** 重なりで止まったときに、解決の画面を開く。無ければ、記録せずに終わる。 */
+  /** 重なりで処理が止まったときに、解決画面を開く。未設定なら、記録せずに終了する。 */
   readonly openEditConflictRef?: MutableRefObject<
     | ((
         pending: ConflictsPendingResult<MountDomainRoot>,
@@ -156,8 +156,8 @@ export interface MountHitTestOptions {
   /** 今キーを受けているもの。ダイアログなら、右クリックを無視する。 */
   readonly focusOwnerRef: MutableRefObject<FocusOwner>;
   /**
-   * 描きかけの形があるか。名前を入れている間は {@link focusOwnerRef} が `text` になって
-   * 分からないので、別に渡す。
+   * 描きかけの形があるか。名前を入力している間は {@link focusOwnerRef} が `text` になって
+   * 判別できないため、別に渡す。
    */
   readonly toolDraftRef: MutableRefObject<boolean>;
   readonly hasPropertyDraft?: () => boolean;
@@ -231,7 +231,7 @@ export function createMountHitTest(options: MountHitTestOptions): MountHitTest {
           toScreen: (w) => projectWorldToScreen(w, camera, viewport),
           // 周回の複製としてだけ見えている地物も掴めるよう、描画と同じ周回数で探す。
           wrap: { camera, viewport },
-          // 辺の中点を掴めるのは、辺ハンドルを描いている、選んでいる地物だけ。
+          // 辺の中点を掴めるのは、辺ハンドルを描画している選択中の地物だけ。
           activeFeature: s.selection.activeFeature,
           // 見えていない頂点を掴ませない。描画（`mount/render.ts`）と同じ条件を使う。
           handlesDrawn: handlesDrawnFor(s),
@@ -239,7 +239,7 @@ export function createMountHitTest(options: MountHitTestOptions): MountHitTest {
           // 掴める距離は画面倍率に合わせる（下限 8px。`grab-radius.ts`）。
           radiusPx: grabRadiusPx(camera, viewport),
         },
-        // 世界座標での末端地物の包含判定に使うクリック位置の世界座標（レンダラーの逆変換）。
+        // 末端地物の包含判定に使う、クリック位置の世界座標（レンダラーの逆変換）。
         surfaceToWorld(point),
       );
     },
@@ -277,7 +277,7 @@ export function createMountHitTest(options: MountHitTestOptions): MountHitTest {
         restoreSelection: (sel) => store.getState().requestSelection(sel),
         tryToggleMarkedFeature: (id) => {
           const s = store.getState();
-          // 選択の道具で直せるときだけ。頂点操作の修飾キーや閲覧時の選択を変えない。
+          // 選択ツールで編集できるときだけ対象とする。頂点操作の修飾キーや閲覧時の選択は変えない。
           if (s.mode !== EDIT_MODE.Edit || !isSelectTool(s.activeTool)) return false;
           if (id !== null && featureByIdAt(s.domain, s.currentTime, id) !== undefined) {
             s.toggleFeatureMark(id);
@@ -351,7 +351,7 @@ export function createMountHitTest(options: MountHitTestOptions): MountHitTest {
       const feature = featureByIdAt(s.domain, s.currentTime, featureId);
       return feature === undefined ? [] : featureVertexIds(feature);
     },
-    // 地物ごと動かせるのは、［動かす］のツールで、選んでいる地物を引いたときだけ。
+    // 地物ごと動かせるのは、［動かす］のツールで選択中の地物をドラッグしたときだけ。
     featureMoveAllowed: (hit) =>
       store.getState().activeTool === TOOL_ID.EditMove &&
       store.getState().selection.activeFeature === hit.featureId,
@@ -362,7 +362,7 @@ export function createMountHitTest(options: MountHitTestOptions): MountHitTest {
     // `.ports` は重なりを調べないので渡さない。
     startProcessFor: (tool) => (proposal, onFinished) =>
       options.startEditProcess(editBindings[tool], proposal, onFinished),
-    // 編集後の全部の記録。離したときに吸着していれば、吸着先の頂点を共有する。
+    // 編集後の全体の記録。離したときに吸着していれば、吸着先の頂点を共有する。
     buildSnapshot: (session) => buildEditSnapshot(editSnapshotCtx, session),
     // 確定の検査が移動後の辺を調べるための、移動前のリング（連続した経度）。
     movingRings: (session) => buildMovingRings(editSnapshotCtx, session),
@@ -371,7 +371,7 @@ export function createMountHitTest(options: MountHitTestOptions): MountHitTest {
       const { camera, viewport } = ports.readCamera();
       return projectWorldToScreen(world, camera, viewport);
     },
-    // 吸着距離（px）に、地図上の度数の上限を通した半径。設定とズームは毎回読む。
+    // 吸着距離（px）に、地図上の度数の上限を適用した半径。設定とズームは毎回取得する。
     snapDistancePx: () =>
       snapRadiusPx(store.getState().appSettings.snapDistancePx, ports.readCamera().camera.zoom),
     // 頂点を 1 つ引いているときだけ呼ばれる。地物の移動には、滑りや吸着の対象になる点が無い。
@@ -398,7 +398,8 @@ export function createMountHitTest(options: MountHitTestOptions): MountHitTest {
         options.announceEditRefusalRef?.current?.(outcome.reason);
         return;
       }
-      // 押した位置のまま離した。線情報の辺には「隣の地物の中へは引けない」という文を出さない。
+      // 押した位置のまま離した。線情報の辺には「隣の地物の中へは引けない」というメッセージを
+      // 表示しない。
       if (outcome.kind === RELEASE_OUTCOME.NoOp && tool === EDIT_TOOL.EdgeAdd) {
         const s = store.getState();
         const ownerKind = featureByIdAt(s.domain, s.currentTime, session.target.featureId)?.kind;
@@ -406,7 +407,7 @@ export function createMountHitTest(options: MountHitTestOptions): MountHitTest {
         return;
       }
       if (outcome.kind !== RELEASE_OUTCOME.Processed) return;
-      // 穴や飛び地の形を壊す編集など。理由を出さないと、離したのに形が戻るだけになる。
+      // 穴や飛び地の形を壊す編集など。理由を表示しないと、離したのに形が戻るだけになる。
       if (outcome.result.status === PROCESS_STATUS.Rejected) {
         options.announceEditRejectionRef?.current?.(outcome.result);
         return;
@@ -438,7 +439,7 @@ export function createMountHitTest(options: MountHitTestOptions): MountHitTest {
         const s = store.getState();
         s.getUnshareSuppression().rename(s, movedRenames);
       }
-      // 記録するとルートが置き換わるので、画面へ出す件数は記録の前に取る。
+      // 記録するとルートが置き換わるので、画面に表示する件数は記録の前に取得する。
       const aggregateMove =
         featureId === undefined
           ? undefined
@@ -457,7 +458,8 @@ export function createMountHitTest(options: MountHitTestOptions): MountHitTest {
       transients.liveEditSession = session;
       transients.scheduleEditPreviewRedraw();
     },
-    // 辺の中点の印を押したら、そこに頂点を足す。位置は、描いた印と同じ `computeHandles` から取る。
+    // 辺の中点の印を押したら、そこに頂点を追加する。位置は、描画した印と同じ `computeHandles` から
+    // 取得する。
     edgeClickPoint: (session) => {
       const s = store.getState();
       return edgeAddMidpoint(

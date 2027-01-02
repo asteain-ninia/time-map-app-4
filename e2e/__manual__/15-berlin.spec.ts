@@ -71,7 +71,7 @@ const WALL_BUILT = timePointYearMonthDay(1961, 8, 13);
 const WALL_DEMOLISHED = timePointYearMonthDay(1990, 6, 13);
 /** 再統一の日。 */
 const REUNIFIED = timePointYearMonthDay(1990, 10, 3);
-/** 地図の寄せ方（真ん中と、1 度あたりの画素の求め方）。全体は東経 5.9〜15.0 度・北緯 47.3〜55.1 度。 */
+/** 地図の表示範囲（中心と、1 度あたりの画素の求め方）。全体は東経 5.9〜15.0 度・北緯 47.3〜55.1 度。 */
 const VIEW = {
   whole: { center: { lon: 10.44, lat: 51.17 }, spanLon: 10.4, spanLat: 8.8 },
   berlin: { center: { lon: 13.31, lat: 52.52 }, spanLon: 0.62, spanLat: 0.42 },
@@ -89,7 +89,7 @@ const PICK = {
   /** 西ベルリン（外周から 7 km ほど内側）。 */
   westBerlin: { lon: 13.28, lat: 52.48 },
 } as const;
-/** 打った点の位置のずれとして許す距離（度。押した位置が画面の 1 画素ほどずれる）。 */
+/** 打った点の位置のずれとして許容する距離（度。押した位置が画面上で 1 画素ほどずれる）。 */
 const CLICK_TOLERANCE_DEG = 0.005;
 
 const CLICKS = readSampleJson(SAMPLE_ID, 'clicks.json') as { readonly points: LonLat[]; readonly areaKm2: number };
@@ -125,7 +125,7 @@ function fitPxPerDeg(map: { width: number; height: number }, view: { spanLon: nu
   return Math.min(map.width / view.spanLon, map.height / view.spanLat);
 }
 
-/** 経度・緯度の輪の地球の上の面積（km²。保存したファイルの設定の楕円体で、アプリと同じ関数）。 */
+/** 経度・緯度の輪の地球上の面積（km²。保存したファイルの設定の楕円体で、アプリと同じ関数を使う）。 */
 function ringOnPlanetKm2(project: DomainProject, ring: readonly LonLat[]): number {
   const settings = project.uiSettings.project;
   if (settings === undefined) throw new Error('設定が無い');
@@ -244,7 +244,8 @@ recordScenario(SAMPLE_ID, {
     await ctx.scrollUntilVisible(endHere, panelBody, { label: '選んだ地物の欄を巻く' });
     await expect(endHere).toHaveText(PROPERTY_STRINGS.endHereLabel(whenText(WALL_DEMOLISHED)));
     await ctx.pause(800);
-    // 下位領域を持たない線は、確認の板を出さずにすぐ終わる（筋書きの「確認の画面」は出ない）。
+    // 下位領域を持たない線は、確認のダイアログを出さずにすぐ終わる（筋書きの「確認の画面」は
+    // 出ない）。
     await ctx.click(endHere, { label: '終わったことにする' });
     await expect(page.getByTestId('end-here-impact')).toHaveCount(0);
     await expect(status).toContainText(PROPERTY_STRINGS.endHereDone(WALL_NAME, whenText(WALL_DEMOLISHED)));
@@ -290,7 +291,8 @@ recordScenario(SAMPLE_ID, {
     const { report, saved } = readSavedSample(files, SAMPLE_ID);
     const westBerlin = featureNamed(saved, FOUNDED, WEST_BERLIN.name);
     const wb = String(westBerlin.id);
-    // データ整合性チェックの食い違い 0 ほか（形の検査は、同じ座標に別の頂点があっても落とす）。
+    // データ整合性チェックの食い違い 0 件ほか（形の検査では、同じ座標に別の頂点があっても
+    // 失敗する）。
     expectSampleFileClean(report);
     const leafNames = (at: When) =>
       featuresAtTime(saved, at)

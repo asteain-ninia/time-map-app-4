@@ -276,8 +276,8 @@ export function assertStepInvariants(s: AnchorSeries): void {
   expectSaveLoadIdentity(s);
 }
 
-// seed 4002: 4001 と別の seed で、changeStart の往復・全 undo・undo 後の redo を見る。
-// 隣の錨を壊した移動は元に戻せないので、往復の前提から外す。
+// seed 4002: 4001 とは別の seed で、changeStart の往復・全 undo・undo 後の redo を確認する。隣の
+// 錨を壊す移動は元に戻せないため、往復の前提から外す。
 
 export const SEED_4002 = fcSeed(4002);
 export const NUM_RUNS_4002 = 600;
@@ -300,11 +300,11 @@ export function nonTargetEntriesEqual(
   return key(a) === key(b);
 }
 
-// seed 24002: 小さい上限（1..4）で履歴を切り捨てながら、参照モデルと突き合わせる。
-// 上限が大きいと undo スタックが切り捨てられず、FR-74（上限到達時は最古の操作から
-// 破棄する）が一度も通らないため、上限を小さくして切り捨てを常態にする。
-// withLimit による遡及的な切り捨てもモデルと突き合わせる。
-// 複合コマンド（FR-73/FR-94）は、連なった編集を 1 回の undo 単位として扱う。
+// seed 24002: 小さい上限（1..4）で履歴を切り捨てながら、参照モデルと突き合わせる。上限が大きいと
+// undo スタックが切り捨てられず、FR-74（上限到達時は最古の操作から破棄する）が一度も
+// 実行されないため、上限を小さくして常に切り捨てが起きるようにする。withLimit による遡及的な切り
+// 捨てもモデルと突き合わせる。複合コマンド（FR-73/FR-94）は、連続した編集を 1 回の undo 単位として
+// 扱う。
 
 export const SEED_24002 = fcSeed(24002);
 export const NUM_RUNS_24002 = 500;
@@ -389,17 +389,19 @@ export const boundedActionArb: fc.Arbitrary<BoundedAction> = fc.oneof(
   fc.record({ t: fc.constant('setLimit' as const), limit: fc.integer({ min: 1, max: 5 }) }),
 );
 
-// seed 4004: 輪と階層を持つ rich なスナップショットで undo/redo と保存・読込を通す。
-// 点だけのスナップショットでは、輪・子への参照・親の輪へのつながり・頂点 id が
-// 落ちたり並び替わったりしても分からない。錨の系列は中身を解釈しないためである。
+// seed 4004: 輪と階層を持つ rich なスナップショットで undo/redo と保存・読込を検証する。点だけの
+// スナップショットでは、輪・子への参照・親の輪へのつながり・頂点 id が欠落したり並び
+// 替わったりしても検出できない。錨の系列は中身を解釈しないためである。
 
 export const SEED_4004 = fcSeed(4004);
 export const NUM_RUNS_4004 = 400;
 
 // --- rich snapshot generator (real factories; 教訓 5.39) --------------------
 
-/** 輪の森: 領地 1–2 個に、任意で穴、穴に任意で飛び地。実物の U06 の生成関数で作るので
- * 構造は作り方から正しい。座標は仮の値で、見るのは構造だけである。 */
+/**
+ * 輪の階層構造: 領地 1–2 個に、任意で穴、穴に任意で飛び地を持たせる。実際の U06 の生成関数で
+ * 作るため、構造は生成時点から正しい。座標は仮の値であり、確認するのは構造だけである。
+ */
 export function ringForestArb(tag: string): fc.Arbitrary<Shape> {
   return fc
     .array(
@@ -517,8 +519,10 @@ export function expectAggregateForestValid(s: AnchorSeries): void {
 
 // --- full-fidelity save / load (rings + vertices) ----------------
 
-/** 特徴の全体（輪・親の輪・親）を保存→JSON→読込でそのまま往復させる。
- * 輪が落ちたり親へのつながりが切れたりすれば、構造の不一致として現れる。 */
+/**
+ * 地物の全体（輪・親の輪・親）を保存→JSON→読込でそのまま往復させる。輪が欠落したり
+ * 親へのつながりが切れたりすれば、構造の不一致として現れる。
+ */
 export function expectRichSaveLoadIdentity(s: AnchorSeries): void {
   const toPlain = (series: AnchorSeries) =>
     series.entries.map((e) => ({
@@ -616,17 +620,17 @@ export function applyRichEdit(s: AnchorSeries, op: EditOp): AnchorSeries | undef
   return next;
 }
 
-// seed 24001: 年・年月・年月日の混ざった時刻で錨の開始と終了を作る。
-// 年だけの時刻はその年の1月1日として比べられるため、同じ年の中で順序が付く場合や、
-// 隣を1日だけ越える場合が作れない。日単位の比較で順序・重複・はみ出しの短縮を見る。
-// 錨の開始以外への resolveAt と、undo 後の新しい編集で redo が落ちること（FR-74）も見る。
+// seed 24001: 年・年月・年月日の混ざった時刻で錨の開始と終了を作る。年だけの時刻はその年の1月1
+// 日として比較されるため、同じ年の中で順序が付く場合や、隣を1日だけ越える場合が作れない。日単位の
+// 比較で順序・重複・はみ出しの短縮を確認する。錨の開始以外への resolveAt と、undo 後の新しい編集で
+// redo が破棄されること（FR-74）も確認する。
 
 export const SEED_24001 = fcSeed(24001);
 export const NUM_RUNS_24001 = 500;
 
 /**
- * 暦に合う時刻だけを作る。年は狭い範囲（-30..30）にして同じ年に錨が入りやすくし、
- * 日は 1..28 にして、どの月でも（2月でも）合うようにする。
+ * 暦上有効な時刻だけを作る。年は狭い範囲（-30..30）にして同じ年に錨が入りやすくし、日は 1..28
+ * にして、どの月でも（2月でも）有効になるようにする。
  */
 export const mixedTimePointArb: fc.Arbitrary<TimePoint> = fc.oneof(
   fc.record({ year: fc.integer({ min: -30, max: 30 }) }).map((r) => timePointYear(r.year)),
@@ -646,8 +650,8 @@ export const mixedTimePointArb: fc.Arbitrary<TimePoint> = fc.oneof(
 );
 
 /**
- * 開始が混ざった粒度の系列。重ならない時刻を日単位の比較で並べ、一部には次の開始と
- * 同じ終了を付ける。最後に normalizeSeries を通すので、同じ年が重なっても正しくなる。
+ * 開始の粒度が混ざった系列。重ならない時刻を日単位の比較で並べ、一部には次の開始と同じ終了を
+ * 付ける。最後に normalizeSeries を通すので、同じ年が重なっても正しくなる。
  */
 export function mixedAnchorSeriesArb(): fc.Arbitrary<AnchorSeries> {
   return fc
@@ -687,9 +691,11 @@ export function compareTP(a: TimePoint, b: TimePoint): number {
 
 export const probeTimeArb: fc.Arbitrary<TimePoint> = mixedTimePointArb;
 
-/** 任意の探査時刻への resolveAt は、absent か、実在する錨への present のどちらかで、
- * present なら区間が探査時刻を含み（開始は含み、終了は含まない）、開始が探査時刻
- * 以下で最も大きい錨でなければならない。 */
+/**
+ * 任意の探査時刻に対する resolveAt の結果は、absent か、実在する錨への present のどちらかである。
+ * present の場合、区間は探査時刻を含み（開始は含み、終了は含まない）、開始が探査時刻以下で最も
+ * 大きい錨でなければならない。
+ */
 export function expectProbeSelectionValid(s: AnchorSeries, probe: TimePoint): void {
   const ids = new Set(s.entries.map((e) => e.anchor.id));
   const r = resolveAt(s, probe, cal);
@@ -765,10 +771,10 @@ export const mixedActionArb: fc.Arbitrary<MixedAction> = fc.oneof(
   fc.constant({ t: 'redo' as const }),
 );
 
-// seed 24003: applyPastEdit の置き換え側を通す。既にある錨の開始ちょうどを狙う。
-// 狙わないと、広い範囲から引いた年が既存の開始と重なることはまず無く、置き換え側
-// （個数・開始・終了を変えず中身だけ替える）が通らない。
-// 冪等性・削除後の再出現なし・削除の順序によらないことも、ここで見る。
+// seed 24003: applyPastEdit の置き換え側を実行させるため、既にある錨の開始ちょうどを指定する。
+// 指定しないと、広い範囲から引いた年が既存の開始と重なることはまず無く、置き換え側（個数・開始・
+// 終了を変えず中身だけ替える処理）が通らない。冪等性・削除後の再出現なし・削除の
+// 順序によらないことも、ここで確認する。
 
 export const SEED_24003 = fcSeed(24003);
 export const NUM_RUNS_24003 = 500;
@@ -790,11 +796,10 @@ export function entrySnapshotView(e: AnchorEntry): unknown {
   };
 }
 
-// seed 24004: 2つの系列を1つの履歴に載せる。実物では文書全体が1つの状態値として
-// 1本の undo/redo スタックを通る（FR-73）ため、片方だけでは、共有した構造の
-// 取り違えや複合状態の片側だけの復元は分からない。
-// 入れた錨を消すと元に戻ること、undo/redo だけの往復が記録した状態の列の同じ位置に
-// 着くこと、withLimit を広げてから縮めても redo スタックが残ることも見る。
+// seed 24004: 2つの系列を1つの履歴に載せる。実物では文書全体が1つの状態値として1本の undo/redo
+// スタックを通る（FR-73）ため、片方だけでは、共有した構造の取り違えや複合状態の片側だけの復元は
+// 検出できない。入れた錨を消すと元に戻ること、undo/redo だけの往復で記録した状態の列の同じ位置に
+// 戻ること、withLimit を広げてから縮めても redo スタックが残ることも確認する。
 
 export const SEED_24004 = fcSeed(24004);
 export const NUM_RUNS_24004 = 500;
@@ -845,11 +850,10 @@ export const pairActionArb: fc.Arbitrary<PairAction> = fc.oneof(
   fc.constant({ t: 'redo' as const }),
 );
 
-// seed 34002: 粒度の混ざった編集を、小さい上限で切り捨てる履歴に通し、参照モデルと
-// 突き合わせる。粒度の混ざった編集だけ、切り捨てだけでは、切り捨てられた undo 単位が
-// 年未満の開始・終了の変更を持っていた場合の不具合が通らない。
-// 複合コマンドの分岐（FR-73/FR-74）と、changeStart を3回たどって戻すことも見る。
-// 戻す前提は、途中で隣が壊れていないこと。
+// seed 34002: 粒度の混ざった編集を、小さい上限で切り捨てる履歴に通し、参照モデルと突き合わせる。
+// 粒度の混ざった編集だけ、あるいは切り捨てだけでは、切り捨てられた undo 単位が年未満の開始・終了の
+// 変更を持っていた場合の不具合を検出できない。複合コマンドの分岐（FR-73/FR-74）と、changeStart を3
+// 回たどって戻すことも確認する。戻す前提は、途中で隣が壊れていないこと。
 
 export const SEED_34002 = fcSeed(34002);
 export const NUM_RUNS_34002 = 700;
@@ -870,12 +874,11 @@ export const mixedBoundedActionArb: fc.Arbitrary<MixedBoundedAction> = fc.oneof(
   fc.record({ t: fc.constant('setLimit' as const), limit: fc.integer({ min: 1, max: 6 }) }),
 );
 
-// seed 34003: fc.commands による状態を持つコマンド列で、rich なスナップショットを
-// 小さい上限（1..3）の履歴に通し、参照モデルと突き合わせる。
-// fc.array の手回しと違い、依存し合うコマンド列を縮小できる。
-// 切り捨てで輪・子・親へのつながりが落ちれば、モデルとの食い違いと構造の検査の
-// 両方に現れる。錨の開始以外への探査も毎回見る。
-// 複合コマンド（FR-73/FR-94）はモデルでは1歩として扱う。
+// seed 34003: fc.commands による状態を持つコマンド列で、rich なスナップショットを小さい上限（1..3）
+// の履歴に通し、参照モデルと突き合わせる。fc.array を使った手動の列生成と違い、依存し合うコマンド
+// 列を縮小できる。切り捨てで輪・子・親へのつながりが落ちれば、モデルとの食い違いと構造の検査の
+// 両方に現れる。錨の開始以外への探査も毎回確認する。複合コマンド（FR-73/FR-94）はモデルでは1
+// ステップとして扱う。
 
 export const SEED_34003 = fcSeed(34003);
 export const NUM_RUNS_34003 = 500;
@@ -1016,11 +1019,10 @@ export const richCommandsArb: fc.Arbitrary<Iterable<RichFcCommand>> = fc.command
   { maxCommands: 40 },
 );
 
-// seed 34004: fc.commands で、粒度の混ざった編集を小さい上限（1..3）の履歴に通し、
-// 参照モデルと突き合わせる。状態を持つコマンド列・粒度の混在・切り捨て・モデルの4つが
-// そろうのはここだけである。
-// 錨の開始以外への探査も、切り捨てのある履歴で毎回見る。
-// 終了を付けて外す往復と、削除後の再出現なしも、粒度の混ざった時刻で見る。
+// seed 34004: fc.commands で、粒度の混ざった編集を小さい上限（1..3）の履歴に通し、参照モデルと突き
+// 合わせる。状態を持つコマンド列・粒度の混在・切り捨て・モデルの4つがそろうのはここだけである。錨の
+// 開始以外への探査も、切り捨てのある履歴で毎回確認する。終了を付けて外す往復と、削除後の
+// 再出現なしも、粒度の混ざった時刻で確認する。
 
 export const SEED_34004 = fcSeed(34004);
 export const NUM_RUNS_34004 = 600;
@@ -1156,11 +1158,10 @@ export const mixedCommandsArb: fc.Arbitrary<Iterable<MixedFcCommand>> = fc.comma
   { maxCommands: 44 },
 );
 
-// seed 44001: rich なスナップショットと粒度の混ざった編集を、fc.commands で
-// 小さい上限の履歴に通す。rich だけ、粒度の混在だけでは、年未満の開始を持つ錨で
-// 輪や子が落ちる不具合が通らない。
-// 保存→読込の照合を途中に挟み、その前後でも編集と undo/redo が続くことを見る。
-// changeStart の往復も、隣が壊れていない場合に限って見る。
+// seed 44001: rich なスナップショットと粒度の混ざった編集を、fc.commands で小さい上限の履歴に通す。
+// rich だけ、あるいは粒度の混在だけでは、年未満の開始を持つ錨で輪や子が落ちる不具合を検出できない。
+// 保存→読込の照合を途中に挟み、その前後でも編集と undo/redo が続くことを確認する。changeStart の
+// 往復も、隣が壊れていない場合に限って確認する。
 
 export const SEED_44001 = fcSeed(44001);
 export const NUM_RUNS_44001 = 600;

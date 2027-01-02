@@ -100,7 +100,8 @@ recordScenario('ops-vertex', {
     const moved = [...now.values()].find((v) => String(v.id) === renamedVertexId(before, after, moveId));
     expect(moved?.coordinate.lon ?? 0, '引いた頂点の経度').toBeLessThan(MOVE.lon - 0.5);
     expect(Math.abs((moved?.coordinate.lat ?? 0) - MOVE.lat), '引いた頂点の緯度').toBeLessThan(0.2);
-    // 前の年の姿は変わっていない（直したのは見ている 1950 年から。頂点の座標も含めて比べる）。
+    // より古い年の状態は変わっていない（編集したのは表示中の 1950 年以降。頂点の座標も含めて
+    // 比較する）。
     expect(timeDigest(saved, OPS_YEAR - 1), `${whenText(OPS_YEAR - 1)}の姿`).toBe(timeDigest(pristine, OPS_YEAR - 1));
   },
 });

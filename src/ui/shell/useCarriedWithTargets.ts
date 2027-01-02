@@ -5,7 +5,7 @@ import { useCallback, useEffect, useState } from 'react';
 
 import type { FeatureId } from '../../domain/ids';
 
-/** 値をいまの対象に結び付けて覚える。覚えたときの対象が 1 つも残っていなければ捨てる。 */
+/** 値を現在の対象に結び付けて保持する。保持したときの対象が 1 つも残っていなければ破棄する。 */
 export function useCarriedWithTargets<T>(
   targetIds: readonly FeatureId[],
 ): readonly [T | null, (value: T) => void] {

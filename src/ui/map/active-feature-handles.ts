@@ -213,7 +213,7 @@ function edgeAddNeighbourFeatures(
 ): readonly Feature[] {
   if (session.target.tool !== EDIT_TOOL.EdgeAdd) return [];
   const { featureId, startVertexId, endVertexId, newVertexId } = session.target;
-  // id は任意の文字列を許すので、区切りでつなぐと別の組が同じキーになりうる。
+  // id は任意の文字列を許すので、区切り文字でつなぐと別の組が同じキーになりうる。
   const key = stringTupleKey([String(featureId), String(startVertexId), String(endVertexId), String(newVertexId)]);
   let byKey = edgeAddNeighbourCache.get(resolution);
   if (byKey === undefined) {
@@ -707,7 +707,7 @@ function filterHandlesToView(
 }
 
 /**
- * 1 つの地物の描くものを、描く順に分けたもの。すべての地物の `under` を描いてから、`handles` を
+ * 1 つの地物の描画要素を、描画順に分けたもの。すべての地物の `under` を描いてから、`handles` を
  * 描く。
  */
 interface FeatureHandleParts {

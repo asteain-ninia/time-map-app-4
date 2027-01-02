@@ -159,7 +159,7 @@ export const RELEASE_OUTCOME = {
   NoOp: 'no-op',
   /** 提案を作り、検査へ渡した。 */
   Processed: 'processed',
-  /** 確定を断った。`NoOp` と違い、変えようとしてできなかったので、画面に理由を出す。 */
+  /** 確定を拒否した。`NoOp` と違い、変更を試みてできなかったので、画面に理由を表示する。 */
   Refused: 'refused',
 } as const;
 
@@ -284,13 +284,13 @@ export interface MovingRing {
   readonly vertexIds?: readonly VertexId[];
   /** 面のリングなら真（最後の頂点から先頭へ戻る「閉じる辺」も数える）。線は偽。 */
   readonly closed: boolean;
-  /** 世界を一周する輪なら真。1 点と 2 点の輪が持つ半周以上の辺を、長い辺と読まない。 */
+  /** 世界を一周する輪なら真。1 点と 2 点の輪が持つ半周以上の辺を、長い辺とみなさない。 */
   readonly circling?: boolean;
   /** このドラッグで動く頂点の添字（空なら、このリングは移動の影響を受けない）。 */
   readonly movingIndexes: readonly number[];
 }
 
-/** 離したものから提案を組むのに要る物（確定の手続きはまだ走らせない）。 */
+/** 離した操作から提案を作るのに必要な情報（確定の手続きはまだ実行しない）。 */
 export interface ReleasePreparation {
   readonly session: DragSession;
   /** 確定する年。 */

@@ -89,7 +89,7 @@ export function collectLeafShapeVertices(
           if (body !== undefined) out.push(body);
         }
       }
-      // 末端でも子を持つことがある（修復する前の、形を持ったまま下位領域を持つ記録）。
+      // 末端地物でも子を持つことがある（修復前の、形を持ったまま下位領域を持つ記録）。
     }
     const kids = childrenOf.get(id) ?? [];
     for (let i = kids.length - 1; i >= 0; i -= 1) stack.push(kids[i]!);
@@ -290,7 +290,7 @@ export const buildLandShape = (
     ? buildDirectDomainShape(land.shape, ids, reuseVertices, prior, ends)
     : buildWorldDomainShape(land.shape, ids, reuseVertices, prior, ends);
 
-/** 輪の点に頂点を当てながら `nest` で輪を組み、形と、その形が引く頂点を返す。 */
+/** 輪の点に頂点を割り当てながら `nest` で輪を組み、形と、その形が参照する頂点を返す。 */
 function builtShape(
   ids: DirectDomainIdPorts,
   reuseVertices: readonly Vertex[],

@@ -202,7 +202,7 @@ function carveEntry(
   const state = effectiveStateAt(root, entry.start, calendar);
   const child = state.features.find((f) => f.id === childId);
   if (child === undefined || child.kind !== FEATURE_KIND.Leaf) return { kind: 'untouched' };
-  // 直轄領の頂点は、この錨の自分の頂点を正とする（保存されるのはこちら）。
+  // 直轄領の頂点は、この歴史の錨自身の頂点を正とする（保存されるのはこちら）。
   const own = entry.anchor.snapshot.vertices;
   const ddStore = createVertexStore([...state.store.byId.values(), ...own.byId.values()]);
   // 直轄領の頂点を先に、新しい面の頂点を後に並べる。新しくできる境の角は、新しい面の角と同じ
@@ -212,14 +212,14 @@ function carveEntry(
     ...referencedVertexBodies(child, state.store),
   ];
   const reuse = [...ddVertices, ...mintedEarlier];
-  // この錨の輪が先。削りで新しくできた輪は、ほかの年の同じ輪の id を使う。
+  // この歴史の錨の輪が先。削りで新しくできた輪は、ほかの年の同じ輪の id を使う。
   const prior = ringsInOrder(priorRingsOf(dd.shape, ddStore.byId), ownRingsAround(otherYears, entry.start, calendar));
   const ddLand = landOfShape(dd.shape, ddStore);
   const childLand = landOfShape(child.shape, state.store);
   if (ddLand === undefined || childLand === undefined) return { kind: 'untouched' };
   if (!landsShareLand(ddLand, childLand)) return { kind: 'untouched' }; // 重ならない → この錨は触らない。
   const cut = subtractLand(ddLand, childLand, ddVertices.map((v) => v.coordinate));
-  // 削れなければ、この錨を変えない。重なりは残り、確定の重なりの検出がパネルに出す。
+  // 削れなければ、この歴史の錨を変えない。重なりは残り、確定の重なりの検出がパネルに表示する。
   if (cut.kind === 'rejected') return { kind: 'untouched' };
   if (cut.kind === 'empty') return { kind: 'covered' };
   const built = buildLandShape(cut.land, ports, reuse, prior, endsOf(dd.shape, ddStore.byId));
@@ -270,7 +270,7 @@ function shapeTimesThatChangeCarve(
     if (presenceBoundaries.some((b) => sameTime(b, t))) continue;
     if (original.series.entries.some((e) => sameTime(e.start, t))) continue;
     const i = trial.findIndex((e) => sameTime(e.start, t));
-    // 直轄領の錨が効いていない年は、試しでも割れていない（境目にしても何も起きない）。
+    // 直轄領の歴史の錨が効いていない年は、試しでも割れていない（境目にしても何も起きない）。
     if (i <= 0) continue;
     if (keyOf(trial[i - 1]!) !== keyOf(trial[i]!)) out.push(t);
   }
@@ -639,7 +639,7 @@ function carveAndMaterialize(
   const historiesBefore = root.histories;
   const idsBefore = collectRawIds(root);
   const carved = carveDirectDomains(root, parentId, childId, calendar);
-  // 手順 3。上位領域が存在しない年も、所属は上位領域のまま書く。錨は増やさない。
+  // 手順 3。上位領域が存在しない年も、所属は上位領域のまま書く。歴史の錨は増やさない。
   const settled = materializeDirectDomainOverTime(carved.root, parentId, calendar, {
     reuseExistingDirectDomain: true,
     avoidIds: idsBefore,

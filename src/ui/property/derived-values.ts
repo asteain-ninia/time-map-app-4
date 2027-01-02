@@ -33,8 +33,7 @@ export function shownFeatureName(feature: Feature): string {
 }
 
 /**
- * 上位領域の名前。最上位の地物と、上位領域を引けないときは `null`。点情報と線情報は
- * `undefined`。
+ * 上位領域の名前。最上位の地物や上位領域を取得できないときは `null`。点情報と線情報は `undefined`。
  */
 export function parentNameOf(
   feature: Feature,

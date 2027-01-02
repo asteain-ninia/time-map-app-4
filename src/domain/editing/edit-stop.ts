@@ -38,8 +38,8 @@ export interface EditStop {
   /** 止まる年。見ている年より必ず新しい。編集は、この年の手前まで効く。 */
   readonly at: TimePoint;
   /**
-   * `at` に始まる歴史の錨の全部。地物の id、歴史の錨の id の順に並べる（記録の並び順に依らない）。
-   * 1 本以上ある。
+   * `at` に始まるすべての歴史の錨。地物の id、歴史の錨の id の順に並べる（記録の並び順に
+   * 依らない）。1 件以上ある。
    */
   readonly causes: readonly EditStopCause[];
 }
@@ -55,7 +55,7 @@ interface LaterAnchor extends LaterEntry {
   readonly cause: EditStopCause;
 }
 
-/** `t` より新しい年に始まる歴史の錨。二次錨は入れない。`t` ちょうどに始まるものも入れない。 */
+/** `t` より新しい年に始まる歴史の錨。二次錨は含めない。`t` ちょうどに始まるものも含めない。 */
 function laterHistoryEntries({ entries }: AnchorSeries, t: Normalized, calendar: Calendar): LaterEntry[] {
   const out: LaterEntry[] = [];
   for (const entry of entries) {
@@ -120,7 +120,7 @@ function stopOf({ causes }: PendingStop): EditStop {
 
 /**
  * `series` の、`time` より新しい最初の歴史の錨。二次錨は飛ばす。`time` ちょうどに始まる歴史の錨は
- * 数えない。無ければ undefined。
+ * 含めない。無ければ undefined。
  */
 export function nextHistoryAnchorIn(
   series: AnchorSeries,

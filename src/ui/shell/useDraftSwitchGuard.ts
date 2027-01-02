@@ -60,7 +60,7 @@ export interface DraftSwitchGuardOptions<S> {
    */
   readonly asksOnToolSwitch: boolean;
   readonly drawingIdentity?: object | null | undefined;
-  /** 道具が掴んでいる地物。選択を外してこれを選び直しても、描きかけを捨てるか聞かない。 */
+  /** ツールが保持している地物。選択を外してこの地物を選び直しても、描きかけの下書きを破棄するか確認しない。 */
   readonly heldTargetId?: FeatureId | null | undefined;
   /**
    * 年を変える前に確認を求める下書きか。省略すると {@link asksOnToolSwitch} と同じ。切った形は
@@ -80,15 +80,18 @@ export interface DraftSwitchGuardOptions<S> {
    * {@link onDiscardPoints}。
    */
   readonly onDiscardForTimeMove?: (() => void) | undefined;
-  /** いま捨てると失うものの説明（空文字は何も失わない）。省略すると頂点の数で言う。 */
+  /** いま破棄すると失われるものの説明（空文字は何も失われない）。省略すると頂点数で表現する。 */
   readonly describeDraft?: (() => string) | undefined;
   /** 捨てた頂点の数を報せる口（状態行の「直前の結果」）。 */
   readonly onDraftDiscarded?: ((count: number) => void) | undefined;
-  /** 年の移動・設定の補正・読み込みで捨てたものを報せる口（状態行の言い方が理由で変わる）。 */
+  /** 年の移動・設定の補正・読み込みで破棄したものを通知するコールバック（理由によって状態行の文言が変わる）。 */
   readonly onDraftLost?: DraftLostHandler | undefined;
-  /** 一覧で選んで下書きを片付けたあとに視点を合わせる口（板のあいだは視点を止めている）。 */
+  /** 一覧で選んで下書きを破棄したあとに視点を合わせるコールバック（ダイアログの表示中は視点の移動を止めている）。 */
   readonly onFocusSelection?: (() => void) | undefined;
-  /** 選択を動かすと聞く下書きを持っているかの変化を、宿主へ知らせる口（視点を止めるため）。 */
+  /**
+   * 選択を変更すると確認ダイアログが出る下書きを持っているかどうかの変化を、呼び出し元へ通知する
+   * コールバック（視点を止めるため）。
+   */
   readonly onDraftHeldChange?: ((held: boolean) => void) | undefined;
 }
 
@@ -104,7 +107,7 @@ export interface DraftSwitchGuard {
   readonly isBoardOpen: () => boolean;
   /** 板に出す頂点の数。 */
   readonly vertexCount: number;
-  /** Escape の確認を出す。確定できる点数に届かない下書きでは呼ばず、聞かずに捨てる。 */
+  /** Escape 時の確認を出す。確定できる点数に届かない下書きでは呼ばず、確認せずに破棄する。 */
   readonly askOnEscape: () => void;
   /** ［続ける］。切り替えはもう戻してあるので、閉じるだけ。 */
   readonly keep: () => void;
@@ -222,7 +225,8 @@ export function useDraftSwitchGuard<S>(
     // ほかの値は ref から読む。
   }, [armed, loadNonce, store, toolId]);
 
-  // 同じ年の別の地物を一覧で選んだ。確認が閉じたら見直すため、`pending` も鍵に入れる。
+  // 同じ年の別の地物を一覧で選んだ。確認ダイアログが閉じたら再評価するため、`pending` も依存配列に
+  // 入れる。
   useEffect(() => {
     const prev = selectionBaseRef.current;
     if (prev === activeFeature) return;
@@ -335,17 +339,17 @@ export function useDraftSwitchGuard<S>(
       return;
     }
     if (intent !== null && 'moveTime' in intent) {
-      // 下書きだけを捨てて年を動かす。Escape の 1 段戻りは、名前の入力中だと対象まで外すので
-      // 使わない。
-      // 右欄の確認も済んだ時点で useDraftTimeGate が下書きを捨てる。
+      // 下書きだけを破棄して年を動かす。Escape の 1 段戻りは、名前の入力中だと対象まで外すので
+      // 使わない。右欄の確認も済んだ時点で useDraftTimeGate が下書きを破棄する。
       intent.moveTime();
       return;
     }
     const discardedDraft = intent !== null && 'switchTool' in intent ? describeRef.current() : undefined;
-    // 素性を入れている局面は頂点の数で言えない。降りる前に失うものの文を取る。
+    // 素性を入力している段階は頂点数で表せない。ツールを切り替える前に、失われるものの説明文を
+    // 取得する。
     const lostWhat = lost === 0 ? describeRef.current() : '';
     if (intent !== null && 'switchTool' in intent && intent.retainTool) {
-      // 同じ地物に錨を作るときは、年を動かすときと同じく道具と対象を保つ。
+      // 同じ地物に歴史の錨を作るときは、年を動かすときと同じくツールと対象を保つ。
       discardForTimeMoveRef.current();
       heldChangeRef.current?.(false);
     } else if (intent === null) {
@@ -362,8 +366,8 @@ export function useDraftSwitchGuard<S>(
       !('switchTool' in intent && intent.retainTool) &&
       lostWhat !== ''
     ) {
-      // 失うものを知らせる。歴史の錨を作る続き（retainTool）は、続きの処理が知らせるのでここでは
-      // 出さない。
+      // 失われるものを通知する。歴史の錨を作る後続処理（retainTool）では、その処理側で
+      // 通知するためここでは出さない。
       lostRef.current?.(lostWhat, DRAFT_LOSS_CAUSE.ToolSwitched, store.getState().currentTime);
     }
     if (intent === null) return;

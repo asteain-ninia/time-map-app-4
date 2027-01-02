@@ -80,7 +80,7 @@ export async function prepareExplorationGrid(page: Page, record: RecordFinding, 
   record('grid-region', JSON.stringify({ region, zoom, priorFeatures: before.featureCount, occupiedPieces: occupied.length,
     cols: spec.cols, rows: spec.rows, first: cells[0]?.[0], last: cells.at(-1)?.at(-1) }));
 
-  // この性能用格子は互いに離れた独立な面。偶然の共有や格子丸めを混ぜない。
+  // この性能測定用の格子は、互いに離れた独立した面で構成する。偶然の共有や格子丸めを混ぜない。
   await armExplorationArea(page, record);
   await page.getByTestId('option-snap-button').click();
   const snap = page.getByTestId('snap-enabled');

@@ -1,5 +1,5 @@
-// 編集を確定する手続きの型。手続きは状態 `S` の中身を知らず、必要な計算は
-// {@link ConsistencyPorts} を通して呼ぶ。
+// 編集を確定する手続きの型。手続きは状態 `S` の中身を知らず、必要な計算は {@link ConsistencyPorts}
+// を通して呼ぶ。
 
 import type { FeatureId } from '../ids';
 import type { GeoMultiPolygon } from '../geometry/types';
@@ -165,7 +165,7 @@ export type TimeCheckResult =
 /** 見つけた競合。無ければ空。末端地物だけを調べる。 */
 export type SpatialCheckResult = readonly Conflict[];
 
-/** 現在の計算の段。件数はその段で実際に数えられる単位だけを持つ（全体の進捗率ではない）。 */
+/** 現在の計算の段階。件数はその段階で実際に数えられる単位だけを持つ（全体の進捗率ではない）。 */
 export type ProcessProgress =
   | { readonly stage: 'prepare' | 'time' | 'constraints' | 'final-check' | 'command' }
   | { readonly stage: 'detect'; readonly slice?: { readonly current: number; readonly total: number }; readonly part?: 'scope' | 'shapes' | 'overlaps' | 'compare'; readonly pairs?: { readonly current: number; readonly total: number } }
@@ -202,7 +202,7 @@ export interface ConsistencyPorts<S, Snapshot> {
 
   /** 末端地物の重なりを調べる。 */
   readonly detectSpatial: (resultState: S) => SpatialCheckResult;
-  /** 同じ検出を区切りながら走らせる口。純粋、無指定なら同期の検出を使う。 */
+  /** 同じ検出を区切りながら実行する関数。純粋関数で、未指定なら同期の検出を使う。 */
   readonly detectSpatialSteps?: (resultState: S) => ProcessSteps<SpatialCheckResult>;
 
   /**

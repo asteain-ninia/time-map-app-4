@@ -148,7 +148,7 @@ describe('insertSeamsIntoFeature — 辺の途中へ頂点を入れる', () => {
   });
 
   it('印が入れる頂点より多くてもよい: 入れるのは seams だけで、印は「切ってある辺」を読むのに使う', () => {
-    // 部品は渡された頂点の全部を印にし、その錨で受け入れた頂点だけを入れる。
+    // 部品は渡された頂点の全部を印にし、その歴史の錨で受け入れた頂点だけを入れる。
     const out = insertSeamsIntoFeature(area('F', ['a', 'b', 'c', 'd']), EDGE, idSet('m1', 'm2'), [seamOf(M1)], STORE);
     expect(idsOf(out)).toEqual([['a', 'm1', 'b', 'c', 'd']]);
     // m2 が既に入った辺（a–m2・m2–b）は辺 a–b ではないので、m1 は入らない。
@@ -170,7 +170,7 @@ describe('insertSeamsIntoFeature — 辺の途中へ頂点を入れる', () => {
     // 入れる id そのものを別の所で引く輪も、守りがあれば同じ値のまま。
     const citesTarget = area('F', ['a', 'b', 'c', 't', 'd']);
     expect(insertSeamsIntoFeature(citesTarget, EDGE, marks, [t], STORE, guarded)).toBe(citesTarget);
-    // 決めるのは輪・線ごと: 外周が別名を引いていても、引いていない穴には入る。
+    // 決めるのは輪・線ごと: 外周が別名を参照していても、参照していない穴には入る。
     const twoRings = area('F', ['a', 'b', 'c', 'n', 'd'], [['b', 'a', 'h']]);
     expect(idsOf(insertSeamsIntoFeature(twoRings, EDGE, marks, [t], STORE, guarded))).toEqual([
       ['a', 'b', 'c', 'n', 'd'],

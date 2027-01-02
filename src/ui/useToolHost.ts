@@ -47,7 +47,7 @@ import {
   type SharedIdMint,
 } from './tool-bootstraps';
 
-/** 表示条件に隠れても、選択から親までの道筋にあれば作図道具が掴める。 */
+/** 表示条件で隠れても、選択から親までの経路にあれば作図ツールで対象にできる。 */
 export function toolTargetDrawnAt(
   state: Pick<SessionStore<DomainRoot>, 'domain' | 'currentTime' | 'displayControl' | 'filter' | 'activeFeature'>,
   id: FeatureId,
@@ -136,7 +136,7 @@ export function useToolHost({
     [store],
   );
 
-  /** 結合と所属変更の対象探しが読む、いまの地図の描き方（要件定義書の原則 9）。 */
+  /** 結合と所属変更の対象を探すときに参照する、いまの地図の描き方（要件定義書の原則 9）。 */
   const getDrawnView = useCallback((): DrawnView => {
     const { displayControl, filter, selection } = store.getState();
     return { displayControl, filter, activeFeature: selection.activeFeature, wrap: readCamera() ?? undefined };
@@ -241,7 +241,7 @@ export function useToolHost({
         { featureId: newFeatureId },
         store.getState().currentTime,
       );
-      // 上位領域を整えられなかったことを先に言い、輪郭を書き直したことを後ろに続ける。
+      // 上位領域を整えられなかったことを先に表示し、輪郭を書き直したことを後ろに続ける。
       const sayNotes = (): void => {
         if (result.status === PROCESS_STATUS.Committed && committed?.endsJoined === true) {
           announceAfterResult(committed.poleSpanJoined ? APP_STRINGS.addedPoleSpanJoined : APP_STRINGS.addedEndsJoined);
@@ -254,7 +254,7 @@ export function useToolHost({
         sayNotes();
         return;
       }
-      // 吸着して頂点を共有したときは、`recordCommit` が出した文を、共有したことを言う文で
+      // 吸着して頂点を共有したときは、`recordCommit` が出した文を、共有したことを伝える文で
       // 上書きする。
       const shared = committed?.sharedVertexCount ?? 0;
       if (result.status === PROCESS_STATUS.Committed && shared > 0) {

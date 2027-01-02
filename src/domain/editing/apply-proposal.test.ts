@@ -206,8 +206,8 @@ describe('applySplitProposal', () => {
       };
     }
 
-    // 確定処理は時刻の検査より前に試しの確定を作るため、その年に居ない地物の提案でも例外を投げず、
-    // そのまま返す（検査が「その年には居ない」と拒否する）。
+    // 確定処理は時刻の検査より前に試しの確定を作るため、その年に存在しない地物の提案でも例外を
+    // 投げず、そのまま返す（検査で「その年には居ない」として拒否される）。
     it('分割・穴あけ: その年に居ない地物（自分の歴史が後の年から）なら、何も書かずにそのまま返す', () => {
       const child = squareLeaf('child', ['c0', 'c1', 'c2'], [0, 1, 2]);
       const root: DomainProject = {
@@ -228,7 +228,7 @@ describe('applySplitProposal', () => {
   });
 
   it('transfers 共有頂点継続 to a neighbour history via vertexRemap (FR-95 / regression)', () => {
-    // 共有頂点 sv を sv-new に付け替える。隣の引用も同じ分割で付け替えないと境目が裂ける。
+    // 共有頂点 sv を sv-new に付け替える。隣の地物の参照も同じ分割で付け替えないと境目が裂ける。
     const target = squareLeaf('f-tgt', ['sv', 't1', 't2'], [0, 1, 2]);
     const neighbour = squareLeaf('f-nbr', ['sv', 'b1', 'b2'], [0, -1, -2]);
 
@@ -286,8 +286,8 @@ describe('applySplitProposal', () => {
   });
 
   it('cuts a neighbour shared edge mid-way via sharedEdgeCuts (FR-95 / regression)', () => {
-    // 共有辺 e0-e1 の途中で切れるため、隣の辺にも同じ切り口 cut0 を入れる。
-    // 面積のある三角にする。一直線に並べると相手の3つ目の角が共有辺の途中に乗り、e0 と e1 が続かなくなる。
+    // 共有辺 e0-e1 の途中で切れるため、隣の辺にも同じ切り口 cut0 を入れる。面積のある三角形にする。
+    // 一直線に並べると相手の3つ目の角が共有辺の途中に乗り、e0 と e1 が続かなくなる。
     const target = squareLeaf('f-tgt', ['e0', 'e1', 't2'], [0, 10, 5], [0, 0, 5]);
     const neighbour = squareLeaf('f-nbr', ['e0', 'e1', 'b2'], [0, 10, 5], [0, 0, -5]);
 
@@ -583,8 +583,8 @@ describe('applyMergeProposal', () => {
   }
 
   it('結合の境目の頂点を共有する隣は、id がそのままなので触られない（FR-95 / B136 / dangling regression）', () => {
-    // A・B は角 sc だけを共有し、C も sc を参照するが結合の対象ではない。座標の変わらない頂点は
-    // 元の id のまま結果地物が引くため、C は触られない。
+    // A・B は角 sc だけを共有し、C も sc を参照するが結合の対象ではない。座標の変わらない頂点は元の
+    // id のまま結果地物が参照するため、C は変更されない。
     const sc = asVertexId('sc');
     const va0 = createVertex(asVertexId('a-v0'), { lon: 0, lat: 0 });
     const va1 = createVertex(asVertexId('a-v1'), { lon: 10, lat: 0 });

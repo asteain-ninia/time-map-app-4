@@ -1,4 +1,4 @@
-// B344（経度 180 ちょうどの頂点を共有する面）の検査 2 本が使う材料と、結合の手順、結果の読み方。
+// B344（経度 180 ちょうどの頂点を共有する面）の検査 2 本が使うデータと、結合の手順、結果の読み方。
 
 import { normalizeSeries, resolveAt } from '../anchor-series';
 import { parentNone } from '../affiliation/decision';
@@ -30,7 +30,7 @@ const leaf = (id: string, vs: readonly Vertex[]): LeafFeature =>
     createShape([createTerritoryRing(asRingId(`${id}-r`), vs.map((x) => x.id))]),
   );
 
-/** `[開始の年, 頂点]` を古い順に並べた、1 つの末端の履歴（終わりは次の錨の開始）。 */
+/** `[開始の年, 頂点]` を古い順に並べた、1 つの末端地物の履歴（終了年は次の歴史の錨の開始年）。 */
 export function history(id: string, anchors: readonly (readonly [number, readonly Vertex[]])[]): FeatureHistory {
   return {
     featureId: asFeatureId(id),
@@ -69,7 +69,10 @@ export function project(seamLon: 180 | -180, later = true, northEast = false): D
   ]);
 }
 
-/** 画面と同じく、後ろの錨に出てくる頂点を使い回さずに、`targets` を `year` 年に合体（結合）する（先頭の地物の属性を継ぐ）。 */
+/**
+ * 画面と同じく、より新しい年の歴史の錨に出てくる頂点を使い回さずに、`targets` を `year` 年に合体（結合）する（先頭の
+ * 地物の属性を引き継ぐ）。
+ */
 export function merge(root: DomainProject, targets: readonly string[], year: number): DomainProject {
   const t = timePointYear(year);
   const r = mergeOnScreen(root, t, {

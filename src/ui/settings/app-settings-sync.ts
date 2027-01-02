@@ -35,7 +35,7 @@ export function appSettingsFromPrefs(prefs: AppPrefs): AppSettings {
   };
 }
 
-/** アプリ全体設定を、設定ファイルの形にする。自動保存の間隔と世代の数は入れない。 */
+/** アプリ全体設定を、設定ファイルの形式に変換する。自動保存の間隔と世代の数は含めない。 */
 export function appPrefsPatchOf(settings: AppSettings): Pick<AppPrefs, AppSettingKey> {
   return {
     snapDistancePx: settings.snapDistancePx,
@@ -49,7 +49,7 @@ export function appPrefsPatchOf(settings: AppSettings): Pick<AppPrefs, AppSettin
   };
 }
 
-/** 購読の停止口と、終了許可時に未送信の設定を主の直列の列へ送る口。 */
+/** 購読の停止と、終了許可時に未送信の設定を主プロセスの直列キューへ送るためのインタフェース。 */
 export interface AppSettingsSync {
   (): void;
   readonly flushPendingWrites: () => void;
@@ -77,7 +77,7 @@ export function startAppSettingsSync<S>(
   const pending = new Set<AppSettingKey>();
   // 書き込みは 1 本ずつ順に（主プロセスも順に並べるが、こちらでも追い越させない）。
   let tail: Promise<void> = Promise.resolve();
-  // 終了で未送信分を先に主へ送ったとき、古い予約は後発の変更を先取りしない。
+  // 終了時に未送信分を先に主プロセスへ送ったとき、古い予約が後発の変更を先取りしないようにする。
   let writeGeneration = 0;
 
   /**
@@ -88,7 +88,7 @@ export function startAppSettingsSync<S>(
     const current = store.getState().appSettings;
     const untouched = keys.filter((k) => current[k] === patch[k]);
     if (!read) {
-      // ディスクの値はこれから読む。店の値を残す印だけを外し、読み終えたときに戻す。
+      // ディスクの値はこれから読む。ストアの値を残す印だけを外し、読み終えたときに戻す。
       for (const k of untouched) changedBeforeRead.delete(k);
       return;
     }
@@ -110,7 +110,7 @@ export function startAppSettingsSync<S>(
   type Batch = NonNullable<ReturnType<typeof takePending>>;
   type WriteOutcome = { readonly result: AppPrefsWriteResult } | { readonly error: unknown };
 
-  // 呼んだ時点で IPC を送る。応答を待つ前に例外を受け止め、未処理の棄却にしない。
+  // 呼び出した時点で IPC を送る。応答を待つ前に例外を受け止め、未処理の reject にしない。
   const send = async (patch: Partial<AppPrefs>): Promise<WriteOutcome> => {
     try {
       return { result: await port.writeAppPrefs(patch) };
@@ -162,7 +162,7 @@ export function startAppSettingsSync<S>(
     write();
   });
 
-  /** 読み終えた（読めなかった）ときに店へ入れる。読み終わる前に変えた鍵は店の値を残す。 */
+  /** 読み終えた（読めなかった）ときにストアへ反映する。読み終わる前に変えたキーはストアの値を残す。 */
   const finishRead = (fromDisk: AppSettings): void => {
     read = true;
     const disk = onDisk ?? fromDisk; // 先に終わった書き込みの答えのほうが新しい。

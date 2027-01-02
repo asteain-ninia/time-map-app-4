@@ -1,4 +1,4 @@
-// 分けた片のうち引き継がない土地を、確定と下見で共通の 1 地物の形にまとめる。
+// 分けた片のうち引き継がない土地を、確定時とプレビューで共通の 1 つの地物の形にまとめる。
 
 import { countLongEdgesInMultiPolygon, restoreDroppedPoints } from '../geo/long-edge';
 import { cellRingSignedAreaX2 } from '../geo/planar-area';
@@ -51,7 +51,7 @@ function sameLand(before: LandReading, after: LandReading): boolean {
     [...before.edges].every(([edge, direction]) => Math.abs(direction) === 1 && after.edges.get(edge) === direction);
 }
 
-/** 同じ周の境界頂点を戻し、片どうしの内部境だけを消す。丸めによる土地の増減を許さない。 */
+/** 同じ周の境界頂点を戻し、片どうしの内部の境界だけを消す。丸めによる土地の増減は許さない。 */
 function groupRemainder(sides: readonly SplitSide[], result: SplitResult): SplitSide | undefined {
   if (sides.some((side) => side.world !== undefined)) {
     if (sides.some((side) => side.world === undefined)) return undefined;
@@ -68,7 +68,7 @@ function groupRemainder(sides: readonly SplitSide[], result: SplitResult): Split
   const restore = (area: GeoMultiPolygon): GeoMultiPolygon => restoreDroppedPoints(area, points, { sameTurn: true });
   const aligned = restore(raw);
   const expected = readLand(aligned);
-  // 辺を共有しない土地は、和で細い土地や一直線の頂点を落とす必要もない。
+  // 辺を共有しない土地は、和集合を取って細い土地や一直線上の頂点を落とす必要もない。
   let merged: GeoMultiPolygon = aligned;
   if (expected.edges.size !== expected.edgeCount) {
     merged = [];

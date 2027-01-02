@@ -125,7 +125,7 @@ export function withHoleRingVertexIds(
   return createHoleRing(ring.id, vertexIds, ring.parentRingId, ring.circlingSide);
 }
 
-/** 輪の種類・id・親の輪・一周の側を保ち、頂点の並びだけを差し替える（種類を問わない口）。 */
+/** 輪の種類・id・親の輪・一周の側を保ち、頂点の並びだけを差し替える（種類を問わない関数）。 */
 export function withRingVertexIds(ring: Ring, vertexIds: readonly VertexId[]): Ring {
   return ring.kind === RING_KIND.Territory
     ? withTerritoryRingVertexIds(ring, vertexIds)

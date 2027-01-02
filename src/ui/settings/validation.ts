@@ -1,4 +1,4 @@
-// 設定の値の検査。画面と確定の両方が使う。既定値や種類の分け方は `../state/settings` にある。
+// 設定値の検査。画面と確定の両方で使う。既定値や分類は `../state/settings` にある。
 
 import { isGridSpacing, GRID_SPACINGS_DEG } from '../../domain/basemap/grid';
 import {
@@ -81,8 +81,8 @@ export const REJECTION = {
   empty: (field: NumericSettingKey): string => SETTINGS_REJECTION_TEXT.empty(NUMERIC_FIELD_LABELS[field]),
 } as const;
 
-// 空の数の欄には、`numberFromInput` が NaN を入れる。先に見つけて「空です」とだけ言い、
-// その欄のほかの検査は飛ばす。
+// 空の数値欄には、`numberFromInput` が NaN を入れる。先に検出して「空です」とだけ返し、その
+// 欄のほかの検査はスキップする。
 
 /** 数を打つ欄の鍵（空の欄の名前を引くため）。 */
 const PROJECT_NUMERIC_KEYS = [

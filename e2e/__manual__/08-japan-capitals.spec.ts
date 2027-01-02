@@ -143,7 +143,8 @@ recordScenario(SAMPLE_ID, {
       await page.mouse.wheel(0, 120);
       await ctx.pause(350);
     }
-    // 京都と東京の間を地図の真ん中へ引く（「選択」の道具のまま、地図を引けば地図が動く）。
+    // 京都と東京の間を地図の中心へドラッグする（「選択」ツールのまま、地図をドラッグすれば
+    // 移動する）。
     const middle = await ctx.mapPoint(KYOTO_TOKYO_MIDDLE);
     await ctx.drag(middle, { x: map.x + map.width / 2, y: map.y + map.height / 2 }, { label: '京都と東京の間を真ん中へ引く', ms: 1200 });
     await ctx.pause(800);

@@ -224,8 +224,7 @@ function createRingResolver(store: VertexStore): RingResolver {
 }
 
 /**
- * 2 つの輪を座標に直し、2 つ目を 1 つ目の経度に揃える。どちらかの頂点が見つからなければ
- * undefined。
+ * 2 つの輪を座標に直し、2 つ目を 1 つ目の経度に揃える。どちらかの頂点が見つからなければ undefined。
  */
 function resolveAlignedPair(
   resolve: RingResolver,
@@ -433,7 +432,7 @@ export function validateRingHierarchy(
   return result([...structural.violations, ...geometric.violations]);
 }
 
-/** 相手の環との関係が対称な（どちらの環の名で記録されてもよい）違反。 */
+/** 相手の輪との関係が対称な（どちらの輪の名で記録されてもよい）違反。 */
 function isSymmetric(kind: RingViolation['kind']): boolean {
   return kind === RING_VIOLATION.SiblingsOverlap || kind === RING_VIOLATION.EnclavesOverlap;
 }

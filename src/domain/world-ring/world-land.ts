@@ -73,9 +73,9 @@ const joinsPoles = (a: WorldCoordinate, b: WorldCoordinate): boolean =>
 const hasEdgeBetweenPoles = (ring: GeoRing): boolean => ring.some((a, i) => joinsPoles(a, ring[(i + 1) % ring.length]!));
 
 /**
- * 平らな多角形の東西の端をつなぐときに使う、計算用の面。北極の点と南極の点が隣り合う辺には、
- * 途中に点を 1 つ置く。経度の連続した多角形では経線が決まっているが、計算用の輪は、この辺の
- * 経線を読めない（./pole-corner）。置いた点は元の面に無いので、記録する形には残さない。
+ * 平らな多角形の東西の端をつなぐときに使う、計算用の面。北極の点と南極の点が隣り合う辺には、途中に
+ * 点を 1 つ置く。経度の連続した多角形では経線が決まっているが、計算用の輪では、この辺の経線を
+ * 判定できない（./pole-corner）。置いた点は元の面に無いので、記録する形には残さない。
  */
 export function joinableAreaOfPlanar(shape: GeoMultiPolygon): WorldArea {
   const area = worldAreaOfPlanar(shape);

@@ -1,5 +1,6 @@
-// 不具合を探す探索。深さと規模を見る。6 段の入れ子、同じ面を 2 回続けて分割してからの結合、長い再生、多数の小さい
-// 面を描いたままの移動と拡大（かかった時間も記録する）を通す。異常は失敗にせず、記録して続ける（explore-probes.ts）。
+// 不具合を探す探索テスト。階層の深さと規模を確認する。6 段の入れ子、同じ面を 2 回続けて分割してからの結合、長い再生、
+// 多数の小さい面を描いたままの移動と拡大（かかった時間も記録する）を実行する。異常は失敗にせず、記録して続ける
+// （explore-probes.ts）。
 
 
 import { test, expect } from '@playwright/test';
@@ -50,9 +51,9 @@ test.describe('BUGHUNT R3 — deep nesting / split×2→merge / long playback / 
       const countBeforeNest = await listedFeatureCount(page);
       const b = await readSceneBox(inputLayer);
 
-      // Root face (large, centred), then shrinking children each inside the prior.
-      // 入れ子は、地図の大きさから置き場を決める（中心に half=220 で置くと、下の角が下の道具の帯に乗ってクリックが
-      // 落ちる）。half=150 でも 6 段の全部が入り（いちばん内側の half は約 29px）、角は区別できる。
+      // Root face (large, centred), then shrinking children each inside the prior. 入れ子は、地図の大きさから
+      // 配置場所を決める（中心に half=220 で置くと、下の角が下部のツールバーに重なってクリックが失敗する）。
+      // half=150 でも 6 段すべてが入り（いちばん内側の half は約 29px）、角は区別できる。
       const DEPTH = 6;
       // 大きさは、地図に収まる最大まで縮める（下限を割ったら fitHalf が失敗する）。
       const nestHalf = fitHalf(b, 150, {
@@ -109,10 +110,10 @@ test.describe('BUGHUNT R3 — deep nesting / split×2→merge / long playback / 
       await checkAnchorOrdering(page, 'after-deep-nest');
 
 
-      // B. CONSECUTIVE KNIFE SPLITS → MERGE (合体).
-      // Fresh isolated face for the cuts/merge to operate on a clean target.
-      // 分割する面のクリックが道具やサイドバーに落ちると、面が確定せず、あとの分割と結合が対象なしで素通りする。面と
-      // 縦の切り口が地図に収まるように、大きさを地図に収まる最大まで縮める（下限を割ったら fitHalf が落ちる）。
+      // B. CONSECUTIVE KNIFE SPLITS → MERGE (合体). Fresh isolated face for the cuts/merge to operate on a clean
+      // target. 分割する面のクリックがツールバーやサイドバーに当たると、面が確定せず、後の分割と結合が対象なしで
+      // スキップされる。面と縦の切り口が地図に収まるように、大きさを収まる最大値まで縮小する（下限を下回ると fitHalf
+      // が失敗する）。
       const sHalf = fitHalf(b, 80, { avoidTopChrome: true, pierceExtra: 40, min: 50, name: 'r1-split' });
       // A pierce only needs to clear the face's edges; keep the reach modest so the
       // cut endpoints stay inside the layer.
@@ -132,8 +133,8 @@ test.describe('BUGHUNT R3 — deep nesting / split×2→merge / long playback / 
       const sy = splitScene.cy;
       const baseRes = await tryCommitSquareFace(page, record, sx, sy, sHalf, { name: 'split-base' });
       if (baseRes === 'conflict') await page.getByTestId('conflict-cancel').click().catch(() => undefined);
-      // 分割する面が確定しなければ、あとの分割と結合は対象なしで素通りする。素通りを合格と見誤らないように、ここで
-      // 確かめる。
+      // 分割する面が確定しなければ、後の分割と結合は対象なしでスキップされる。スキップを合格と見誤らないように、
+      // ここで確認する。
       if (baseRes !== 'committed') {
         record('split-base-not-committed', `split-base outcome=${baseRes} — knife/merge phase cannot run`);
       }

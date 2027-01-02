@@ -33,7 +33,10 @@ import { mergeOnScreen } from '../../test-support/screen-proposals';
 const CAL = getCalendar('gregorian');
 const Y = timePointYear;
 
-/** 最上位の四角 C・D・E（重ならない）。`cGap` を渡すと、C は 0 年から `end` 年まで居て、`back` 年から再び居る。 */
+/**
+ * 最上位の四角 C・D・E（重ならない）。`cGap` を渡すと、C は 0 年から `end` 年まで存在し、`back` 年から再び
+ * 存在する。
+ */
 function base(cGap?: { readonly end: number; readonly back: number }): DomainProject {
   const tiles = (['C', 'D', 'E'] as const).map((id, i) => ({ id, tile: leafTile(id, i * 20, 0, 10, 10) }));
   const histories: FeatureHistory[] = tiles.map(({ id, tile }) => {
@@ -52,7 +55,10 @@ function base(cGap?: { readonly end: number; readonly back: number }): DomainPro
   return { histories, settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP, uiSettings: DEFAULT_UI_SETTINGS };
 }
 
-/** `year` に `targets` を既にある `parent` の下へ移す（所属変更。行き先が末端なら集約地物と直轄領に作り替わる）。 */
+/**
+ * `year` に `targets` を既存の `parent` の下へ移す（所属変更。移動先が末端地物なら集約地物と直轄領に作り
+ * 替えられる）。
+ */
 function reparent(root: DomainProject, year: number, targets: readonly string[], parent: string): DomainProject {
   const { features, store } = effectiveStateAt(root, Y(year), CAL);
   const r = buildAffiliationProposalForTargets(features, targets.map(fid), parentExisting(fid(parent)), {
@@ -116,7 +122,8 @@ describe('合体で消える地物の後の年の直轄領（B345）', () => {
     // 出ない）。
     expect(anyDirectDomainRecord(after)).toBe(false);
     expect(problems(after)).toEqual([]);
-    // 結果地物は 1200 年から 1 本の歴史の錨のまま続く（直轄領に削られた 2000 年の錨ができない）。
+    // 結果地物は 1200 年から 1 本の歴史の錨のまま続く（直轄領に削られた 2000 年の
+    // 歴史の錨ができない）。
     const result = after.histories.find((h) => String(h.featureId) === resultId);
     expect(result?.series.entries.map((e) => e.start.year)).toEqual([1200]);
     expect(effectiveStateAt(after, Y(2000), CAL).features.map((f) => String(f.id)).sort()).toEqual(
@@ -149,7 +156,8 @@ describe('合体で消える地物の後の年の直轄領（B345）', () => {
   });
 
   it('時間的飛び地を挟んで戻る年の直轄領は残す（居なくなる区間の外）', () => {
-    // C は 0〜1500 年と 2000 年から居る。2000 年に D を C の下へ移すと、C は 2000 年から集約地物と直轄領になる。
+    // C は 0〜1500 年と 2000 年以降に存在する。2000 年に D を C の下へ移すと、C は 2000 年から集約地物と
+    // 直轄領になる。
     const moved = reparent(base({ end: 1500, back: 2000 }), 2000, ['D'], 'C');
     expect(directDomainAt(moved, 2000, 'C')).toBeDefined();
 

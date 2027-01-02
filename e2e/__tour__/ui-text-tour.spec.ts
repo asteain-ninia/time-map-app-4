@@ -63,7 +63,10 @@ for (let i = 0; i < 60; i += 1) USER_WORDS.push(`合成地物${String(i).padStar
 for (let i = 1; i <= 40; i += 1) USER_WORDS.push(`合成州 ${String(i).padStart(2, '0')}`);
 USER_WORDS.push('合成の州', '合成の国', '合成の連邦', '合成の外の国', '合成の集約地物', '合成の錨だらけ');
 
-/** `UI_TEXT_TOUR_SIZE=幅x高さ` で窓を変える（見た目の点検で最小の窓を撮る）。無ければ既定の窓のまま。 */
+/**
+ * `UI_TEXT_TOUR_SIZE=幅x高さ` でウィンドウサイズを変更する（見た目の点検で最小のウィンドウを撮影する）。
+ * 無ければ既定のウィンドウのまま。
+ */
 const TOUR_SIZE = ((): { width: number; height: number } | null => {
   const m = /^(\d+)x(\d+)$/.exec(process.env['UI_TEXT_TOUR_SIZE'] ?? '');
   return m === null ? null : { width: Number(m[1]), height: Number(m[2]) };
@@ -133,13 +136,13 @@ async function scene(
   }
 }
 
-/** 開いている板・メニュー・ポップオーバーを閉じる（Escape を 2 回。何も無ければ何も起きない）。 */
+/** 開いているパネル・メニュー・ポップオーバーを閉じる（Escape を 2 回押す。何も無ければ何も起きない）。 */
 async function closeOverlays(page: Page): Promise<void> {
   await page.keyboard.press('Escape');
   await page.keyboard.press('Escape');
 }
 
-/** 狭い窓で「≫」へ畳まれた部品を、開いてから押せるようにする。畳まれていなければ何もしない。 */
+/** 狭いウィンドウで「≫」に折りたたまれた部品を、開いてから押せるようにする。折りたたまれていなければ何もしない。 */
 async function unfoldIfNeeded(page: Page, testid: string, overflowTestid: string): Promise<void> {
   if (await page.getByTestId(testid).isVisible()) return;
   await page.getByTestId(overflowTestid).click();
@@ -156,7 +159,8 @@ function copyRealData(): { dir: string; path: string } {
 
 test.describe('画面の文言の巡回（project: tour）', () => {
   test.beforeAll(() => {
-    // 検査が落ちるとワーカーが作り直され、ここがもう一度走る。同じ実行（親のプロセスが同じ）で集めた場面は消さない。
+    // テストが失敗するとワーカーが作り直され、この処理がもう一度実行される。同じ実行（親プロセスが同じ）で集めた
+    // 場面は消さない。
     const runMark = join(SCENE_DIR, `run-${String(process.ppid)}`);
     if (existsSync(runMark)) return;
     rmSync(SCENE_DIR, { recursive: true, force: true });
@@ -220,7 +224,8 @@ test.describe('画面の文言の巡回（project: tour）', () => {
       await leaveViewMode(page);
       await scene(page, 'A17-tooltip', 'ツールの吹き出し（所属を変更）', async () => {
         await page.getByTestId('tool-edit.reparent').hover();
-        // 吹き出しは道具ごとに DOM に居て、hidden で隠れている。いま出ている 1 つだけを見る
+        // 吹き出しはツールごとに DOM にあり、hidden で隠れている。現在表示されている 1 つだけを
+        // 確認する。
         await expect(page.locator('[data-testid="tooltip-bubble"]:not([hidden])')).toBeVisible();
       }, async () => {
         await page.mouse.move(1, 1);
@@ -352,9 +357,9 @@ test.describe('画面の文言の巡回（project: tour）', () => {
         await page.mouse.click(cx, cy, { button: 'right' });
         await expect(page.getByTestId('context-menu')).toBeVisible();
       });
-      // 削除の影響の板は右クリックの「すべての年から削除」から表示する（実データの素性欄からは、
-      // 選んだ地物によって削除ボタンがウィンドウの外に出たり無効になったりして、場面が
-      // 安定しない）
+      // 削除の影響のパネルは右クリックの「すべての年から削除」から表示する（実データの
+      // 素性欄からは、選んだ地物によって削除ボタンがウィンドウの外に出たり無効になったりして、
+      // 場面が安定しない）。
       await scene(page, 'C04-delete-impact', '削除の確認の板（右クリックから）', async () => {
         await page.mouse.click(cx, cy, { button: 'right' });
         await page.getByTestId('context-menu').locator('[data-item-kind="delete"]').click();

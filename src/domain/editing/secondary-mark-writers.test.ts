@@ -145,8 +145,8 @@ describe('直轄領の記録を国の形から作り直しても、同じ年に�
   const entry = (owner: string, year: number, face: ReturnType<typeof square>): AnchorEntry =>
     createAnchorEntry(createAnchor(asAnchorId(`a-${owner}-${String(year)}`), createAnchorSnapshot([face.feature], createVertexStore(face.vertices))), y(year));
   /**
-   * P は 1000 年から、下位領域 X を中に持つ末端地物。P の直轄領 D の 1000 年の記録（印は `secondary`）が
-   * もうある。確定の途中で、国の形から直轄領を作り直す直前の形。
+   * P は 1000 年から、下位領域 X を中に持つ末端地物。P の直轄領 D の 1000 年の記録（印は `secondary`）
+   * がすでにある。確定の途中で、国の形から直轄領を作り直す直前の状態。
    */
   const before = (secondary: boolean | undefined): FeatureHistory[] => [
     { featureId: P, series: { entries: [entry('P', 1000, square(P, [0, 0, 40, 40]))] } },

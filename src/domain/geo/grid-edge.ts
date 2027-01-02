@@ -6,7 +6,7 @@ export interface CellPoint {
 }
 
 /**
- * 線分の途中にあれば、始点からの格子での距離（比べるため）。端・線の外・長さ 0 の辺なら
+ * 線分の途中にあれば、始点からの格子上の距離（比較用）を返す。端点・線分の外・長さ 0 の辺なら
  * undefined。
  */
 export function gridInteriorParameter(a: CellPoint, b: CellPoint, p: CellPoint): bigint | undefined {

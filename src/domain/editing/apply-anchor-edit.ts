@@ -64,11 +64,11 @@ import { copiedCornerTargets } from './extended-span-corners';
 import { repointThroughRemap } from './vertex-repoint';
 import { followReusedVertices } from './vertex-track-follow';
 
-/** 錨編集の提案。値は確定のときに記録から引く。提案の `anchorTime` は、選んだ錨の開始。 */
+/** 錨編集の提案。値は確定のときに記録から取得する。提案の `anchorTime` は、選んだ錨の開始。 */
 export interface AnchorEditSnapshot {
   readonly anchorId: AnchorId;
   readonly choices: AnchorEditChoices;
-  /** 直轄領を新しく作るときの採番に使う時刻。同じ提案を当て直しても同じ番号になる。 */
+  /** 直轄領を新しく作るときの採番に使う時刻。同じ提案を再適用しても同じ番号になる。 */
   readonly mintTime: number;
 }
 
@@ -83,7 +83,7 @@ export class AnchorEditParentRefusedError extends Error {
   }
 }
 
-/** 形のほかの項目を 1 つ写した地物。所属は確定の道が別なので、ここでは写さない。 */
+/** 形以外の項目を 1 つ写した地物。所属は確定処理が別なので、ここでは写さない。 */
 function withCopiedItem(feature: Feature, item: AnchorEditItem, from: Feature): Feature {
   switch (item) {
     case ANCHOR_EDIT_ITEM.Name:
@@ -170,7 +170,7 @@ function writeOwnItems(
   }
   const written = createAnchor(entry.anchor.id, snapshotWith(entry, feature, bodies));
 
-  // 選んだ錨の期間だけを切り出して、隣の頂点の動きに付いて行かせる。
+  // 選んだ錨の期間だけを切り出して、隣の頂点の動きに追従させる。
   const citedBefore = new Set(referencedVertexIds(own));
   const joined = new Map<VertexId, WorldCoordinate>(
     bodies.filter((v) => !citedBefore.has(v.id)).map((v) => [v.id, v.coordinate]),
@@ -257,7 +257,7 @@ export function applyAnchorEdit(
   if (sole && shape !== undefined) {
     // 直轄領の錨が国の錨をまたぐときだけ区切る。直轄領自身の次の錨も変更しない。
     const id = sole.domain.id;
-    // 選んだ年の割り目は、ユーザーが形を写す記録。止まる年の割り目は、直轄領の記録を国の錨で区切るもの。
+    // 選んだ年の区切りは、ユーザーが形を写す記録。止まる年の区切りは、直轄領の記録を国の錨で区切るもの。
     const fromAt = splitSeriesAt(seriesOf(root, id)!, id, at, calendar, 'userEdit');
     const split = sole.stopsAt === null ? fromAt : splitSeriesAt(fromAt, id, sole.stopsAt, calendar, 'directDomainRecord');
     next = writeOwnItems(withSeries(root, id, split), id, at, table, { shape }, calendar);

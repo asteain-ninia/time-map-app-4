@@ -1,4 +1,4 @@
-// 設定の差し替えボタンから画像を選び、補正を聞いて一時保持する口を登録する。
+// 設定の差し替えボタンから画像を選び、補正の確認を行って一時保持する窓口を登録する。
 import { useEffect, useRef } from 'react';
 import type { StoreApi } from 'zustand/vanilla';
 import type { DomainProject } from '../../domain/persistence/index';
@@ -21,10 +21,11 @@ export function useBasemapReplaceRegistration(
   staging: BasemapStaging,
   statusMessagesRef: Readonly<{ current: StatusMessageStore | undefined }>,
 ): void {
-  // 画像を選んで置いたことを知らせた文。［保存］を待つ間だけ正しいので、捨てたときに替える。
+  // 画像を選んで一時保持したことを通知する文。［保存］を待つ間だけ有効なため、破棄したときに差し
+  // 替える。
   const stagedNoticeRef = useRef<StatusMessage | null>(null);
-  // 置いた画像が無くなったとき、選んだ知らせがまだ出ていたら、中止の文に替える（設定の［キャンセル］）。
-  // ［保存］で確定したときは結果の文が先に出ているので、何もしない。
+  // 一時保持した画像が無くなったとき、選択済みの通知がまだ表示されていれば中止の文に差し替える（設定の
+  // ［キャンセル］）。［保存］で確定したときは結果の文が先に表示されているため、何もしない。
   useEffect(
     () =>
       staging.subscribe(() => {
@@ -64,7 +65,7 @@ export function useBasemapReplaceRegistration(
           correctFailedNotice: BASEMAP_ASPECT_STRINGS.correctFailed,
         });
       }).then((outcome) => {
-        // 差し替えの結末を状態行へ（何が起きたか。補正したか・そのまま使ったか）。
+        // 差し替えの結果を状態行に表示する（何が起きたか、補正したか・そのまま使ったか）。
         const result = outcome === undefined ? null : basemapReplaceResultText(outcome);
         if (result === null) return;
         if (result.tone === 'success') statusMessagesRef.current?.success(result.text);

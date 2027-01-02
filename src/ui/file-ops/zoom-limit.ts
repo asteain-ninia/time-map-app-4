@@ -1,7 +1,7 @@
 // ズームの上限・下限の入力検査と、地図へ渡す範囲。既定値と入力可能な範囲は、設定側
 // （`../state/settings`）で持つ。倍率を範囲に収める計算は、描画側が行う。
 
-// 境界の判定は中核の 1 本（保存ファイルの読み込みと同じ述語。写しを持たない）。
+// 境界の判定は共通の 1 つの関数を使う（保存ファイルの読み込みと同じ述語を使い、重複して持たない）。
 import { isWithinZoomBoundary } from '../../domain/persistence/settings-constraints';
 import {
   ZOOM_LIMIT_CEIL,
@@ -11,7 +11,7 @@ import {
 
 import { ZOOM_LIMIT_TEXT } from './strings';
 
-/** 地図の倍率の範囲。描画の `ZoomRange` と同じ形。2 つの欄のために、描画の層を読み込まない。 */
+/** 地図の倍率の範囲。描画層の `ZoomRange` と同じ構造。2 つの項目のためだけに描画層を読み込まない。 */
 export interface ZoomRangeValue {
   readonly minZoom: number;
   readonly maxZoom: number;

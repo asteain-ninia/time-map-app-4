@@ -268,7 +268,7 @@ describe('applyEdgeInsertToHistories: 押した地物が一周の輪のときの
   it('足した点が長い側の辺に乗るときは、隣の一周の輪にも長い側へ入れる', () => {
     const r = simpleLeaf('R', ['a', 'b'], true);
     const neighbourR = history('R', [{ year: 0, vertices: [v('a', 0, 60), v('b', 120, 60)] }], r);
-    // 押した輪では p が b から a へ回る長い側に居る。並びの先頭に p が来る形でも同じ。
+    // 押した輪では p が b から a へ回る長い側にある。並びの先頭に p が来る形でも同じ。
     for (const pIds of [['a', 'b', 'p'], ['p', 'a', 'b']] as const) {
       const p = simpleLeaf('P', pIds, true);
       const histories = [

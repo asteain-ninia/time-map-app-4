@@ -154,7 +154,8 @@ describe('endHereSurvivalRefusal', () => {
     expect(refusal(histories, 1200)).toBe('endHereNoSurvivingPeriod');
     // 子の入る年ちょうどで終わらせても、存在する期間は残らない。
     expect(refusal(histories, 1500)).toBe('endHereNoSurvivingPeriod');
-    // 期待する錨が合えば同じ。違う錨を期待していたら断らない（別の錨の話）。
+    // 期待する歴史の錨が一致すれば同じ。異なる歴史の錨を期待していた場合は拒否しない（別の
+    // 歴史の錨の件）。
     expect(refusal(histories, 1200, '1000')).toBe('endHereNoSurvivingPeriod');
   });
 

@@ -27,7 +27,7 @@ export const RESOLVED_STRINGS = {
   undoLabel: '重なりの解消',
   /** 「アルラーク国とバアカの重なりを解消しました（1200年）」。 */
   one: (a: string, b: string, at: string): string => `${a}と${b}の重なりを解消しました（${at}）`,
-  /** 2 件以上を解消したとき。名前は最初の 1 件だけを出し、残りは件数で言う。 */
+  /** 2 件以上を解消したとき。名前は最初の 1 件だけを表示し、残りは件数で示す。 */
   many: (a: string, b: string, rest: number, at: string): string =>
     `${a}と${b}ほか ${String(rest)} 件の重なりを解消しました（${at}）`,
   /** 作るはずの地物が全部覆われ、どの年にも残らなかったとき。上の文の後ろに続ける。 */
@@ -36,12 +36,12 @@ export const RESOLVED_STRINGS = {
   /** ［キャンセル］でやめたとき。 */
   cancelled: '重なりの解決を中止しました。一時停止していた編集は記録されていません。',
   /**
-   * 輪郭・結合・所属変更の確定が止まっていたとき。ツールによって残るものが違うので、
-   * 点とは言わない。
+   * 輪郭・結合・所属変更の確定が中断されていたとき。ツールによって残るものが違うため、点とは
+   * 書かない。
    */
   cancelledBackToTool:
     '重なりの解決を中止しました。編集は記録されていません。ツールは確定を押す前の状態に戻っています。',
-  /** 追加・分割・穴あけの保存が止まっていたとき。点を打っている途中へ戻る。 */
+  /** 追加・分割・穴あけの保存が中断されていたとき。点を打っている途中へ戻る。 */
   cancelledBackToDrawing:
     '重なりの解決を中止しました。編集は記録されていません。配置した頂点は残っています。頂点を追加するか、最後の頂点を取り消して形を修正できます。',
   /** 解決した結果が、元の記録と同じだったとき。記録しない。ツールは［キャンセル］と同じ所へ戻る。 */
@@ -62,9 +62,9 @@ export const RESUMED_TEXT = {
 export const POLICY_STRINGS = {
   prompt: '残す地物を選択',
   priorityPrefix: '優先',
-  /** 残さない側がどうなるか。いつ戻るかは言わない。確定のしかたによって違うため。 */
+  /** 残さない側がどうなるかの説明。いつ戻るかは確定のしかたによって異なるため、明記しない。 */
   adjustNote: 'もう一方は重なった部分が取り除かれます。すべて重なっている期間は、存在しなくなります。',
-  /** 修復のとき: 形が残らない差し引きは断るので、存在しなくなる年は作らない。 */
+  /** 修復のとき: 重なった部分を取り除いて形が残らない場合は断るので、存在しなくなる年は作らない。 */
   adjustNoteRepair: 'もう一方は重なった部分が取り除かれます。取り除くと形が残らない場合は、残す地物を選び直してください。',
 } as const;
 
@@ -119,14 +119,14 @@ const RETRY_ROWS_SHOWN = 3;
 /** ボタン。 */
 export const ACTION_STRINGS = {
   apply: '適用',
-  /** 止まっていた確定をやめる。ツールは確定の前へ戻り、描いた点と選んだ対象は残る。 */
+  /** 一時停止していた確定をやめる。ツールは確定の前へ戻り、描いた点と選んだ対象は残る。 */
   cancel: 'キャンセル',
   /** ［適用］が押せない理由。 */
   applyDisabledHint: 'すべての重なりで残す地物を選ぶと適用できます。',
   /** 断られたときに、編集を捨てずに選び直す。 */
   retry: '選択し直す',
   retryUntried: 'まだ試していない選び方を表示',
-  /** 断られた後、まだ試していない残し方があるとき。どの行を変えるかを言う。多ければ 3 行まで。 */
+  /** 断られた後、まだ試していない残し方があるとき。どの行を変えるかを表示する。多ければ 3 行まで。 */
   retryNext: (changedRows: readonly string[]): string => {
     const shown = changedRows.slice(0, RETRY_ROWS_SHOWN).map((row) => `「${row}」`).join('');
     const rest = changedRows.length - RETRY_ROWS_SHOWN;
@@ -165,14 +165,14 @@ export const GUIDE_STRINGS = {
 } as const;
 
 /**
- * 削った形が作れなかったときの、何が起きたかの文。次にどうするかを
- * {@link ACTION_STRINGS.retryNext} か {@link ACTION_STRINGS.retryNone} で言うときは、
- * これだけを出す。{@link REJECTION_TEXT.untrimmable} の勧める選び方は、もう断られている。
+ * 削った形が作れなかったときに、何が起きたかを説明する文。次にどうするかを
+ * {@link ACTION_STRINGS.retryNext} か {@link ACTION_STRINGS.retryNone} で示すときは、この文だけを
+ * 出す。{@link REJECTION_TEXT.untrimmable} が勧める選び方は、すでに断られている。
  */
 const untrimmableFact = (kept: string, trimmed: string): string =>
   `${kept}を残す選び方では、${trimmed}の重なった部分を取り除いた形を作成できませんでした。`;
 
-/** 適用が断られたときの、理由を言い分ける文（言い分けない理由は確定の手続きの文のまま出す）。 */
+/** 適用が断られたときに、理由ごとに書き分ける文（書き分けない理由は確定処理の文をそのまま出す）。 */
 export const REJECTION_TEXT = {
   /**
    * 残す側を選ぶと、もう一方の形が作れない（多くは、全部覆われて何も残らない）。重なりが
@@ -192,6 +192,6 @@ export const CONFLICT_ROW_TEXT = {
   timeSpanSeparator: '、',
   /** 2 件の名前のあいだ（前の空白も値に含む。後ろの空白は部品の側の {' '}）。 */
   participantSeparator: ' ／',
-  /** ［まだ試していない選び方を表示］が、利用者が自分で選んだ残し方から残す地物を変えた行の印。 */
+  /** ［まだ試していない選び方を表示］で、利用者が自分で選んだ残し方から残す地物が変わった行に付ける印。 */
   changedFromOwnChoice: '自分で選んだ残し方から変更',
 } as const;

@@ -42,7 +42,8 @@ export function Toolbar<S>(props: ToolbarProps<S>): JSX.Element {
                       TOOLTIPS[tool] ?? label,
                       formatShortcut(keyCommand.shortcut, detectPlatform()),
                     );
-              // 灰色の間は、使えない理由を先に言う。「選択」は閲覧のみでもできるので言わない。
+              // 灰色の間は、使えない理由を先に表示する。「選択」は閲覧のみでもできるので
+              // 表示しない。
               const tip =
                 shell.editable || tool === TOOL_ID.EditSelect
                   ? guide

@@ -24,7 +24,7 @@ export interface IntervalDraft {
   readonly end: YmdDraft | null;
 }
 
-/** 右サイドバーの下書き。［保存］の 1 回で全部が確定し、捨てるときも一緒に捨てる。 */
+/** 右サイドバーの下書き。［保存］の 1 回で全部が確定し、破棄するときも一緒に破棄する。 */
 export interface PropertyDraft {
   readonly values: PropertyEditValues;
   /** 編集する歴史の錨が決まらないときは null。 */
@@ -50,7 +50,7 @@ export function sameTimePoint(a: TimeValue | null, b: TimeValue | null): boolean
   return a.granularity !== 'yearMonthDay' || b.granularity !== 'yearMonthDay' || a.day === b.day;
 }
 
-/** ［終了を指定］を押しただけで、まだ何も打っていない欄か。値はまだ「継続中」のまま。 */
+/** ［終了を指定］を押しただけで、まだ何も入力していない欄か。値はまだ「継続中」のまま。 */
 function isBlank(field: YmdDraft): boolean {
   return field.yearText.trim() === '' && !field.monthSpecified && !field.daySpecified;
 }
@@ -62,7 +62,7 @@ function isBlank(field: YmdDraft): boolean {
 function sameField(a: YmdDraft | null, b: YmdDraft | null, calendar: Calendar): boolean {
   const openA = a === null || isBlank(a);
   const openB = b === null || isBlank(b);
-  // 終わりのある欄を空にしただけでは「継続中」にならない（読めない年として断る）。
+  // 終わりが設定された欄を空にしただけでは「継続中」にならない（読み取れない年として拒否する）。
   if (a === null || b === null) return openA && openB;
   if (
     a.yearText === b.yearText &&

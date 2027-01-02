@@ -66,7 +66,7 @@ export type DispatchIntent =
   | { readonly kind: typeof FLOW_KIND.EditProperties; readonly featureId: FeatureId }
   | {
       readonly kind: typeof FLOW_KIND.CreateAnchorHere;
-      /** いま見ている年に錨を 1 本足す相手（対象は 1 件に定まっているときだけ）。 */
+      /** 現在見ている年に歴史の錨を 1 本追加する対象（対象が 1 件に定まっているときだけ）。 */
       readonly featureId: FeatureId;
     }
   | {
@@ -135,7 +135,8 @@ export function sharedLookupFromSet(
   return { isShared: (vertexId) => shared.has(vertexId) };
 }
 
-// 地物の種類を尋ねる口。引けなければ `null` を返し、メニューは地物全体の項目を出さない。
+// 地物の種類を調べるインターフェース。見つからなければ `null` を返し、メニューは地物全体の項目を
+// 出さない。
 export interface FeatureKindLookup {
   kindOf(featureId: FeatureId): FeatureKind | null;
 }

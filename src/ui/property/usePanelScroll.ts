@@ -69,7 +69,7 @@ function scrollsVertically(el: HTMLElement): boolean {
   return overflow === 'auto' || overflow === 'scroll';
 }
 
-/** 欄の中で入力中の欄を、見える範囲へ送る。欄の外の器は、いちばん内側の 1 つだけを動かす。 */
+/** 欄の中で入力中の欄を、表示範囲へスクロールする。欄の外側のコンテナは、いちばん内側の 1 つだけを動かす。 */
 function revealFocusedField(root: HTMLElement): void {
   const field = document.activeElement;
   if (!isEntryField(field) || !root.contains(field)) return;
@@ -82,7 +82,7 @@ function revealFocusedField(root: HTMLElement): void {
   }
 }
 
-/** 描かれた寸法から、スクロールする場所と、説明を折り返すかを決めて付ける。 */
+/** 描かれた寸法から、スクロールする場所と、説明を折り返すかを決めて適用する。 */
 function applyScrollMode(root: HTMLElement, body: HTMLElement): void {
   // 隠れている間（高さ 0）は決めない。
   const available = root.clientHeight;
@@ -121,7 +121,7 @@ export function usePanelScroll(
     const root = rootRef.current;
     const body = bodyRef.current;
     if (root === null || body === null) return;
-    // 押している間に動かすと、離した位置まで文字が選択されるので、離してから送る。
+    // 押している間に動かすと、離した位置まで文字が選択されるので、離してからスクロールする。
     const onFocusIn = (e: FocusEvent): void => {
       if (e.target instanceof Element && e.target.matches(':active')) return;
       revealFocusedField(root);

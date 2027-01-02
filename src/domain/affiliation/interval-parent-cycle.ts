@@ -55,7 +55,7 @@ export function parentCycleByIntervalEdit(
   );
   if (!claimed) return null;
   const was = before.find((h) => h.featureId === featureId)?.series;
-  // 編集の前の系列で、効いている記録が替わる年。この間は、編集の前の所属は変わらない。
+  // 編集の前の系列で、有効な記録が替わる年。この間は、編集の前の所属は変わらない。
   const cuts = (was?.entries ?? []).flatMap((e) => (e.end === null ? [e.start] : [e.start, endTime(e.end)]));
   let index: ExistenceIndex | undefined;
   for (let i = 0; i < now.entries.length; i += 1) {
@@ -72,7 +72,7 @@ export function parentCycleByIntervalEdit(
     ];
     for (let k = 0; k < times.length; k += 1) {
       const from = times[k]!;
-      // 編集の前もこの上位領域の下に居た区間は、編集が作った所属ではない。
+      // 編集の前もこの上位領域の下にいた区間は、編集によって作られた所属ではない。
       if (was !== undefined && recordInSeriesAt(was, featureId, from, calendar)?.feature.parentId === parentId) continue;
       index ??= existenceIndexOf(after, calendar);
       const at = firstTimeUnder(after, parentId, featureId, from, times[k + 1] ?? end, calendar, index);

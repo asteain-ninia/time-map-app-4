@@ -11,7 +11,7 @@ paths:
 
 ### 5.1 集合演算は複数片を返す前提で扱う
 - 正しい道: ブーリアン（集合）演算は複数ポリゴン・複数リングを返すものとして扱い、差分・結合・競合解決では返ったすべての片を変換する。
-- 誤った道の兆候: 演算結果の先頭だけを採る `[0]`、`polygons[0]` が現れる。分割の途中の片を、操作後の全片と取り違える（`knife/islands.ts` の `cutSides` は行き先を決めて組み直す）。
+- 誤った道の兆候: 演算結果の先頭だけを採る `[0]`、`polygons[0]` が現れる。分割の途中の断片を、操作後のすべての断片と取り違える（`knife/islands.ts` の `cutSides` は行き先を決めて組み直す）。
 - 確かめ方: `src/domain/geometry/boolean-ops.test.ts`（結果が 2 片以上になる入力で全片が出る）、`src/domain/deletion/deletion.test.ts`（飛び地）、`src/domain/consistency/orchestrator.test.ts`。
 
 ### 5.6 状態変化の検出は結果状態で判定する
@@ -32,7 +32,7 @@ paths:
 ### 5.18 空配列・空オブジェクトは真値である
 - 正しい道: 論理和による短絡評価のデフォルト補完に頼らず、型や状態を明示的に判定する。0 件・親なし・未ホバーも有効な状態として扱う。
 - 誤った道の兆候: `x || []`、`x || {}`や、配列の真偽で「あるか」を判定している。空を未設定と同一視して、分岐が逆になる。
-- 確かめ方: `src/render/add-batch.test.ts`、`src/domain/add/session.test.ts`、`src/shell/io/backup.test.ts`（0 件で初回保存）、`e2e/grid-toggle.spec.ts`。`src/test-support/test-lesson-b94.test.ts` の §5.18 は製品コード全体の空の集合への論理和補完を検出する。
+- 確かめ方: `src/render/add-batch.test.ts`、`src/domain/add/session.test.ts`、`src/shell/io/backup.test.ts`（0 件で初回保存）、`e2e/grid-toggle.spec.ts`。`src/test-support/test-lesson-b94.test.ts` の §5.18 は、製品コード全体で論理和によって空の集合を補っている箇所を検出する。
 
 ### 5.19 分岐識別子は型定義・定数・ファクトリを経由する
 - 正しい道: 種別・モード名・設定キーの分岐は型定義・定数・ファクトリを経由する（`HIT_KIND`、網羅確認は `assertNever`）。
@@ -121,7 +121,7 @@ paths:
 - 確かめ方: 「凹みを複数回またぐまっすぐな線」「U の字の片腕だけを横切る短い線」で片の数と各片の面積を見る。実データでは「元に無い頂点が引いた区間の外の線上にできたか」を数える。拒否理由は `SPLIT_REJECT` のコードで場面ごとに分ける。`src/domain/knife/split-geometry.v10.test.ts`、`split-geometry.holes.test.ts`、`e2e/knife-v10-real.spec.ts`。
 
 ### 5.92 代表点は、判定に使った点そのものを使う ―― 選び直すと境界の上を拾う
-- 正しい道: 線が境界に触れる点では切片をそこで区切り（触れて戻る線は 2 本の切片）、代表点は切片の最初の区間の中点＝内側の判定に使った点そのものにする（`src/domain/knife/split-geometry.ts` の `chordInteriorSample`）。
+- 正しい道: 線が境界に触れる点では切片をそこで区切り（触れて戻る線は 2 本の切片）、代表点は切片の最初の区間の中点（内側の判定に使った点そのもの）にする（`src/domain/knife/split-geometry.ts` の `chordInteriorSample`）。
 - 誤った道の兆候: 中点で内側と判定したあと、別の処理の代表点に区間の途中の頂点を選び直す。くぼみの先 (5,5) をかすめる水平線 y=5 だけが「どの片にも入らない」で拒否され、少しずらすと通る。外周をたどると自己接触する片が正規化で崩れる。
 - 確かめ方: 「境界の頂点にちょうど触れて内側へ戻る線」と「少しずらした線」で片の数・面積が同じことを見る。`src/domain/knife/split-geometry.holes.test.ts`。
 

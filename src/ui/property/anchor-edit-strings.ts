@@ -48,7 +48,7 @@ export const ANCHOR_EDIT_STRINGS = {
   // --- 知らせ ---
   /** 確定の結果。`items` は写した項目の名前を並べたもの。 */
   done: (start: string, items: string): string => `${start}の歴史の錨に${items}を写しました`,
-  /** 重なりの解決を通って確定したときに、解決の文の前に置く。{@link done} に句点を足した形。 */
+  /** 重なりを解決して確定したときに、解決内容の文の前に置く。{@link done} に句点を足した形。 */
   doneSentence: (start: string, items: string): string => `${start}の歴史の錨に${items}を写しました。`,
   // --- 開けない理由 ---
   refusedNoTarget: '地物を選択していないため、歴史の錨に項目を写せません。地物を選択してください。',

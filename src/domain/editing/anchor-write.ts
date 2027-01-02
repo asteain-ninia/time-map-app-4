@@ -117,8 +117,8 @@ export function remapVertexStore(
 }
 
 /**
- * 地物を、`anchorTime` に効いている錨の記録に書く。錨に無ければ足す。`extraVertices` は、
- * 新しい形が引く頂点。`reason` は書き込む理由。
+ * 地物を、`anchorTime` で有効な錨の記録に書く。錨に無ければ足す。`extraVertices` は、新しい形が
+ * 参照する頂点。`reason` は書き込む理由。
  */
 export function rewriteFeatureSnapshotAtTime(
   histories: readonly FeatureHistory[],

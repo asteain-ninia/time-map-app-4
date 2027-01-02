@@ -115,7 +115,7 @@ describe('geodesy mutation survivors', () => {
   });
 
   it('southern-hemisphere area on a flat ellipsoid mirrors the northern one', () => {
-    // 扁平率 0.9 では離心率が 0.5 を超え、帯の面積の対数の形が緯度の符号で替わる。
+    // 扁平率 0.9 では離心率が 0.5 を超え、帯の面積の対数の形が緯度の符号で変わる。
     const params = createGeoParams(40000, 0.9);
     const north = ringAreaKm2([c(0, 10), c(20, 10), c(20, 40), c(0, 40)], params);
     const south = ringAreaKm2([c(0, -40), c(20, -40), c(20, -10), c(0, -10)], params);

@@ -18,7 +18,7 @@ function alertNotify(message: string): void {
   if (typeof globalThis.alert === 'function') globalThis.alert(message);
 }
 
-/** ウィンドウのエラーの捕捉を取り付ける。返り値で外さないと、作り直しのたびに二重に付く。 */
+/** ウィンドウのエラー捕捉を登録する。返り値で解除しないと、作り直しのたびに二重に登録される。 */
 export function wireGlobalErrorHandlers(
   target: ErrorEventTarget,
   options: GlobalErrorWiringOptions,

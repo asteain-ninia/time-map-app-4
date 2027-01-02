@@ -61,7 +61,7 @@ export interface ConflictResolutionModalProps<S> {
   /** キャンセルした。止まっていた編集は記録しない。 */
   readonly onCancel?: (() => void) | undefined;
   /**
-   * 記録する前に見せる文（無ければ空）。あれば、確認を重ねて出し、［適用］を押したときだけ
+   * 記録する前に表示する文（無ければ空）。あれば確認を重ねて表示し、［適用］を押したときだけ
    * `onCommitted` を呼ぶ。
    */
   readonly noticeBeforeCommit?: ((result: ProcessResult<S>) => readonly string[]) | undefined;
@@ -78,8 +78,8 @@ export interface ConflictResolutionModalProps<S> {
     | undefined;
   readonly devicePixelRatio?: number | undefined;
   /**
-   * 見えない細さの重なりの幅を長さで言い、本体の地図を上限まで拡大しても見えないかを言うための、
-   * プロジェクトの設定。
+   * 見えない細さの重なりの幅を長さで表し、本体の地図を上限まで拡大しても見えないかを
+   * 判定するための、プロジェクトの設定。
    */
   readonly mapSettings: ConflictMapSettings;
   /**

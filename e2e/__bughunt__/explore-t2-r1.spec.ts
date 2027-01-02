@@ -83,7 +83,7 @@ test.describe('BUGHUNT T2-R1 — nested-child knife + undo/redo / reparent op∘
       const b = await readSceneBox(inputLayer);
       const cx = b.x + b.width / 2;
       const DEPTH = 5;
-      // 固定の大きさでは角が地図の外へ出てクリックが落ちるので、地図に収まる最大まで縮める。入れ子の深さと 0.74 倍の
+      // 固定の大きさでは角が地図の外へ出てクリックが外れるため、地図に収まる最大まで縮める。入れ子の深さと 0.74 倍の
       // 縮み方は変えない。
       const nestHalf = fitHalf(b, 230, { avoidTopChrome: false, min: 100, name: 't2-nest' });
       const nest = placeSquareScene(b, {
@@ -475,8 +475,8 @@ test.describe('BUGHUNT T2-R1 — nested-child knife + undo/redo / reparent op∘
         }
       }
 
-      // 所属変更。左右の面が日付変更線をまたぐと、反対の端の面と世界座標で重なって確定が止まるので、真ん中の面の左右に
-      // 残る幅へ、世界の範囲の内側で置く。
+      // 所属変更。左右の面が日付変更線をまたぐと、反対の端の面と世界座標で重なって確定が止まる。そのため、真ん中の
+      // 面の左右に残る幅に、世界の範囲内に収まるよう配置する。
       const laneRoom = Math.floor(
         (mx - mHalf - 20 - (worldBand(b).left + SCENE_MARGIN)) / 2,
       );

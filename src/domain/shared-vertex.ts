@@ -29,7 +29,7 @@ export function containerKey(container: ShapeContainer): string {
     : stringTupleKey(['line', container.featureId]);
 }
 
-/** ある年の断面の頂点と、それを参照する輪と線。ここの関数は渡された値を書き換えず、新しい値を返す。 */
+/** ある年の頂点と、それを参照する輪と線。ここの関数は渡された値を書き換えず、新しい値を返す。 */
 export interface SharedVertexState {
   readonly vertices: VertexStore;
   /** キーは {@link containerKey}。 */
@@ -64,8 +64,8 @@ function withVertices(state: SharedVertexState, vertices: VertexStore): SharedVe
 }
 
 /**
- * 頂点の id から、それを参照する所の全部を引く索引を作る。参照は、輪と線を渡した順、その中の
- * 位置の順に並ぶ。`onlyVertices` は集める頂点だけを絞り、参照の順は変えない。
+ * 頂点の id から、それを参照する箇所すべての索引を作る。参照は、輪と線を渡した順、その中の位置の
+ * 順に並ぶ。`onlyVertices` は集める頂点だけを絞り、参照の順は変えない。
  */
 export function buildReverseIndex(
   state: SharedVertexState,
@@ -86,7 +86,7 @@ export function buildReverseIndex(
 }
 
 /**
- * 頂点を参照する所の全部。`index` を省くと、呼ぶたびに全部の輪と線を走査する。同じ `state` の
+ * 頂点を参照する箇所すべて。`index` を省くと、呼ぶたびに全部の輪と線を走査する。同じ `state` の
  * 多くの頂点を調べるときは、{@link buildReverseIndex} の結果を 1 回だけ作って渡す。別の `state` から
  * 作った索引を渡してはいけない。
  */
@@ -158,8 +158,8 @@ function replaceIdInContainer(
 
 export interface UnshareOptions {
   /**
-   * 新しい頂点に付けない id。`state` にはその年の断面の頂点しか無いので、プロジェクトに対して使う
-   * ときは、プロジェクト全体の id を渡す。渡さないと、ほかの年の id と重なることがある。
+   * 新しい頂点に付けない id。`state` にはその年の頂点しか無いので、プロジェクトに対して使うときは、
+   * プロジェクト全体の id を渡す。渡さないと、ほかの年の id と重なることがある。
    */
   readonly reservedIds?: ReadonlySet<string>;
 }

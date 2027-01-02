@@ -40,7 +40,7 @@ export type DraftChangeGuard = (
   featureId: FeatureId,
   proceed: (discard: () => void) => boolean | void,
   options?: {
-    /** 真なら `proceed` を先に動かし、真を返したときだけ入力を捨てる。断られたら入力を残す。 */
+    /** 真なら `proceed` を先に実行し、真を返したときだけ入力を捨てる。拒否されたら入力を残す。 */
     readonly keepDraftIfRefused?: boolean;
     /** 範囲を補正する前の確認を取りやめるときは、場所を動かさず入力を続ける。 */
     readonly keepInPlace?: boolean;
@@ -69,7 +69,7 @@ export type DraftFollowUp =
       readonly draftSettled: DraftSettledReason;
     };
 
-/** 捨てると答えたときに渡る `discard` を、確定の結果を受け取る形にする。答えていなければ空。 */
+/** 破棄を選んだときに渡される `discard` を、確定の結果を受け取る形にする。選ばれていなければ空。 */
 export function discardFollowUp(discard: (() => void) | undefined): DraftFollowUp {
   return discard === undefined ? {} : { onCommitted: discard, draftSettled: 'discardApproved' };
 }
@@ -79,7 +79,7 @@ export type DeselectApproval = {
   readonly proceed: () => boolean;
 };
 
-/** 右サイドバーの入力を捨てる前の確認に出すものと、答えを受け取る関数。 */
+/** 右サイドバーの入力を破棄する前の確認に表示する内容と、回答を受け取る関数。 */
 export interface DraftDiscardConfirmView {
   /** どの地物のどの年の入力か、の文。 */
   readonly message: string;
@@ -99,7 +99,7 @@ export class PropertyDraftStatusStore {
   private guard: DraftChangeGuard | null = null;
   private deselectGuard: ((featureId: FeatureId, approval: DeselectApproval) => boolean) | null = null;
 
-  /** 選択をまだ外していないので、続ける答えでは時点も選択も動かさない。 */
+  /** 選択をまだ解除していないため、続行を選択した場合は時点も選択も変更しない。 */
   setDeselectGuard(guard: (featureId: FeatureId, approval: DeselectApproval) => boolean): () => void {
     this.deselectGuard = guard;
     return () => {
@@ -119,7 +119,7 @@ export class PropertyDraftStatusStore {
     };
   }
 
-  /** 記録を変える操作は、始める前に必ずここを通す。確認を出して止めたら `true`。 */
+  /** 記録を変更する操作は、開始前に必ずここを通す。確認を表示して中断したら `true`。 */
   askBeforeChange(...args: Parameters<DraftChangeGuard>): boolean {
     return this.guard?.(...args) ?? false;
   }
@@ -156,7 +156,7 @@ export class PropertyDraftStatusStore {
     return this.settingsDraftProbe;
   }
 
-  /** 文書を入れ替える前に比べる同一性。入力値自体は呼び出し側に渡さない。 */
+  /** 文書を入れ替える前に同一性を比較するための値。入力値自体は呼び出し側に渡さない。 */
   readReplacementDraft(): object | null {
     return this.replacementDraft;
   }

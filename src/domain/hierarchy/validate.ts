@@ -124,7 +124,8 @@ export function checkAggregateShapes(
   memo?: AggregateShapeMemo,
 ): HierarchyViolation[] {
   const out: HierarchyViolation[] = [];
-  // 求めた形を、1 回の検査の間だけ覚える。覚えないと、上位領域ごとに下の階層を計算し直す。
+  // 求めた形を、1 回の検査の間だけキャッシュする。キャッシュしないと、上位領域ごとに下の階層を
+  // 計算し直す。
   const areaCache = new Map<FeatureId, ShapeResolution>();
   const signatures = memo === undefined ? undefined : createSignatureReader(forest, store, memo);
   for (const id of forest.orderedIds) {
@@ -176,7 +177,7 @@ const AGGREGATE_SHAPE_VERDICT = {
 
 type AggregateShapeVerdict = (typeof AGGREGATE_SHAPE_VERDICT)[keyof typeof AGGREGATE_SHAPE_VERDICT];
 
-/** 集約地物 1 つの判定（下位領域の並びと、各下位領域の下の木の面だけから決まる）。 */
+/** 集約地物 1 つの判定（下位領域の並びと、各下位領域配下の木の面だけから決まる）。 */
 function aggregateShapeVerdict(
   forest: Forest,
   store: VertexStore,
@@ -238,20 +239,20 @@ type FlatShapeMemoEntry = { readonly signature: FlatAreaSignature; readonly verd
 const MAX_PREVIOUS_FLAT_VALUES = 200_000;
 const MAX_PREVIOUS_FLAT_ENTRIES = 4_096;
 
-/** 呼び出しをまたいで集約地物の判定と、直近の各地物の面の控えを持つ。 */
+/** 呼び出しをまたいで、集約地物の判定と直近の各地物の面のキャッシュを保持する。 */
 export interface AggregateShapeMemo {
   /** 覚えから答えた回数（検査用）。 */
   hits: number;
   readonly entries: Map<FeatureId, ShapeMemoEntry>;
   readonly nodes: Map<FeatureId, AreaNode>;
-  /** 各集約地物の、直近以外の平らな控えを高々1つ。古いものから入れ替える。 */
+  /** 各集約地物の、直近以外の平らなキャッシュを高々 1 つ保持する。古いものから入れ替える。 */
   readonly previousFlat: Map<FeatureId, FlatShapeMemoEntry>;
   previousFlatValues: number;
   /** 形全体が変わっても、同じ入力の途中の和は再利用できる。 */
   readonly unions: ValidationUnionMemo;
 }
 
-/** 空の覚えを作る。使い回したい呼び出しの組（1 回の削除の判定など）ごとに 1 つ作る。 */
+/** 空のキャッシュを作る。使い回したい呼び出しの組（1 回の削除の判定など）ごとに 1 つ作る。 */
 export function createAggregateShapeMemo(): AggregateShapeMemo {
   return { hits: 0, entries: new Map(), nodes: new Map(), previousFlat: new Map(), previousFlatValues: 0, unions: createValidationUnionMemo() };
 }

@@ -101,7 +101,8 @@ export async function appendToMemo(
     await expect(section).toHaveAttribute('open', '');
   }
   const memo = page.getByTestId('detail-doc-textarea');
-  // 本文より高い入力欄は全部を同時に出せない。押す中心が欄の中に来れば書き足せる。
+  // パネル本体より高い入力欄は全体を同時に表示できない。クリックする中心が欄の中に入っていれば
+  // 追記できる。
   await ctx.scrollUntilVisible(memo, panelBody, { visibility: 'fit-or-center' });
   const before = await memo.inputValue();
   await ctx.click(memo, options);

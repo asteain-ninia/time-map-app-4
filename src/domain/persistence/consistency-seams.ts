@@ -146,7 +146,7 @@ function firstCommonSlice(a: readonly number[], b: readonly number[]): number {
   return -1;
 }
 
-/** 地物が引く頂点の並び（面情報は輪ごと、線情報は 1 本）。それ以外の地物は空。 */
+/** 地物が参照する頂点の並び（面情報は輪ごと、線情報は 1 本）。それ以外の地物は空。 */
 function vertexLists(feature: Feature): readonly (readonly VertexId[])[] {
   if (feature.kind === FEATURE_KIND.Leaf) return feature.shape.rings.map((r) => r.vertexIds);
   if (feature.kind === FEATURE_KIND.Line) return [feature.vertexIds];
@@ -166,7 +166,7 @@ function outlinesOf({ feature, store }: Item, shortRings: boolean): readonly { p
   });
 }
 
-/** 錨ごとに、その錨が効いている時刻の番号を集める（読み込みの検査と同じ引き方）。 */
+/** 歴史の錨ごとに、その錨が有効な時刻の番号を集める（読み込みの検査と同じ求め方）。 */
 function* slicesByEntry(
   histories: readonly FeatureHistory[],
   times: readonly TimePoint[],
@@ -388,7 +388,7 @@ const CELL_DEG = 0.5;
 const CELLS_AROUND = Math.round(360 / CELL_DEG);
 /** 辺を升目に入れるとき、外接矩形を広げる幅。`liesMidEdge` が許す 2 目盛りより広く取る。 */
 const CELL_MARGIN_DEG = 1e-6;
-/** 長い辺や緯度が世界を外れた古い記録でも、升目を辺の外接矩形の大きさだけ作らない。 */
+/** 長い辺や、緯度が世界の範囲を外れた古い記録でも、辺の外接矩形の大きさ分の升目を作らないようにする。 */
 const MAX_EDGE_CELLS = 4096;
 
 interface Edge {
@@ -416,8 +416,8 @@ function cellOf(cx: number, cy: number): number {
 }
 
 /**
- * `item` の頂点（座標のキー `key`）が、`others`（どれも同じ地物）の辺の途中に乗る。
- * 同じ年に効くかは、まだ見ていない。
+ * `item` の頂点（座標のキー `key`）が、`others`（どれも同じ地物）の辺の途中に乗る。同じ年に
+ * 有効かは、まだ判定していない。
  */
 type OnTJunction = (item: Item, key: string, others: readonly Item[]) => void;
 
@@ -438,8 +438,8 @@ function numberSpots(): (c: WorldCoordinate) => number {
 }
 
 /**
- * `near` に入る頂点を、地物・座標・id ごとに 1 つにまとめる。`slices` は、その頂点を持つ歴史の
- * 錨の年の全部。
+ * `near` に入る頂点を、地物・座標・id ごとに 1 つにまとめる。`slices` は、その頂点を持つ
+ * 歴史の錨のすべての年。
  */
 function* heldSpots(
   areas: readonly Item[], near: SeamArea, spotOf: (c: WorldCoordinate) => number, pace: Pace,
@@ -531,7 +531,7 @@ function* detectTJunctions(items: readonly Item[], found: OnTJunction, pace: Pac
         const y1 = Math.floor(edge.latMax / CELL_DEG);
         const cappedX1 = Math.min(x1, x0 + CELLS_AROUND - 1);
         if ((cappedX1 - x0 + 1) * (y1 - y0 + 1) > MAX_EDGE_CELLS) {
-          // 広い辺は升目に入れず、範囲だけを覚える。頂点の升を調べるときに、候補に加える。
+          // 広い辺は升目に入れず、範囲だけを記録する。頂点の升目を調べるときに、候補に加える。
           wide.push({ owner: item.feature.id, edge, x0, x1: cappedX1, y0, y1 });
           continue;
         }
@@ -682,7 +682,8 @@ export function tJunctionSlices(
 ): ReadonlyMap<string, ReadonlySet<number>> {
   const out = new Map<string, Set<number>>();
   if (times.length === 0) return out;
-  // 長く効く錨 1 つが、短く効く錨の数だけ相手になることがあるので、短いほうの年だけを歩く。
+  // 有効期間の長い歴史の錨 1 つに対して、有効期間の短い歴史の錨が多数対応することがあるため、
+  // 短いほうの年だけを走査する。
   const sliceSets = new Map<Item['slices'], ReadonlySet<number>>();
   const setOf = (slices: Item['slices']): ReadonlySet<number> => {
     let known = sliceSets.get(slices);

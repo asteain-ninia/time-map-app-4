@@ -120,7 +120,7 @@ export function splitSeriesAt(
   return normalizeSeries([...series.entries, tail], calendar);
 }
 
-/** 区間の列の端の時刻（区間ごとに始まりと、あれば終わり。並べ替えない）。 */
+/** 各区間の境界の時刻（区間ごとに始まりと、あれば終わり。並べ替えない）。 */
 export function boundariesOf(intervals: readonly TimeInterval[]): TimePoint[] {
   return intervals.flatMap((iv) => (iv.end === null ? [iv.start] : [iv.start, iv.end]));
 }

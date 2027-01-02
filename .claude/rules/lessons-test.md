@@ -25,7 +25,7 @@ paths:
 
 ### 5.52 作業ディレクトリのドライブ文字の大小で、テストの実行環境（jsdom / node）が静かに外れる
 - 正しい道: `vitest.config.ts` の `test.dir` がドライブ文字を大文字に揃える。vitest は `environmentMatchGlobs` の glob のドライブ文字を必ず大文字にするが、集めたファイルのパスは cwd の綴りのまま保持するので、起点を揃えると小文字の cwd でも一致する。環境割り当てを持つ設定（`environmentMatchGlobs`・`poolMatchGlobs`・`include`）は、有効になっているかを示す観測値を先に確認してから中身を疑う。
-- 誤った道の兆候: `document is not defined` が大量に出る（`.test.tsx` が node で実行される）。締めくくりの行が `environment 0ms` になる（有効であれば数百 ms）。`--environment jsdom` で 1 本だけ通して済ませる（症状を隠すだけで全件の実行には効果が無い）。`root` を大文字にする（読み込み済みの vitest 本体が別物として読まれ、全部の検査が「Vitest failed to find the current suite」で失敗する）。
+- 誤った道の兆候: `document is not defined` が大量に出る（`.test.tsx` が node で実行される）。最後の集計行が `environment 0ms` になる（有効であれば数百 ms）。`--environment jsdom` で 1 本だけ通して済ませる（症状を隠すだけで全件の実行には効果が無い）。`root` を大文字にする（読み込み済みの vitest 本体が別モジュールとして読み込まれ、すべてのテストが「Vitest failed to find the current suite」で失敗する）。
 - 確かめ方: `src/test-support/vitest-environment.test.tsx` が、`.test.tsx` で `document` が無いと原因を表示して失敗する。小文字の cwd の再現は `spawnSync('npx vitest run', { cwd: 'e:\\…', shell: true })` で行う（シェルの `cd` は大文字へ直るので再現にならない）。
 
 ### 5.54 E2E で入力欄のフォーカスを外すために、選択を変える場所を押さない
@@ -70,14 +70,14 @@ paths:
 - 確かめ方: `src/test-support/test-lesson-rules.test.ts` の §5.65 が、`snapshotPathTemplate` の値、`e2e/` の下のベースラインの一覧、リポジトリ直下・親ディレクトリ・ドライブ直下に `*.spec.ts-snapshots` が無いことを検査する。あるべき値は `scripts/test-lesson-rules.mjs` の `SNAPSHOT_PATH_TEMPLATE`・`SNAPSHOT_FILES`。ベースラインを追加するときはそこにも追加する。
 
 ### 5.79 観測フックのグローバルを「誰かの mount/unmount で丸ごと差し替える」なら、他の部品は登録簿を経由させる
-- 正しい道: 地図の観測口を `src/ui/map/mount/observation.ts` が登録し、レールは登録簿（`publishRailObservation` / `readRailObservation`）、操作口は `src/ui/e2e/harness.ts` の `registerE2eHarnessAction` を経由する。部品がマウントされていなくてもインターフェースは用意して既定値を返す（`ABSENT_LANE_STATS`）。
+- 正しい道: 地図の観測用インターフェースを `src/ui/map/mount/observation.ts` が登録し、レールはレジストリ（`publishRailObservation` / `readRailObservation`）、操作用インターフェースは `src/ui/e2e/harness.ts` の `registerE2eHarnessAction` を経由する。部品がマウントされていなくてもインターフェースは用意して既定値を返す（`ABSENT_LANE_STATS`）。
 - 誤った道の兆候: 部品が `window.__E2E__` へ直接プロパティを追加する。地図がマウントし直されると気づかれないまま消え、テストからは「口が無い」と「値が 0」が区別できない。
 - 確かめ方: 観測を追加した部品と差し替える部品の両方がマウントされた状態でインターフェースを呼ぶ。`e2e/inc6-rail.spec.ts`（`getAnchorLaneStats` を読む検査）。
 
 ### 5.80 テストの対象を一覧で決めると、ファイルを新しいディレクトリへ移したとき、検査が黙って走らなくなる
-- 正しい道: 検査の対象は、個々の置き場を並べずに glob で拾う（`vitest.config.ts` の `include`）。並べるしかない設定（Playwright の `testMatch`、lint の対象、`tsconfig.*.json` の `include`）では、ファイルを移す変更で一覧も更新し、新しいディレクトリだけを名指しして実行し件数が 0 でないことを確認する。
+- 正しい道: 検査の対象は、個別のディレクトリを列挙せず glob で指定する（`vitest.config.ts` の `include`）。列挙するしかない設定（Playwright の `testMatch`、lint の対象、`tsconfig.*.json` の `include`）では、ファイルを移動する際は一覧も更新し、新しいディレクトリだけを指定して実行し、対象件数が 0 でないことを確認する。
 - 誤った道の兆候: 新しい置き場へ移して型検査も lint も `npm run test` も成功する（件数は増減するので減ったことに気づけない）。単体で名指しすると `No test files found` が出る。
-- 確かめ方: `npx vitest run <新しいディレクトリ>`。E2E の `main` は `testIgnore` 方式なので新しい置き場も実行されるが、`explore` / `tour` / `manual` の `testMatch` と tsconfig は個別に確認する。
+- 確かめ方: `npx vitest run <新しいディレクトリ>`。E2E の `main` は `testIgnore` 方式なので新しいディレクトリも実行されるが、`explore` / `tour` / `manual` の `testMatch` と tsconfig は個別に確認する。
 
 ### 5.83 検査の「余裕」は、名指しできるものを名指ししてから残す
 - 正しい道: 覆ってよい部品を数ではなく顔ぶれ（集合）で書く。「いま開いている板」（何点覆ってもよい）と「常設の部品」（数える）を分ける。上限の数は後退を検出するために残してよいが、いま何が起きているかを特定する検査を併設する。
@@ -87,11 +87,11 @@ paths:
 ### 5.88 確定を「1 コマ遅らせる」に変えたら、結果を「いま見えるか」で読む手順を全部探す
 - 正しい道: 確定のタイミングの変更は「結果がいつ出るか」の既定の反転（5.67 と同型）と考え、その確定を押す spec を探索も含めて全部挙げる。結果は `waitFor({ state: 'visible' })` をタイムアウト付きで待ち、出ない場合（拒否された・競合で止まった）も先へ進めるようタイムアウトは失敗にしない。出るかどうかを前もって知る方法があるなら、それを先に読み、出るときはタイムアウトなしで待つ（最初の案内は、アプリ側の設定で決まる。`e2e/helpers.ts` の `dismissFirstRunGuide`）。
 - 誤った道の兆候: 押した直後に `isVisible()` を 1 回読む手順が残っている（パネルを素通りし、遅れて表示されたオーバーレイ `knife-backdrop` が次の道具のボタンを遮って 30 秒で失敗する）。全件ゲートで探索を省く（失敗したまま気づかない）。
-- 確かめ方: 確定を押す spec を `grep` して押した直後の読み方を見る。`npm run e2e:explore`（`playwright.config.ts` の `explore`）を省かない。修正の実例は `e2e/__bughunt__/explore-r1.spec.ts`、`explore-r2.spec.ts`。
+- 確かめ方: 確定を押す spec を `grep` して押した直後の状態の読み取り方を確認する。`npm run e2e:explore`（`playwright.config.ts` の `explore`）を省かない。修正の実例は `e2e/__bughunt__/explore-r1.spec.ts`、`explore-r2.spec.ts`。
 - 検査: 一部だけ。`explore-r1.spec.ts` と `explore-r2.spec.ts` が、分割の後の継承先の選択を待たずに読む形は、`src/test-support/test-lesson-b94.test.ts` の「§5.88」で失敗する。ほかの手順は手で確かめる。
 
 ### 5.100 探索の手順は、前提が成り立ったことを確かめてから結果を読む ―― 握りつぶした入力は「受け付けた」に化ける
-- 正しい道: 値を入力する前にその欄が有効である（`toBeEnabled()` / `isEnabled()`）ことを確認し、入力したあとは読み返す（`inputValue()`）。前提が崩れていたら別の所見として名指しで記録し（`settings-inputs-disabled`）、その先の判定は出さない。鍵（読むだけ）・局面・パネルの有無のような前提は、手順の中で自分で整える（`leaveViewMode` で開けてから設定を開く。`returnToViewMode` を通る共通の開き方を流用しない）。測る部品は、測れなかったことを 0 と区別して返す。0 を期待する検査では、測れたことを先に確かめる。
+- 正しい道: 値を入力する前にその欄が有効である（`toBeEnabled()` / `isEnabled()`）ことを確認し、入力したあとは値を読み返す（`inputValue()`）。前提が崩れていたら別の所見として名指しで記録し（`settings-inputs-disabled`）、その先の判定は出さない。鍵（読むだけ）・局面・パネルの有無のような前提は、手順の中で自分で整える（`leaveViewMode` で開けてから設定を開く。`returnToViewMode` を通る共通の開き方を流用しない）。計測処理は、計測できなかった状態を 0 と区別して返す。0 を期待する検査では、計測できたことを先に確認する。
 - 誤った道の兆候: `fill(...).catch(() => undefined)` のあとに保存を押し、「板が閉じた」を「受け付けた」と読む。探索 `explore2-r4` は鍵を閉じたまま設定を開いていたので欄が無効で、最小 8 > 最大 2 を「受け付けた」、[0.5, 4] を「狭めた」と記録し、その後の倍率 5.6〜31 を上限違反と数えた（B88 として 4 週間残った）。所見の文に、読み返した値が入っていない。
 - 確かめ方: 探索の所見を不具合として登録する前に、同じ操作を前提の確認つきの E2E で 1 本書いて再現する（`e2e/inc8e-zoom-limit.spec.ts` の B88）。探索の `fill` を `grep` して、直前に有効の確認か直後に読み返しがあるかを見る。
 - 検査: 未整備。手で確かめる。

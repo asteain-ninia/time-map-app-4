@@ -355,7 +355,7 @@ export const existsDuring = (histories: readonly FeatureHistory[], calendar: Cal
     : whole;
 };
 
-/** 頂点の座標がある期間。`faces` は、その期間に存在して頂点を引く面情報と、輪の上の両隣。 */
+/** 頂点の座標がある期間。`faces` は、その期間に存在して頂点を参照する面情報と、輪の上の両隣。 */
 export interface Placement {
   readonly start: TimePoint;
   readonly end: TimePoint | null;
@@ -503,7 +503,7 @@ export function sortedSpots(spots: Spots): Spots {
 
 /**
  * `spots` のうち、面情報 `feature` のどれかの辺のそばにある頂点。辺の途中かは
- * {@link borderEdgeUnder} が決める。
+ * {@link borderEdgeUnder} で判定する。
  */
 export function spotsNearEdges(feature: LeafFeature, store: VertexStore, spots: Spots): ReadonlySet<VertexId> {
   const near = new Set<VertexId>();
@@ -776,7 +776,7 @@ function insertEverywhere(
     for (const spot of spots) region.add(spot.at);
     const box = region.box();
     if (box === undefined) break;
-    /** 次の回に配る頂点: 一周の輪を割った点と、前は引く面の無かった年まで入った頂点。 */
+    /** 次の回に配る頂点: 一周の輪を割った点と、以前は参照する面の無かった年まで入った頂点。 */
     const next = new Set<VertexId>();
     /** ほかの面情報へ入れた頂点と、その歴史の錨の期間。 */
     const given = new Map<VertexId, { readonly start: TimePoint; readonly end: TimePoint | null }[]>();

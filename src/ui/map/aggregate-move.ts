@@ -256,7 +256,7 @@ export function carriedEditOf(
   };
 }
 
-/** 重なりの解決で元の輪郭に戻った錨を、移動・追加が反映された件数から外す。 */
+/** 重なりの解決で元の輪郭に戻った歴史の錨を、移動・追加が反映された件数から外す。 */
 export function resolvedVertexCarryForward(
   before: DomainProject,
   after: DomainProject,

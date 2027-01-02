@@ -41,7 +41,7 @@ const EMPTY: ReadonlySet<FeatureId> = new Set();
 
 /** 選んだ地物と上位領域の描き分け（{@link selectionPathFor}）。 */
 export interface SelectionPath {
-  /** 道筋に含まれる全地物（規則 1 の「必ず描く」）。並びは根から選択中の地物までの順。 */
+  /** 経路に含まれる全地物（規則 1 の「必ず描く」）。並びは根から選択中の地物までの順。 */
   readonly ids: ReadonlySet<FeatureId>;
   /** 表示条件で隠れていても塗って描くもの。選んだ地物だけ。 */
   readonly paintedWhenHidden: ReadonlySet<FeatureId>;
@@ -51,8 +51,8 @@ export interface SelectionPath {
    */
   readonly raisedIds: ReadonlySet<FeatureId>;
   /**
-   * 深さで畳まれている選択中の地物を、自身の形で塗って足すもの（0 件か 1 件）。
-   * クリックで選べる。
+   * 深さで折りたたまれている選択中の地物を、自身の形で塗って追加するもの（0 件か 1 件）。クリックで
+   * 選べる。
    */
   readonly filled: readonly ResolvedDisplayShape[];
   /** 塗らずに枠線だけで追加するもの。クリックしても当たり判定に掛からない。 */
@@ -125,7 +125,7 @@ function computeSelectionPath(
       ? []
       : resolveDisplayShapes(resolution.forest, resolution.vertices, decisions).shapes;
   const filled = resolve(missing.filled);
-  // 表示条件で隠した上位領域の形は、描画列にあるものを使う。残りだけを解決する。
+  // 表示条件で隠した上位領域の形は、描画対象の一覧にあるものを使う。残りだけを解決する。
   const hidden = shapes.filter((s) => missing.outlined.has(s.featureId));
   const unresolved = new Map(missing.outlined);
   for (const s of hidden) unresolved.delete(s.featureId);

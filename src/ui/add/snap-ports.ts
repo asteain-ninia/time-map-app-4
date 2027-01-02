@@ -47,7 +47,7 @@ export type FacesContaining = (
   drawn?: ReturnType<typeof joinedFaceShape>,
 ) => readonly FeatureId[];
 
-/** 供給元が 1 回の問い合わせで要る「いまの世界」。呼び出しのたびに読み直す。 */
+/** 供給元が 1 回の問い合わせで必要とする「いまの世界」。呼び出しのたびに読み直す。 */
 export interface AddSnapContext {
   readonly root: DomainProject;
   readonly time: TimePoint;

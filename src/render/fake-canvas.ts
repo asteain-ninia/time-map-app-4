@@ -29,8 +29,8 @@ export class FakeContext2D {
   /** `stroke` のたびの線の色。`lineWidths` と同じ順。 */
   strokes: string[] = [];
   /**
-   * `stroke` のたびに効いていた破線。`strokes` と同じ順。破線を戻し忘れると、ここに空でない
-   * 配列が残る。
+   * `stroke` 呼び出し時に適用されていた破線設定。`strokes` と同じ順。破線を戻し忘れると、ここに
+   * 空でない配列が残る。
    */
   strokeDashes: number[][] = [];
   /** `setLineDash` の呼び出しの全部。 */

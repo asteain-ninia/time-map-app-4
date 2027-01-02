@@ -115,7 +115,7 @@ describe('editFeatureInterval — 終わりを延ばして割った形', () => {
     // 1500 年で割れて、後ろ側だけ Q の下。2000 年の記録はそのまま。
     expect(recordsOf(result.histories, 'P')).toEqual(['1000〜:U:集約', '1500〜:Q:集約']);
     expect(featureAt(result.histories, 'P', 1600)?.parentId).toBe(fid('Q'));
-    // 割った形も終わりを延ばした編集として数えるので、c は 1500〜2000 年に戻ったと知らせる。
+    // 分割した状態も終了年を延ばした編集として扱うので、c は 1500〜2000 年に戻ったと通知する。
     expect(result.restored).toEqual([
       { featureId: fid('c'), from: y(1500), intervals: [{ start: y(1500), end: y(2000) }] },
     ]);

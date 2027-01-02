@@ -36,7 +36,7 @@ export const APP_STRINGS = {
   /** `copyButton` は、反映するときに使うボタンの名前（`ANCHOR_EDIT_STRINGS.openButton`）。 */
   ringEditNotInNewer: (at: string, first: string, count: number, copyButton: string): string =>
     `${at}の穴・飛び地の変更は、${first}以降の記録 ${String(count)} 件には反映していません。反映するには、その歴史の錨で［${copyButton}］を押してください。`,
-  /** 共有した頂点の移動が、新しい年の記録にも効いたとき。どの年まで効いたかを言う。 */
+  /** 共有した頂点の移動が、新しい年の記録にも反映されたとき。どの年まで反映されたかを表示する。 */
   vertexCarriedForward: (from: string, to: string, count: number): string =>
     `${from}の頂点の移動を、${to}以降の記録 ${String(count)} 件にも反映しました`,
   /** 1 回の移動で経度を半周以上動かしたとき（技術方針 §6.8）。 */
@@ -85,7 +85,7 @@ export const APP_STRINGS = {
   /** 集約地物の全下位領域へ印を付けた。 */
   markSubtreeDone: (count: number): string => `下位領域 ${String(count)} 件にチェックを入れました。`,
   /** 時刻を動かしてその年に居なくなった印を外した（Fable #5 / 決定 (10)）。 */
-  /** ［動かす］で集約地物を引いたのに、その年に下位領域が 1 つも居ないとき。 */
+  /** ［動かす］で集約地物を引いたのに、その年に下位領域が 1 つも存在しないとき。 */
   moveAggregateNoLeaves: 'この集約地物には、表示中の年に移動できる下位領域がないため、変更は記録されていません。',
   /** ［動かす］で集約地物を引いたのに、下位領域の頂点が全部、外の地物と共有しているとき。 */
   moveAggregateAllFixed:
@@ -115,7 +115,7 @@ export const APP_STRINGS = {
   dragHoldsTime: 'ドラッグ中は年を移動できません。操作を終えてから移動してください。',
   /** 再生中に頂点や面を引き始めたとき。 */
   dragStoppedPlayback: 'ドラッグ操作のため、再生を停止しました。',
-  /** 設定の表示年の範囲で年が補正されたとき（捨てたものが無くても言う）。 */
+  /** 設定の表示年の範囲で年が補正されたとき（捨てたものが無くても表示する）。 */
   yearMovedByRange: (year: string): string => `表示年の範囲に合わせて ${year} へ移動しました。`,
   /** 引いている最中に、設定の表示年の範囲で年が補正されたとき。 */
   dragCancelledByRange: (year: string): string =>
@@ -288,7 +288,7 @@ export const STATUS_STRINGS = {
   undoNothing: '元に戻せる操作はありません。',
   redoNothing: 'やり直せる操作はありません。',
   redoWhileDrawing: '点を置いている間はやり直せません。操作を確定するか、中止してください。',
-  /** 測量の線の［戻す］が見えている間のやり直し。［戻す］と取り違えないよう分けて言う。 */
+  /** 測量の線の［戻す］が見えている間のやり直し。［戻す］と取り違えないよう区別して表示する。 */
   redoViewOnlyWithSurveyRestore:
     'やり直すには編集ロックを解除してください。測量の線だけは、横の［戻す］で戻せます。',
   /** 読むだけのときに編集の打鍵（Delete・F2・Shift+F など）を断る文。 */
@@ -349,8 +349,8 @@ export const DRAFT_DISCARD_STRINGS = {
   historyReparent: '所属変更の選択',
   title: '未確定の変更を破棄しますか',
   /**
-   * 本文。`n` は未確定の頂点の数で、0 のときは頂点の話をしない。`held` があれば、頂点の数の
-   * 代わりに言う。
+   * 本文。`n` は未確定の頂点の数で、0 のときは頂点については触れない。`held` があれば、頂点の数の
+   * 代わりに表示する。
    */
   message: (
     n: number,
@@ -394,7 +394,7 @@ export const DRAFT_DISCARD_STRINGS = {
   discardedRegionAndTyped: 'くり抜く形と入力中の内容を破棄しました',
   discardedShape: '作成中の形を破棄しました',
   discardedShapeAndTyped: '作成中の形と入力中の内容を破棄しました',
-  /** 表示する年の範囲を変えて、いまの年が範囲の外へ出たとき（聞かずに捨てる）。 */
+  /** 表示する年の範囲を変えて、いまの年が範囲の外へ出たとき（確認せずに破棄する）。 */
   rangeClampedDiscarded: (year: string, what: string): string =>
     `表示年の範囲に合わせて ${year} へ移動したため、${what}。`,
   /** ファイルを開いたか新規にしたとき（聞かずに捨てる）。 */
@@ -465,7 +465,7 @@ export const DISPLAY_CONTROL_STRINGS = {
   /** 点・線は階層に含まれない（FR-34・FR-43）。 */
   focusNonAreaLabel: '面情報の選択が必要です',
   focusNonAreaHint: '点情報・線情報には上位領域と下位領域がありません。面情報を選択すると、その上位領域と下位領域だけを別の深さで表示できます',
-  /** 選んだ地物が、いま見ている年に存在しないとき（名前の代わりに言う。1-9）。 */
+  /** 選んだ地物が、いま見ている年に存在しないとき（名前の代わりに表示する。1-9）。 */
   focusAbsentLabel: (thisTime: string): string => `選択中の地物は${thisTime}に存在しません`,
   focusAbsentHint: (thisTime: string): string =>
     `選択中の地物は${thisTime}に存在しないため、上位領域と下位領域のみの表示はできません。地物が存在する年へ移動してください`,

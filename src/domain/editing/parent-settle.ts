@@ -223,7 +223,7 @@ export function materializeDestinationDirectDomain(
     result.kind !== 'materialized' ||
     featureRecordAtIn(result.project.histories, destinationId, anchorTime, calendar)?.kind !== FEATURE_KIND.Aggregate
   ) {
-    // 確定の年に子を持つ末端のはずなのに、作り替える錨が無かった。提案と食い違っている。
+    // 確定の年に子を持つ末端地物のはずなのに、作り替える歴史の錨が無かった。提案と食い違っている。
     throw new Error(`U44: could not materialize the direct domain of ${idToString(destinationId)} over time`);
   }
   return result.project.histories;

@@ -101,8 +101,8 @@ export function releaseDirectDomainWithin(
 }
 
 /**
- * 上位領域 `parentId` の直轄領の記録が、直轄領か、上位領域が終わった後の地物として存在する
- * 年（`hierarchy/existence.ts`）。
+ * 上位領域 `parentId` の直轄領の記録が、直轄領または上位領域の終了後の地物として存在する年
+ * （`hierarchy/existence.ts`）。
  */
 export function directDomainYearsOf(index: ExistenceIndex, parentId: FeatureId): readonly TimeInterval[] {
   return mergeIntervals(

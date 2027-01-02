@@ -209,7 +209,7 @@ function sourceForBrokenRings(
 }
 
 /**
- * 削る面を、`time` の年だけ解決の前の形へ戻した根。その年に存在しないか、戻せなければ
+ * 削る面を、`time` の年だけ競合解決前の形へ戻したルート。その年に存在しないか、戻せなければ
  * undefined。
  */
 function sourceBeforeTrim(
@@ -224,7 +224,7 @@ function sourceBeforeTrim(
   return withShapeBeforeTrim(work, adjust, raw, verticesAt(original, time), time);
 }
 
-/** 残す面どうしの共有辺があり得る面。引き算の途中でその境に入る角を保つために使う。 */
+/** 残す面どうしの共有辺があり得る面。面の差し引きの途中で、その境界に入る角を保つために使う。 */
 function sharedWithLaterFaces(priorities: readonly LeafFeature[]): ReadonlySet<FeatureId> {
   const shared = new Set<FeatureId>();
   if (priorities.length < 2) return shared;
@@ -240,13 +240,13 @@ function sharedWithLaterFaces(priorities: readonly LeafFeature[]): ReadonlySet<F
 
 interface TrimYear {
   readonly time: TimePoint;
-  /** 検出がこの年を切れ目に挙げた行。それ以外は、相手が存在して重なりが続くときだけ引く。 */
+  /** 重なりの検出がこの年を区切りに挙げた行。それ以外は、相手が存在して重なりが続くときだけ引く。 */
   readonly slices: Set<Resolution>;
   nextSlice: TimePoint | null;
   followed: boolean;
 }
 
-/** 同じ面を削る行を年ごとに束ねる。追従で初めて錨ができた年も、その年の順番で検査する。 */
+/** 同じ面を削る行を年ごとにまとめる。追従で初めて歴史の錨ができた年も、その年の順番で検査する。 */
 function trimSchedule(
   state: DomainRoot,
   adjustId: FeatureId,
@@ -343,7 +343,7 @@ export function applyResolutionAt(
      * null。
      */
     stop: TimePoint | null = null,
-    /** 重なりの検出が挙げた次の切れ目（どちらかの面の形が次に変わる年）。無ければ null。 */
+    /** 重なりの検出が挙げた次の区切り（どちらかの面の形が次に変わる年）。無ければ null。 */
     nextSlice: TimePoint | null = null,
   ): Generator<void, DomainRoot | { readonly interior: DomainRoot } | undefined, void> {
     if (nextVertexId === undefined || nextRingId === undefined) return undefined;
@@ -460,9 +460,9 @@ export function applyResolutionAt(
     // 変えない。その年に面が存在しなければ却下する。
     const histories = reshapeInOwnHistory(bordered.histories, adjustId, time, withShapeOf(trimmed), bodies, calendar, 'overlapTrimmed');
     if (histories === undefined) return undefined;
-    // 東西の端をつないだ断片は、元の輪の切れ目を通らない。全部引いて確かめた並びを、追従による
-    // 移動の比較の元にする。途中で一周の輪や 2 つの輪になってからつながることもあるので、直前の形で
-    // なく、どの重なりも削っていない形と比べる。
+    // 東西の端をつないだ断片は、元の輪の切れ目を通らない。全部差し引いて確かめた並びを、追従による
+    // 移動の比較元にする。途中で一周の輪や 2 つの輪になってからつながることもあるので、直前の
+    // 形ではなく、どの重なりも削っていない形と比べる。
     const start = untrimmed ?? state;
     const raw = existingFeatureByIdAt(start, time, adjustId);
     const originals = new Map(raw?.kind === 'leaf' ? raw.shape.rings.map((ring) => [ring.id, ring]) : []);
@@ -543,7 +543,7 @@ export function applyResolutionAt(
       for (const { row, stopAt, corners } of plans) {
         const { resolution: choice, conflict: pair } = row;
         const slice = slices.has(choice);
-        // ほかの相手の切れ目でも、この年まで重なりが続く相手は削り直しに含める。
+        // ほかの相手の区切りでも、この年まで重なりが続く相手は削り直しに含める。
         if (!slice && !holdsAt(pair.time, time)) continue;
         const end = stopAt(adjustId, time);
         if (!slice && end !== null && compareTime(time, end, calendar) >= 0) continue;
@@ -1027,7 +1027,7 @@ function* coveredTogetherAt(
     yield;
     if (meets(area, kept.feature.id, kept.area)) others.push({ ...kept, deg2: proof?.keptDeg2[i] ?? 0 });
   }
-  /** `start` 番目から順に引いて、全部覆われるか。どの始め方でも必ず残ると分かれば `'left'`。 */
+  /** `start` 番目から順に差し引いて、全部覆われるかを確認する。どの始め方でも必ず残ると分かれば `'left'` を返す。 */
   const coveredFrom = function* (start: number): Generator<void, boolean | 'left', void> {
     let rest: TrialFace = { feature: adjust, store: vertices, area };
     const grouped = start === 0 ? yield* prepareGroupedLandCuts(area, others.map((kept) => kept.area)) : undefined;
@@ -1439,7 +1439,7 @@ function dropNewlyZeroAreaRings(
       [...zero].filter(([, key]) => !beforeKeys.has(key)).map(([ringId]) => ringId),
     );
     if (removed.size === 0) return;
-    // 落とすリングの下の穴・飛び地も一緒に落とす（親の無い穴を残さない）。
+    // 取り除くリングの下の穴・飛び地も一緒に取り除く（親の無い穴を残さない）。
     for (let grew = true; grew;) {
       grew = false;
       for (const ring of self.shape.rings) {
@@ -1525,7 +1525,7 @@ function shapeAndBoxOf(feature:LeafFeature,store:VertexStore):{shape:GeoMultiPol
   const shape=resolveLeafShape(feature.shape,store);
   let box:ShapeBox|undefined;
   if(shape!==undefined){
-    // 経度の継ぎ目をまたぐ面で外接矩形が地球規模にならないよう、連続の枠へ揃えて測る。
+    // 経度の継ぎ目をまたぐ面で外接矩形が地球規模にならないよう、連続した座標範囲へ揃えて測る。
     const aligned=alignMultiPolygon(shape,referenceLonForMultiPolygon(shape));
     let minLon=Infinity,maxLon=-Infinity,minLat=Infinity,maxLat=-Infinity;
     for(const poly of aligned)for(const ring of poly)for(const point of ring){

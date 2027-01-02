@@ -56,8 +56,8 @@ interface LookupEntry<T> {
 }
 
 /**
- * 参照で比べる root と、値で比べる time ごとに、`resolve` の結果を覚える。使われていないものから
- * 捨てる。
+ * 参照で比べる root と、値で比べる time ごとに、`resolve` の結果をキャッシュする。
+ * 使われていないものから破棄する。
  */
 function createLookupMemo<T>(
   resolve: (root: DomainProject, time: TimePoint) => T,
@@ -172,7 +172,7 @@ interface LeafHitIndex {
   readonly index: SpatialIndex<IndexedLeaf>;
 }
 
-/** 索引を探す矩形を広げる幅。丸めの誤差で、当たるものを漏らさないようにする。 */
+/** 索引を検索する矩形を広げる幅。丸め誤差で、当たるものを漏らさないようにする。 */
 const LEAF_BROAD_PHASE_EPS = 1e-9;
 
 /**
@@ -192,14 +192,14 @@ function resolveAlignedLeafShape(
 const alignPieces = (resolved: GeoMultiPolygon): GeoMultiPolygon =>
   resolved.map((polygon) => alignMultiPolygon([polygon])[0]!);
 
-/** 面を当たり判定に掛ける形へ解く。頂点が欠けた面と、輪郭を読めない面は undefined。 */
+/** 面を当たり判定用の形に変換する。頂点が欠けた面と、輪郭を読めない面は undefined。 */
 function leafBodyOf({ id, shape }: LeafFeature, vertices: VertexStore): LeafBody | undefined {
   const drawn = resolveDrawnLeafArea(shape, vertices);
   if (drawn === undefined) return undefined;
   return drawn.kind === 'world' ? { featureId: id, world: drawn.area } : { featureId: id, shape: alignedDisplay(drawn.area) };
 }
 
-// 同じ表示用の面を指す当たり判定と強調表示では、経度の位置合わせも繰り返さない。
+// 当たり判定と強調表示が同じ表示用の面を指すときは、経度の位置合わせも繰り返さない。
 const alignedDisplays = new WeakMap<GeoMultiPolygon, GeoMultiPolygon>();
 function alignedDisplay(area: GeoMultiPolygon): GeoMultiPolygon {
   const known = alignedDisplays.get(area);

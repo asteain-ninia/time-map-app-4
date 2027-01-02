@@ -82,7 +82,7 @@ export function minimumGridZoom(metrics: GridMetrics, region: WorldRect): number
   return Math.max(metrics.width / (region.east - region.west), metrics.height / (region.north - region.south)) * 1.1;
 }
 
-/** 最初の倍率で格子を世界へ固定。以後、カメラを動かしてもこの座標は変えない。 */
+/** 最初の倍率で格子を世界へ固定する。以後、カメラを動かしてもこの座標は変えない。 */
 export function fixedGrid(metrics: GridMetrics, region: WorldRect, zoom: number): GridCell[][] {
   if (!(zoom >= minimumGridZoom(metrics, region))) throw new Error('格子を空き領域に入れる倍率に達していません');
   const centre = centreOf(region);
@@ -98,7 +98,7 @@ export function fixedGrid(metrics: GridMetrics, region: WorldRect, zoom: number)
   );
 }
 
-/** 現在のカメラに固定された世界セルを写す。倍率の変化も、半径も、同じ式で写す。 */
+/** 固定された世界セルを、現在のカメラへ投影する。倍率の変化も半径も同じ式で計算する。 */
 export function projectGridCell(
   cell: Pick<GridCell, 'centre' | 'halfDeg'>,
   camera: { readonly zoom: number; readonly centerLon: number; readonly centerLat: number },

@@ -440,8 +440,8 @@ export interface LaneLabelSlot {
 }
 
 /**
- * 名前を置ける所を返す。`markHalfPx` は印の幅の半分、`rightLimitPx` は置いてよい右端（省けば軸の
- * 右端）。
+ * 名前を置ける所を返す。`markHalfPx` は印の幅の半分、`rightLimitPx` は置いてよい右端（省略すれば
+ * 軸の右端）。
  */
 export function laneLabelSlots(
   source: AnchorLaneSource,
@@ -454,7 +454,7 @@ export function laneLabelSlots(
   const width = view.pixelLength;
   if (starts.length === 0 || width <= 0 || viewSpanDays(view) <= 0) return out;
   const right = Math.min(width, rightLimitPx);
-  // 表示範囲の左の外に始まって、帯が中へ掛かっている錨も含める（直前の 1 本）。
+  // 表示範囲の左外側から始まり、帯が表示範囲にかかっている錨も含める（直前の 1 本）。
   const first = Math.max(0, lowerBound(starts, view.min as number) - 1);
   const last = lowerBound(starts, view.max as number) - 1;
   const runs = source.runs;

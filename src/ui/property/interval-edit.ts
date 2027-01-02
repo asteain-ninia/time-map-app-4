@@ -55,7 +55,7 @@ export function buildEndHereIntent(
   return { featureId, anchorId, op: ANCHOR_INTERVAL_OP.EndHere, at, ...(endsWithChildren === undefined ? {} : { endsWithChildren }) };
 }
 
-/** 「この年で終了する」を断る理由を、ボタンとメニューで言う無効の理由に写す。 */
+/** 「この年で終了する」を拒否する理由を、ボタンとメニューに表示する無効の理由に変換する。 */
 export const END_HERE_DISABLE_REASON = {
   endNotAfterStart: DISABLE_REASON.EndHereAtRunStart,
   endHereNoSurvivingPeriod: DISABLE_REASON.EndHereNoSurvivingPeriod,
@@ -90,7 +90,8 @@ export function endHereTargetOf(
     const r = resolveAt(series, at, calendar);
     if (r.kind === 'present') return { kind: 'present', entry: r.entry };
   }
-  // 断りの文の年は、存在する区間から引く（最初に存在する年より前なら、その年を言う）。
+  // 拒否の文言に使う年は、存在する区間から取得する（最初に存在する年より前なら、その年を
+  // 表示する）。
   const status = existenceStatusAt(liveExistenceIndex(root, calendar), featureId, at);
   const notYet = status.kind === 'not-yet' ? absentStateText(status) : null;
   return {

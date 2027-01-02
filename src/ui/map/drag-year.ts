@@ -11,7 +11,7 @@ export const DRAG_CANCEL_CAUSE = {
   Time: 'time',
   /** ファイルを開いた、または新規作成した。 */
   Project: 'project',
-  /** ファイルの読み込みが始まった。離すと、もう替わるプロジェクトへ書いてしまう。 */
+  /** ファイルの読み込みが始まった。離すと、これから切り替わるプロジェクトに書き込んでしまう。 */
   LoadStarted: 'load-started',
   /** 元に戻す操作などでプロジェクトの内容が変わった。 */
   Document: 'document',

@@ -16,15 +16,15 @@ export interface ColorClaim {
   readonly layer: FeatureId | undefined;
 }
 
-/** 上位領域が存在する直轄領のうち、利用者の色の印が無いものは、上位領域の色に従う。 */
+/** 上位領域が存在する直轄領のうち、利用者による色の指定が無いものは、上位領域の色に従う。 */
 export function siblingColorId(leaf: LeafFeature, parent: FeatureId | undefined): FeatureId {
   return parent !== undefined && isDirectDomainLeaf(leaf) && leaf.directDomainColorByUser !== true ? parent : leaf.id;
 }
 
 /**
- * ある年の各土地の頂点に、どの色が触れるかを返す。土地から最上位まで上位領域をたどり、たどった地物
- * それぞれの色を、その地物の上位領域の中の色として数える。直轄領を持つ集約地物の色は、下位領域の
- * 制約にもなる。たどる途中で循環していれば、土地自身の色だけを数える。
+ * ある年の各末端地物の頂点に、どの色が触れるかを返す。末端地物から最上位まで上位領域をたどり、
+ * たどった各地物の色を、その地物の上位領域内の色として数える。直轄領を持つ集約地物の色は、
+ * 下位領域の制約にもなる。たどる途中で循環していれば、末端地物自身の色だけを数える。
  */
 function claimReader(features: readonly Feature[]): (leaf: LeafFeature) => readonly ColorClaim[] {
   const byId = new Map(features.map((f) => [f.id, f] as const));

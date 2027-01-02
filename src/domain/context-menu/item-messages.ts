@@ -1,5 +1,5 @@
-// 右クリックメニューの項目の名前と、無効にする理由の文。`items.ts` が引く。`messages.ts` は
-// `items.ts` を読み込むので、そこへ置くと読み込みが輪になる。この表は何も読み込まない。
+// 右クリックメニューの項目の名前と、無効にする理由の文。`items.ts` が参照する。`messages.ts` は
+// `items.ts` を読み込むので、そこへ置くと循環参照になる。この表は何も読み込まない。
 
 export const CONTEXT_MENU_ITEM_MESSAGES = {
   // プロパティパネルの削除のボタンと同じことを言う。
@@ -9,7 +9,7 @@ export const CONTEXT_MENU_ITEM_MESSAGES = {
   createAnchorHere: 'この年に歴史の錨を作成',
   /**
    * 年の途中の時点（「1200年7月1日」）を見ているとき。同じ年のほかの歴史の錨と取り違えない
-   * 言い方にする。
+   * 表記にする。
    */
   createAnchorOn: (at: string): string => `${at}に歴史の錨を作成`,
   unshare: '共有解除',

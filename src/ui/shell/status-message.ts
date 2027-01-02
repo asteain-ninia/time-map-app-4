@@ -17,8 +17,8 @@ export function stageDraftDiscardMoveTrailer(
 }
 
 /**
- * 時刻の移動の知らせに続ける文の鍵。粒度の違う同じ時刻（1500 年と 1500 年 1 月 1
- * 日）は同じ鍵になる。
+ * 時刻の移動の知らせに続ける文のキー。粒度の違う同じ時刻（1500 年と 1500 年 1 月 1日）は同じ
+ * キーになる。
  */
 export function moveTrailerKey(t: TimePoint): string {
   const month = t.granularity === 'year' ? 1 : t.month;
@@ -146,7 +146,7 @@ export class StatusMessageStore {
   }
 
   /**
-   * 時刻 `key` への移動の知らせに続ける文を預かる。`stillTrue` は、出すときにまだ成り立つかを
+   * 時刻 `key` への移動の知らせに続ける文を保持する。`stillTrue` は、表示するときにまだ成り立つかを
    * 確かめる。
    */
   stageMoveTrailer(key: string, text: string, stillTrue: () => boolean = () => true): void {

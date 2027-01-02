@@ -196,7 +196,7 @@ export function confirmShape(session: AddSession): ConfirmResult {
         rejection: { kind: SHAPE_REJECT.NoArea },
       };
     }
-    // 幅が 360 度を超えて、1 周ずらした自分と重なる形も、自分と交わるとみなす。
+    // 幅が 360 度を超えて、1 周ずらした自身と重なる形も、自己交差とみなす。
     if (ringSelfIntersects(ring, saved) || ringOverlapsOwnWorldTurn(ring)) {
       return {
         status: CONFIRM_STATUS.Rejected,

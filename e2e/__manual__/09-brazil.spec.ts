@@ -232,7 +232,8 @@ recordScenario(SAMPLE_ID, {
     const df = featureNamed(saved, CAPITAL_MOVED, NEW_FEATURES.federalDistrict.name);
     const ms = featureNamed(saved, MS_SPLIT, NEW_FEATURES.matoGrossoDoSul.name);
     const to = featureNamed(saved, TO_SPLIT, NEW_FEATURES.tocantins.name);
-    // データ整合性チェックの食い違い 0 ほか（形の検査は、同じ座標に別の頂点があっても落とす）。
+    // データ整合性チェックの食い違い 0 件ほか（形の検査では、同じ座標に別の頂点があっても
+    // 失敗する）。
     expectSampleFileClean(report);
     // 新しい地物の始まりの年・種別・上位領域。
     for (const [f, year, value] of [

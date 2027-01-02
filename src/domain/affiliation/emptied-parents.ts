@@ -232,7 +232,7 @@ export function recordsWithMovedParents(
     const history = index >= 0 ? out[index] : undefined;
     if (history === undefined) continue;
     const range: TimeInterval = { start: at, end: plan.stopsAt };
-    // 確定の年の割り目は、ユーザーが所属を変えた年の記録。止まる年の割り目は、引き継ぎを止めるためのもの。
+    // 確定の年の分割点は、ユーザーが所属を変えた年の記録。止まる年の分割点は、引き継ぎを止めるためのもの。
     const fromAt = splitSeriesAt(history.series, plan.targetId, at, calendar, 'userEdit');
     const series = plan.stopsAt === null ? fromAt : splitSeriesAt(fromAt, plan.targetId, plan.stopsAt, calendar, 'affiliationRewritten');
     let changed = false;

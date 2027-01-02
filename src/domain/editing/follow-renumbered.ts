@@ -74,7 +74,7 @@ const placeKey = ({ id, coordinate }: Vertex): string => `${id}|${samePointKey(c
  */
 interface Holder { readonly id: VertexId; readonly face: LeafFeature; readonly was: ReadonlySet<VertexId>; readonly spans: readonly TimeInterval[] }
 
-/** この確定で面情報に入った頂点と、その位置に入った最初の年と、入った面情報の全部。 */
+/** この確定で面情報に入った頂点と、その位置に入った最初の年と、入ったすべての面情報。 */
 interface Entered { readonly body: Vertex; readonly since: TimePoint; readonly holders: readonly Holder[] }
 
 /**
@@ -126,7 +126,7 @@ function enteredIn(history: FeatureHistory, old: FeatureHistory | undefined, ids
 
 /**
  * `entered` の頂点と位置（{@link placeKey}）ごとの、番号が替わる年の並び。替わらないものは
- * 入らない。
+ * 含めない。
  */
 function renumberedOver(
   before: readonly FeatureHistory[],

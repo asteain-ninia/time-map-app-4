@@ -163,7 +163,7 @@ export type AnchorDeleteOutcome =
   | {
       readonly kind: 'previous-continues';
       readonly endChange: { readonly before: TimePoint | null; readonly after: TimePoint | null } | null;
-      /** 消す記録に打たれていた終わりを、1 つ前の記録がそのまま引き継いだ。 */
+      /** 削除する記録に設定されていた終わりを、1 つ前の記録がそのまま引き継いだ。 */
       readonly keptEnd: TimePoint | null;
       readonly staysAggregate?: true;
     }
@@ -201,7 +201,7 @@ export function anchorDeleteOutcomeAcross(
       beforeEnd === null || now.endsAt === null
         ? beforeEnd === now.endsAt
         : compare(beforeEnd, now.endsAt, calendar) === 0;
-    // 消す錨そのものに打たれていた終わり（次の錨で区切られていただけなら null）。
+    // 削除する歴史の錨そのものに設定されていた終わり（次の歴史の錨で区切られていただけなら null）。
     const ownEnd = ownEntries.find((e) => compare(e.start, deletedStart, calendar) === 0)?.end ?? null;
     const kept =
       ownEnd !== null && now.endsAt !== null && compare(ownEnd, now.endsAt, calendar) === 0 ? now.endsAt : null;
@@ -234,7 +234,8 @@ export function anchorDeleteOutcomeAcross(
     }
     if (now.kind === 'not-yet') {
       if (cause !== null) return { kind: 'absent-by-reading', cause, reappearsAt: now.startsAt };
-      // 「最初の記録なので」と言えるのは、消す錨より前に、この地物を載せた錨が無いときだけ。
+      // 「最初の記録なので」と表示できるのは、削除する歴史の錨より前に、この地物を含む歴史の錨が
+      // 無いときだけ。
       const earlier = ownEntries.some(
         (e) =>
           compare(e.start, deletedStart, calendar) < 0 && e.anchor.snapshot.features.some((f) => f.id === featureId),
