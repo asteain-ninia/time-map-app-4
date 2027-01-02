@@ -201,7 +201,7 @@ interface YearSlices {
   readonly recorded: Slice;
 }
 
-/** その年の 2 つの断面を組む（読み込みの検査と保存の前の確認が通る 1 本）。 */
+/** その年の 2 つのスナップショットを組み立てる（読み込みの検査と保存前の確認で共通に使う）。 */
 function slicesAt(histories: readonly FeatureHistory[], atTime: TimePoint, calendar: Calendar): YearSlices {
   // 同じ持ち主の歴史が 2 本あるときは、先の 1 本だけを見る。画面と確定も先の 1 本を使い、
   // 修復でも先の 1 本が残る。

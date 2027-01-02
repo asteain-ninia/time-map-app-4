@@ -31,8 +31,8 @@ async function armKnife(page: Page): Promise<void> {
 }
 
 /**
- * `M`/`L` の座標の組を全部取り出す（`pathFor` が出すのはこの 2 つだけ）。JS は絶対値が 1e-6 より小さい数を
- * `-1e-7` のように書くので、指数の表記も受けないと `-1` と読み違える。
+ * `M`/`L` の座標の組をすべて取り出す（`pathFor` が出力するのはこの 2 つだけ）。JS は絶対値が 1e-6 より
+ * 小さい数を`-1e-7` のように出力するため、指数表記にも対応しないと `-1` と誤読する。
  */
 const NUM = String.raw`-?[\d.]+(?:[eE][-+]?\d+)?`;
 
@@ -48,9 +48,9 @@ function pathYs(d: string): number[] {
 }
 
 /**
- * 計算済みの CSS の transform が、要素を上下に反転しているか。`style.transform` はインラインの指定しか見えず、
- * knife.css に足された反転を見逃すので、計算済みの行列の縦の倍率を見る（`matrix(a,b,c,d,e,f)` は d、
- * `matrix3d(...)` は index 5）。
+ * 計算済みの CSS の transform が、要素を上下に反転しているかを判定する。`style.transform` はインラインの
+ * 指定しか取得できず、knife.css に追加された反転を見逃すため、計算済みの行列の縦の倍率を確認する
+ * （`matrix(a,b,c,d,e,f)` は d、`matrix3d(...)` は index 5）。
  */
 function isVerticallyFlipped(computedTransform: string): boolean {
   const t = computedTransform.trim();

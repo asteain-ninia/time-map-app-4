@@ -1,6 +1,7 @@
-// 本物のドラッグで地図が動き、本物のホイールで拡大・縮小することを確かめる。押して動かして離しても落ちないことを
-// 見るだけでは、入力がカメラにつながっていなくても通る。カメラの観測値（map-input-layer の
-// data-pan-x / data-pan-y / data-zoom）が、`mouse.down → move → up` と `mouse.wheel` で変わることを見る。
+// 実際のドラッグで地図が移動し、実際のホイール操作で拡大・縮小することを確認する。押下・移動・解放で
+// エラーにならないことを確認するだけでは、入力がカメラに連動していなくてもテストが通ってしまう。カメラの観測値
+// （map-input-layer のdata-pan-x / data-pan-y / data-zoom）が、`mouse.down → move → up` と `mouse.wheel` で
+// 変化することを確認する。
 
 import { test, expect } from '@playwright/test';
 

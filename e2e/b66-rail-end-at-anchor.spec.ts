@@ -48,7 +48,8 @@ test.describe('B66 — 時間軸の錨の右クリックで、その錨の年に
       await selectRow(page, PARENT_NAME, PARENT_ID);
       const before = await projectStats(page);
 
-      // 項目名は素性欄のボタンと同じ言い方で、錨の年（いま見ている 1500 年ではない）を言う。
+      // 項目名は素性欄のボタンと同じ表現で、歴史の錨の年（いま見ている 1500 年ではない）を
+      // 表示する。
       let item = await endItemOnMark(page, 1, 2);
       await expect(item).toHaveText(PROPERTY_STRINGS.endHereLabel('1200年'));
       await expect(item).toBeEnabled();
@@ -135,7 +136,7 @@ test.describe('B66 — 時間軸の錨の右クリックで、その錨の年に
       await enterEditMode(page);
       await jumpToYear(page, 1500);
 
-      // ① 錨の年に現れたばかりの錨（最初の錨）: そこで終わらせると何も残らない。
+      // ① 歴史の錨の年に現れたばかりの錨（最初の錨）: そこで終わらせると何も残らない。
       await selectRow(page, PARENT_NAME, PARENT_ID);
       let item = await endItemOnMark(page, 0, 2);
       await expect(item).toBeDisabled();

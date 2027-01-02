@@ -190,7 +190,7 @@ export const PROPERTY_STRINGS = {
   endHereGoneWhileAsking: (at: string): string =>
     `${at}にはこの地物が存在しないため、終了処理を中止しました。`,
   draftDiscardKeep: '元の場所に戻る',
-  /** 打っていた地物が戻り先の時点に存在しないとき、［元の場所に戻る］を押せなくする理由。 */
+  /** 入力していた地物が戻り先の時点に存在しないとき、［元の場所に戻る］を無効にする理由。 */
   draftDiscardKeepUnavailable:
     '入力していた地物は、その時点には存在しないため、元の場所に戻って入力を続けられません。入力中の内容を破棄してください。',
   draftDiscardKeepRecordGone:

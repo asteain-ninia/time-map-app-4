@@ -195,7 +195,7 @@ export function useRailView<S>(
   };
 }
 
-/** 位置から出した時刻は年に丸める。1px が数年に当たるので、月日に意味が無い。 */
+/** 位置から求めた時刻は年に丸める。1px が数年に当たるため、月日に意味はない。 */
 function roundToYear(day: number, calendar: Calendar): TimePoint {
   const complete = denormalize(Math.round(day) as Normalized, calendar);
   return timePointYear(complete.year);

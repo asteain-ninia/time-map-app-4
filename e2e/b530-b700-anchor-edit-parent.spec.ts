@@ -1,4 +1,4 @@
-// 錨編集: 解散後の直轄領の所属、写した区間の外にある上位領域の錨を残す。
+// 歴史の錨の編集: 解散後の直轄領の所属、コピーした区間の外にある上位領域の歴史の錨を残す。
 import { expect, test, type Page } from '@playwright/test';
 
 import { createColorInfo } from '../src/domain/attributes';

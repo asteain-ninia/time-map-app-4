@@ -72,8 +72,8 @@ test.describe('G-10: 背景地図の縦横比', () => {
       const image = first['assets/basemap.img'];
       expect(image).toBeDefined();
 
-      // 画像の中身を見る: 元の絵は横の真ん中（左右 50px ずつ
-      // ずらした位置）にそのまま載り、左上の赤い印も向きも保たれ、足した余白は透明。
+      // 画像の中身を確認する: 元の絵は横方向の中央（左右 50px ずつずらした位置）にそのまま
+      // 配置され、左上の赤い印と向きも保たれる。追加した余白は透明。
       const RED = [255, 0, 0, 255];
       const BLUE = [0x33, 0x66, 0xaa, 255];
       const sample = await samplePng(page, image!, [

@@ -98,9 +98,9 @@ function expectFlat(saved: Map<string, SavedFeature>, parentId: string, childNam
 
 test.describe('B116 — 面の保存で「描きかけを捨てますか」の板を出さない', () => {
   // 保存は選択を新しい面へ移す。その 1 回の描画だけ「選択は新しい面、下書きはまだある」状態に見えてダイアログが
-  // 開き、次の描画で閉じる形になると、保存のたびに 40〜50ms、キーボード操作の対象がダイアログになり、直後の
-  // Ctrl+S を受け付けない。単体テストの環境では 2 つの更新が 1 回にまとまって再現しないので（教訓 5.41）、
-  // 実アプリでダイアログの出現を数える。
+  // 開き、次の描画で閉じると、保存のたびに 40〜50ms のあいだキーボード操作の対象がダイアログになる。その結果、
+  // 直後の Ctrl+S を受け付けない。単体テストの環境では 2 つの更新が 1 回にまとまって再現しないので（教訓
+  // 5.41）、実アプリでダイアログの出現を数える。
   test('保存を 3 回しても板は 1 度も DOM に現れず、持ち主は modal にならない', async () => {
     const { app, page } = await launchApp();
     try {
@@ -121,7 +121,7 @@ test.describe('B116 — 面の保存で「描きかけを捨てますか」の�
       expect(parentId).not.toBe('');
       await drawChild(page, { x: cx + 10, y: cy - 70, half: 30 }, '子1');
       await drawChild(page, { x: cx + 110, y: cy - 70, half: 30 }, '子2');
-      // 板は畳まれたあとの描画より遅れて報せるので、落ち着くまで見張りを動かしておく。
+      // ダイアログは閉じたあとの描画より遅れて通知されるため、落ち着くまで監視を続けておく。
       await page.waitForTimeout(200);
       const seen = await page.evaluate(() => (window as unknown as { __b116: { boards: number; modalOwner: number } }).__b116);
       expect(seen).toEqual({ boards: 0, modalOwner: 0 });
@@ -148,7 +148,7 @@ test.describe('B39 — 面の中に子を描くと、確定でその場で平ら
       expect(await drawChild(page, { x: cx + 10, y: cy - 70, half: 30 }, '子1')).toBe(parentId);
       // B589: 深さ 0 のまま子を追加すると、選択を外した後の表示を知らせる。
       await expect(page.getByTestId('statusbar-result')).toContainText('選択を外すと下位領域は見えなくなります。地図の上にある「深さ」を 1 にすると常に表示されます。');
-      // 1 人目の確定で、親は形を持つ末端ではなくなる（直轄領が残りの土地を持つ）。
+      // 1 つ目の確定で、親は形を持つ末端地物ではなくなる（直轄領が残りの土地を持つ）。
       expect((await leafReport(page, { names: ['親'] })).entries).toHaveLength(0);
       expect((await leafReport(page, { names: ['親 直轄領'] })).entries).toHaveLength(1);
       expect(await drawChild(page, { x: cx + 110, y: cy - 70, half: 30 }, '子2')).toBe(parentId);

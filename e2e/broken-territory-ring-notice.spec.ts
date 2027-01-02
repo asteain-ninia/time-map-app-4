@@ -1,4 +1,4 @@
-// B323: 本物のZIP読み込みから状態行。修復されない輪を保存済みの座標のまま開く。
+// B323: 実際の ZIP 読み込みから状態行まで。修復されない輪を保存済みの座標のまま開く。
 import { expect,test } from '@playwright/test';
 import { createBasicAttributes,createColorInfo } from '../src/domain/attributes';
 import { history,leafTile } from '../src/domain/deletion/fixtures';

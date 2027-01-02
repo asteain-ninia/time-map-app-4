@@ -273,7 +273,8 @@ recordScenario(SAMPLE_ID, {
     // 残ったのは北の片（新しい地物の南の片は、分割の線より南）。
     const southRing = ringsOf(saved, SPLIT, south)[0]!;
     expect(southRing.reduce((s, p) => s + p[1], 0) / southRing.length, '南の片の頂点の緯度の平均').toBeLessThan(28.53);
-    // 切り口: クウェートと南の片が共有する頂点は、どれも北緯 28.52〜28.54 度にあり、協定の点を結ぶ線のそば。
+    // 切り口: クウェートと南側の領域が共有する頂点は、いずれも北緯 28.52〜28.54 度にあり、協定の点を結ぶ線の
+    // 近くにある。
     if (kuwaitAfterFeature.kind !== FEATURE_KIND.Leaf || south.kind !== FEATURE_KIND.Leaf) throw new Error('面ではない');
     const southIds = new Set(south.shape.rings.flatMap((r) => r.vertexIds));
     const seamIds = [...new Set(kuwaitAfterFeature.shape.rings.flatMap((r) => r.vertexIds).filter((id) => southIds.has(id)))];

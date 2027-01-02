@@ -98,7 +98,7 @@ async function toRejected(save: () => Promise<void> = () => click('add-save')): 
   await expect(phase()).toHaveAttribute('data-phase', 'rejected');
 }
 
-/** ボタンに焦点を置いて Enter を押し続ける（2 打目からは OS の繰り返しと同じ合図になる）。 */
+/** ボタンにフォーカスを当てて Enter キーを押し続ける（2 回目からは OS のキーリピートと同じ入力になる）。 */
 async function holdEnterOn(id: string): Promise<void> {
   await page.getByTestId(id).focus();
   for (let i = 0; i < 15; i += 1) {
@@ -141,7 +141,8 @@ for (const { label, draw, count, points } of [
   // 無効なボタンにも吹き出しで理由が出ることを、実際にマウスを乗せて見る。
   await redo.hover();
   await expect(menu.getByTestId('tooltip-bubble').filter({ hasText: STATUS_STRINGS.redoWhileDrawing })).toBeVisible();
-  // locator.click() は無効なボタンを待ち続ける。実マウスでその場所を押し、確認が出ないことを確かめる。
+  // locator.click() は無効なボタンを待ち続ける。実際のマウス操作でその位置をクリックし、確認が
+  // 表示されないことを確かめる。
   const box = (await redo.boundingBox())!;
   await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
   await expect(modals()).toHaveCount(0);

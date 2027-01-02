@@ -168,7 +168,8 @@ test.describe('B140 — 重なりの板で、名前を語の途中で折らな�
 
       const dialog = page.getByTestId('conflict-dialog');
       await expect(dialog).toBeVisible();
-      // 板は既定の窓で出し、そのまま 800×600 へ縮める（地図の座標は既定の窓で合わせてある）。
+      // 画面は既定のウィンドウで出し、そのまま 800×600 へ縮める（地図の座標は既定のウィンドウで
+      // 合わせてある）。
       await resizeWindow(app, page, 800, 600);
       const broken = await page.getByTestId('conflict-row-features').evaluateAll((rows) => {
         const out: string[] = [];

@@ -17,7 +17,7 @@ test('測量: 始点の受け付け直後の Ctrl+Z は地物の履歴へ届か�
     await expect(redo).toHaveText('0');
     await expect(next).toContainText(SURVEY_STRINGS.nextStepIdle);
 
-    // 始点が受け付けられたことを案内の更新で見て、その場で鍵盤へ送り込む。
+    // 始点が受け付けられたことを案内表示の更新で確認し、その場でキーボード入力を送る。
     await undoWhenTextAppears(next, SURVEY_STRINGS.guideAwaitingEnd);
     await page.mouse.click(cx, cy);
     await expect(next).toHaveAttribute('data-accepted-point', '1');
@@ -35,7 +35,7 @@ test('測量: 始点の受け付け直後の Ctrl+Z は地物の履歴へ届か�
     await page.keyboard.press('Control+y');
     await expect(redo).toHaveText('0');
 
-    // 二点目で線を確定しても大域の履歴を作らず、道具を離れても線は残る。
+    // 2 点目で線を確定しても全体の履歴を作らず、ツールを離れても線は残る。
     await page.mouse.click(cx, cy);
     await page.mouse.click(cx + 40, cy + 30);
     await expect(page.getByTestId('survey-line-count')).toHaveText('1');

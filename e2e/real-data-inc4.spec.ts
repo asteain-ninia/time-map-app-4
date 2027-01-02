@@ -67,7 +67,8 @@ test.describe('実データ（デーレ界）の地物一覧・同名地物・�
       // 「〈デーレ共和国〉」になり、区別できない。
       const qualifiers = await collectQualifiers(page);
       expect(qualifiers.size).toBe(QUESTION_STATE_COUNT);
-      // 段が 3 段目（通し番号と座標）まで上がっている証: 方位の文字が入っている。
+      // 段階が 3 段目（通し番号と座標）まで進んでいる証拠として、方位の文字が入っていることを
+      // 確認する。
       for (const q of qualifiers) {
         expect(q).toMatch(/[北南]\d/);
       }

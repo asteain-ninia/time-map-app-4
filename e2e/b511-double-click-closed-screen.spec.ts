@@ -56,7 +56,7 @@ test.afterEach(async () => {
 const click = (id: string): Promise<void> => page.getByTestId(id).click();
 const modals = (): Locator => page.locator('[aria-modal="true"]');
 
-/** 面 b と、集約地物 w（下位領域 e）。`overlapping` なら b に重なる面 c も居て、開くと修復を聞かれる。 */
+/** 面 b と、集約地物 w（下位領域 e）。`overlapping` なら b に重なる面 c もあり、開くと修復の確認が表示される。 */
 function writeProject(overlapping = false): string {
   const b = leafTile('b', -40, -20, 30, 40);
   const e = leafTile('e', 10, -20, 30, 40, 'w');
@@ -150,7 +150,7 @@ async function saveLowerMaxYear(): Promise<void> {
 
 const TYPES = ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click', 'dblclick'] as const;
 
-/** 部品の上でダブルクリックし、文書へ届いた合図を「種類→届いた先」で返す。 */
+/** 要素の上でダブルクリックし、文書に届いたイベントを「種類→届いた先」で返す。 */
 async function doubleClick(target: Locator, at?: { readonly x: number; readonly y: number }): Promise<readonly string[]> {
   const box = (await target.boundingBox())!;
   const x = box.x + (at?.x ?? box.width / 2);
@@ -177,7 +177,7 @@ function expectOnlyFirstPress(log: readonly string[]): void {
     .toEqual(['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click']);
 }
 
-/** 画面ごとの出し方と、押すと閉じる所。`leaves` は、閉じた後に残る（次に出る）画面の数。 */
+/** 画面ごとの表示方法と、クリックすると閉じる箇所。`leaves` は、閉じた後に残る（次に出る）画面の数。 */
 const SCREENS: readonly {
   readonly name: string;
   readonly open: () => Promise<void>;

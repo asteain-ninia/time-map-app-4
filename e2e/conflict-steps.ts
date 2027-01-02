@@ -17,7 +17,7 @@ export async function closeGuideIfShown(page: Page): Promise<void> {
   await expect(guide).toHaveCount(0);
 }
 
-/** 重なりの行で、残す面を名前で選ぶ（名前は検査が描いた面のデータで、画面の文言ではない）。 */
+/** 重なりの行で、残す面を名前で選ぶ（名前はテストで作成した面のデータであり、画面の文言ではない）。 */
 export async function keepFace(row: Locator, name: string): Promise<void> {
   await row.getByRole('radio', { name: new RegExp(name) }).check();
 }

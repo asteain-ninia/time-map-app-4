@@ -75,7 +75,7 @@ export async function saveExplorationSplit(page: Page, name: string, record: Rec
   return true;
 }
 
-/** 選択後の試し計算が終わるまで待つ。古い「出たら即押す、無効なら取り消す」経路は禁止。 */
+/** 選択後の試し計算が終わるまで待つ。古い「出たら即押す、無効なら取り消す」処理は使わない。 */
 export async function commitExplorationReparent(page: Page, record: RecordFinding): Promise<boolean> {
   // 背景が操作できる間に古い結果を消す。モーダルを開いてから状態行を押さない。
   await clearResult(page);

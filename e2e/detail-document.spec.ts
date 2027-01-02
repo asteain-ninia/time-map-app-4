@@ -50,8 +50,8 @@ test.describe('fr98 — 作業メモの編集（サイドバー編集面 + フ�
       const panelRef = panel.getByTestId('detail-panel-reference-name');
       await expect(panelRef).toHaveText('出界百科: 城');
 
-      // 追加のツールを選んだままだと全体のショートカットが止まり、Ctrl+Z が届かないので、「選択」へ戻す。詳細パネルは
-      // 選択に依らないので残る。
+      // 追加ツールを選択したままだと全体のショートカットが無効になり、Ctrl+Z が効かないため、「選択」に戻す。詳細
+      // パネルは選択状態に依存しないので表示されたままになる。
       await page.getByTestId('tool-edit.select').click();
 
       // --- Ctrl+Z: ONE undo unit — the committed memo reverts to absent. ---

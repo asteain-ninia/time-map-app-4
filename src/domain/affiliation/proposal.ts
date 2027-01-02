@@ -84,7 +84,7 @@ export interface AffiliationProposal {
    * 区別するために、直轄領の名前とは別に持つ。
    */
   readonly directDomainNameOverride?: string;
-  /** 形の無い期間の後に、また現れる記録へ所属を引き継ぐか。省略すると引き継ぐ。 */
+  /** 形のない期間の後に再び現れる記録へ所属を引き継ぐか。省略すると引き継ぐ。 */
   readonly carryAcrossAbsence?: CarryAcrossAbsence;
 }
 

@@ -364,7 +364,8 @@ describe('手直し 3 回目 — 途切れの定義・下位領域を全て失�
   });
 
   it('後ろの錨にだけ居る州は、終わらせた地物が再び存在する年からその下位領域になる', () => {
-    // P の 1000 年の錨には a、1700 年の錨には a と「1600 年に加わった州」x が居る（x は 1700 年の錨にだけ居る）。
+    // P の 1000 年の歴史の錨には a、1700 年の歴史の錨には a と「1600 年に加わった州」x が含まれている（x は 1700
+    // 年の歴史の錨にだけ含まれている）。
     const a = leafTile('a', 0, 0, 10, 10, 'P');
     const x = leafTile('x', 20, 0, 10, 10, 'P');
     const histories: readonly FeatureHistory[] = aligned([
@@ -627,7 +628,7 @@ function setEndAt(histories: readonly FeatureHistory[], id: string, atYear: numb
 }
 
 describe('editFeatureInterval — 終わらせた集約地物の終わりを外す・後ろへ延ばす（5 回目の 1-1）', () => {
-  /** 子 a・b を持つ agg を 1500 年で終わらせた形（a・b は 1500 年から最上位と読まれる。記録は指したまま）。 */
+  /** 子 a・b を持つ agg を 1500 年で終了させた状態（a・b は 1500 年から最上位とみなされる。記録上は指したまま）。 */
   function endedNested(): readonly FeatureHistory[] {
     const ended = endAt(nested(), 'agg', 1500);
     if (!ended.ok) throw new Error('rejected');
@@ -710,7 +711,7 @@ describe('editFeatureInterval — 終わらせた集約地物の終わりを外�
   });
 
   it('延ばした期間に戻せる子が 1 件も居なければ、延ばした期間の全部が末端地物になる（B74。前は断っていた）', () => {
-    // 終わらせた後に、a・b の 1500 年からの記録を無くした形（1500 年ちょうどからは居ない）。
+    // 終了させた後に、a・b の 1500 年からの記録をなくした状態（1500 年ちょうどからは存在しない）。
     const gone = endedNested().map((h) =>
       h.featureId === fid('a') || h.featureId === fid('b')
         ? { featureId: h.featureId, series: cutSeries(h.series, h.featureId, [{ start: y(1500), end: null }], calendar) }

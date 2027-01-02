@@ -32,7 +32,7 @@ export interface DirectDomainRefusal {
   readonly reason:
     /** 上位領域にする面か下位領域が、世界を一周する輪を持つ。 */
     | 'world-circling'
-    /** 残りを保存できる形に打ち直せない。確定すると面積が黙って変わる。 */
+    /** 残りを保存できる形に打ち直せない。確定すると、面積が通知なく変わる。 */
     | 'long-edge'
     /** 残りの面積が合わない。 */
     | 'remainder-mismatch'

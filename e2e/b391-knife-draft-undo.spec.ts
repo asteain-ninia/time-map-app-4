@@ -24,7 +24,7 @@ test('分割: 点が画面に出た直後の Ctrl+Z でも、地物の履歴は�
     await expect(page.getByTestId('statusbar-undo')).toContainText(STATUS_STRINGS.undoAvailablePrefix);
     await expect(count).toHaveText('0');
 
-    // 点を受け付けた DOM 更新を見たその場で押す。描画の後でホストへ報せると大域にも届く。
+    // 点が反映された DOM 更新を確認した直後に押す。描画後にホストへ通知すると全体にも届く。
     await undoWhenTextAppears(count, '1');
     await page.mouse.click(first.cx - 20, first.cy - 20);
     await expect(count).toHaveAttribute('data-accepted-point', '1');
@@ -33,7 +33,7 @@ test('分割: 点が画面に出た直後の Ctrl+Z でも、地物の履歴は�
     await expect(tool).toHaveAttribute('data-flow', held);
     await expect(owner).toHaveText('tool-drawing');
 
-    // 点が無いときは対象を保ったまま大域へ届く。道具を離れた後も大域へ届く。
+    // 点が無いときは対象を保ったまま全体へ届く。ツールを離れた後も全体へ届く。
     await page.keyboard.press('Control+z');
     await expect(redo).toHaveText('1');
     await expect(tool).toHaveAttribute('data-flow', held);

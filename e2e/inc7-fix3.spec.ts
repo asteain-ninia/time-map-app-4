@@ -76,7 +76,7 @@ test.describe('(a) 連邦の州を全部同じ年で終わらせると、後ろ�
       await pressEndHere(page, childName(0), childId(0));
       await expect(page.getByTestId('end-here-impact')).toHaveCount(0);
 
-      // 2 件目: 末端を終わらせるだけだが、連邦が下位領域を全て失うので、押す前に板が出る。
+      // 2 件目: 末端を終了させるだけだが、連邦が下位領域を全て失うので、押す前にダイアログが出る。
       await pressEndHere(page, childName(1), childId(1));
       await expect(page.getByTestId('end-here-impact-cascaded')).toContainText(FED);
       await expect(page.getByTestId('end-here-impact-cascaded')).toContainText('1400年');
@@ -97,7 +97,8 @@ test.describe('(a) 連邦の州を全部同じ年で終わらせると、後ろ�
       await expect(page.getByTestId('app-can-redo')).toHaveText('0');
       expect(await countListed(page, FED, 1400)).toBe(0);
 
-      // 保存の前の板も、開き直しの修復の板も出ない。連邦の 1200〜1400 年の記録は残る。
+      // 保存前のダイアログも、開き直し時の修復ダイアログも出ない。連邦の 1200〜1400 年の記録は
+      // 残る。
       await saveWithCtrlS(page);
       await expect(page.getByTestId('pre-save-dialog')).toHaveCount(0);
       expect(await reopenWithoutBoards(page, savePath)).toBe('loaded');

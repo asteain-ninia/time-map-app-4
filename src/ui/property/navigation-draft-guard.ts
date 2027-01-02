@@ -27,8 +27,8 @@ export function navigationDraftGuard(
     return false;
   };
   const ask: NavigationDraftGate['ask'] = ({ time, selection, anchorRow }, commit, onKept, replaceTime) => {
-    // 重なりの解決中は板が操作を覆う。先に頼まれた移動が後から届いた場合は、止めずに
-    // 計算の古い結果を破棄する既存の監視（B490）へ届かせる。
+    // 重なりの解決中は板が操作を覆う。先に要求された移動が後から届いた場合は、止めずに計算の古い
+    // 結果を破棄する既存の監視（B490）へ渡す。
     if (readPausedChange(store) !== null) return false;
     const probe = draftStatus.readSettingsDraftProbe();
     if (probe === null) return false;

@@ -12,7 +12,7 @@ import { formatTimePoint } from '../timeline/time-display';
 import { rangesText } from './direct-domain-inputs-impact';
 import { PROPERTY_STRINGS, PROPERTY_TEXT } from './messages';
 
-/** 確認の中身（見出し・グループ・断りの理由・ボタンの文）。行の無いグループは画面に出ない。 */
+/** 確認の内容（見出し・グループ・拒否の理由・ボタンの文言）。行のないグループは画面に表示しない。 */
 export interface DeleteImpactView {
   readonly title: string;
   readonly groups: readonly ImpactGroup[];
@@ -23,7 +23,7 @@ export interface DeleteImpactView {
   readonly note: string;
 }
 
-/** 名前の一覧を「A・B ほか n 件」に畳む（一覧が長すぎて読めなくならないように）。 */
+/** 一覧が長くなりすぎて読めなくなるのを防ぐため、名前の一覧を「A・B ほか n 件」の形式にまとめる。 */
 export function summarizeNames(
   names: readonly string[],
   head = 2,

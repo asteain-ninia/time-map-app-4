@@ -13,7 +13,7 @@ import { LONG_NAMES, WINDOW_SIZES } from './fixtures/window-fit';
 
 const NAMES = { 短い名前: '国', ...LONG_NAMES } as const;
 
-/** 中身の上限 520px と左右の余白 16px ずつ。中身が窓より高いときの、縦のスクロールバーの幅は数えない。 */
+/** 中身の上限 520px と左右の余白 16px ずつ。中身がウィンドウより高いときの、縦スクロールバーの幅は含めない。 */
 const MAX_WIDTH = 552;
 
 /** a と b の面を 1 枚ずつ持つファイル。`overlapping` なら重なり、開くと修復を聞かれる。 */

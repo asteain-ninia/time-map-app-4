@@ -234,7 +234,7 @@ describe('頂点が止まる年', () => {
       h('tooi', [rec(1300, ['x', 'y', 'z'])]),
     ];
     expect(vertexStop(histories, 'v', 1200)).toEqual({ at: '1400', causes: ['tonari:tonari@1400'] });
-    // 隣が現れた年からは、隣も「引いている地物」なので、隣の次の歴史の錨で止まる。
+    // 隣が現れた年からは、隣も「参照している地物」なので、隣の次の歴史の錨で止まる。
     expect(vertexStop(histories, 'v', 1400)).toEqual({ at: '1600', causes: ['tonari:tonari@1600'] });
     // 自分だけが参照する頂点は、その頂点を参照しない隣の歴史の錨では止まらない。
     expect(vertexStop(histories, 'a', 1200)).toBeNull();

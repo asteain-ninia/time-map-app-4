@@ -349,8 +349,8 @@ export function createExploration(shotPrefix: string) {
     if (vcText !== '4') record('add-vertex-drop', `expected 4 vertices, got ${vcText}`);
     const complete = page.getByTestId('add-complete');
     // 点が落ちたときは、確定できないのが正しい。この場面はわざと 3 枚の面を重ねるので、他の面の内側に頂点を置けない
-    // 決まり（FR-29）が角を 1 つ断ることがある。断られたら 3 点しか無く、［完了］は押せない。失敗にせず、記録して
-    // 先へ進む（上の `add-vertex-drop`）。
+    // 決まり（FR-29）により角の頂点を 1 つ置けないことがある。置けなかった場合は 3 点しか無く、［完了］は押せない。
+    // 失敗にせず、記録して先へ進む（上の `add-vertex-drop`）。
     if (!(await complete.isEnabled().catch(() => false))) {
       record('add-complete-disabled', `vertices=${vcText} のため確定できない（FR-29 の断りか）`);
       await page.keyboard.press('Escape').catch(() => undefined);

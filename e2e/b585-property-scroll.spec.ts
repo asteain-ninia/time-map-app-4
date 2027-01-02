@@ -37,7 +37,7 @@ async function twoFacesAt1450(page: Page): Promise<readonly [string, string]> {
   return [first, second];
 }
 
-/** 欄の中で、いま中身があふれてスクロールできる所の位置（入力欄そのものは除く）。 */
+/** 欄の中で、いま中身があふれてスクロールできる箇所のスクロール位置（入力欄そのものは除く）。 */
 async function scrollTops(page: Page): Promise<readonly number[]> {
   return page.getByTestId('sidebar-panel-properties').evaluate((panel) =>
     [...panel.querySelectorAll('*')]
@@ -124,7 +124,7 @@ test('B585: 1920×1080 では、名前から存続期間の行までがスクロ
       });
     console.log(`B585: 存続期間の値の書体は ${await fontsOf(page, '[data-testid="existence-value"]')}`);
     await expect.poll(hidden, { message: '名前から存続期間の行までのうち、欄の外へ出た高さ（px）' }).toBe(0);
-    // メイリオの無い PC では游ゴシックになり、行が高くなる。その書体でも入る。
+    // メイリオの無い PC では游ゴシックになり、行が高くなる。その書体でも収まる。
     const yuGothic = await page.addStyleTag({ content: '* { font-family: "Segoe UI", "Yu Gothic" !important; }' });
     await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
     await expect.poll(hidden, { message: '游ゴシックで、欄の外へ出た高さ（px）' }).toBe(0);

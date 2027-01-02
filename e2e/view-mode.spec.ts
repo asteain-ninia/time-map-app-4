@@ -146,9 +146,9 @@ test.describe('HB-4 — 鍵を「直せる」にすると道具が使えるよ�
 });
 
 test.describe('K-6 — 「読むだけ」では削除に手が届かない (N-03 の回帰)', () => {
-  // 「読むだけ」でも選択は残り、素性欄は地物を出したまま、値を変える入力と削除ボタンだけが無効になる（読むだけでも
-  // 選べる・読める・直せない）。部品の契約は src/ui/shell/view-only-gate.test.tsx の表と
-  // DeleteFeatureButton.test.tsx が見る。
+  // 「読むだけ」でも選択は残り、素性欄は地物を表示したまま、値を変える入力と削除ボタンだけが無効になる
+  // （読むだけでも選べる・読める・直せない）。部品の契約は src/ui/shell/view-only-gate.test.tsx の表と
+  // DeleteFeatureButton.test.tsx で確認している。
   test('読むだけでも選択と素性欄は残り、削除ボタンは出るが押せない', async () => {
     const { app, page } = await launchApp();
     try {
@@ -157,7 +157,8 @@ test.describe('K-6 — 「読むだけ」では削除に手が届かない (N-03
       await page.mouse.click(cx, cy);
       await expect(page.getByTestId('app-active-feature')).toHaveText(faceId);
 
-      // 「すべての年から削除」は、畳んだ節「取り返しのつかないこと」の中にある。節を開いてからボタンを見る。
+      // 「すべての年から削除」は、折りたたまれた節「取り返しのつかないこと」の中にある。節を開いてから
+      // ボタンを確認する。
       await page.getByTestId('sidebar-tab-properties').click();
       await openPropertySection(page, 'danger-zone');
       const deleteButton = page.getByTestId('delete-feature').getByRole('button');

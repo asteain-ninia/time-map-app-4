@@ -77,7 +77,7 @@ for (const kind of ['settings', 'unsaved'] as const) {
       await expect(board).toHaveCount(0);
       expect(await projectStats(page)).toEqual(before);
       if (kind === 'settings') {
-        // 普通のメニューは拒否する板とは違う。閉じた後の新しい操作だけが開く。
+        // 通常のメニューは、操作を拒否するダイアログとは異なる。閉じた後の新しい操作だけが開く。
         await page.getByTestId('menu-tools').click();
         await drop(page, page.getByTestId('menu-items-tools'), path);
       } else {

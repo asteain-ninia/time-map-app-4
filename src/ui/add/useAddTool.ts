@@ -353,7 +353,7 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
     (current: AddSession, raw: WorldCoordinate, suppressSnap: boolean, poleReach: number) => {
       const nearest = (at: WorldCoordinate) => suppressSnap || !toolCanShare(current.tool)
         ? null : (resolveProximity?.(at, current.tool) ?? null);
-      // 面の輪郭は、地図の端と外を押すと極の点になる。線と点は、地図の外を断る。
+      // 面の輪郭は、地図の端や外を押すと極の点になる。線と点は、地図の外への配置を受け付けない。
       const { point, near: proximity } = current.tool === ADD_TOOL_KIND.Face
         ? readOutlinePress(raw, poleReach, nearest)
         : { point: raw, near: nearest(raw) };

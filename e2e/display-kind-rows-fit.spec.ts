@@ -86,7 +86,7 @@ test('［表示］の板で、種別の行の名前とボタンが板の幅の�
       expect(row.nameLeft, `${row.testid} の名前の左端`).toBeGreaterThanOrEqual(measured.innerLeft);
       expect(row.nameWidth, `${row.testid} の名前の幅`).toBeGreaterThanOrEqual(MIN_NAME_WIDTH);
     }
-    // 板のどこにも横へはみ出す中身が無い（案内の文・点/線/面の欄・グリッドの欄も含む）。
+    // パネルのどこにも横方向にはみ出す要素がない（案内の文・点/線/面の欄・グリッドの欄も含む）。
     expect(measured.scrollWidth).toBeLessThanOrEqual(measured.clientWidth);
   } finally {
     await app.close();

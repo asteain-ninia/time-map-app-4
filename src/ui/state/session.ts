@@ -112,7 +112,7 @@ export const DEFAULT_SNAP_SETTINGS: SnapSettings = {
   tolerancePx: DEFAULT_SNAP_TOLERANCE_PX,
 };
 
-/** 許容値を有効な範囲へ収める。0 や NaN を通すと、吸着が黙って効かなくなる。 */
+/** 許容値を有効な範囲へ収める。0 や NaN を通すと、エラーにならずに吸着が効かなくなる。 */
 export function clampSnapTolerancePx(raw: number): number {
   if (!Number.isFinite(raw)) return DEFAULT_SNAP_TOLERANCE_PX;
   return Math.min(SNAP_TOLERANCE_MAX_PX, Math.max(SNAP_TOLERANCE_MIN_PX, Math.round(raw)));

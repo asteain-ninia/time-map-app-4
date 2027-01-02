@@ -64,8 +64,8 @@ test.describe('BUGHUNT R3-3 — deep-nest reparent-confirm / multi-hole exclave 
       // A. DEEP NEST (DEPTH=6) → REPARENT via the EXPLICIT 確定 BUTTON.
       const countBeforeNest = await checkParity(page, 'before-nest');
 
-      // 入れ子は、地図の大きさから置き場を決める。half=230 では下の道具の帯との隙間が約 2px しか無い。half=150 でも
-      // 6 段の全部が入る。
+      // 入れ子は、地図の大きさから配置場所を決める。half=230 では下部のツールバーとの隙間が約 2px しかない。
+      // half=150 でも 6 段すべてが入る。
       const DEPTH = 6;
       // 大きさは、地図に収まる最大まで縮める（下限を割ったら fitHalf が失敗する）。
       const nestHalf = fitHalf(b, 150, {

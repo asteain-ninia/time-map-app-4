@@ -54,7 +54,7 @@ export interface ImpactConfirmDialogProps {
   readonly note?: string | null;
   /** 任意の選択肢（ラジオ群）。無ければ確定／取消の 2 択だけ。 */
   readonly choices?: ImpactChoice;
-  /** 確定。選択肢があれば選んだ値を渡す（要らない呼び手は引数を無視できる）。 */
+  /** 確定。選択肢があれば選んだ値を渡す（不要な呼び出し元は引数を無視できる）。 */
   readonly onConfirm: (choice?: string) => void;
   readonly onCancel: () => void;
   /** ダイアログの開閉の通知。渡さないと、背後で Ctrl+Z や Delete が動く。 */

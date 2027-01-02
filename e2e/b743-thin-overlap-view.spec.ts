@@ -1,7 +1,8 @@
-// B743: 海岸線の頂点を 1 つ飛ばして湾を埋める面を描くと、飛ばした頂点の所で国の土地とごく細く重なる。
-// 重なりの解決の画面で、その重なりがどこにあってどれだけ細いかが分かること、普通の太さの重なりでは
-// 今までの見た目のままであること、重なりが何十件あっても小さい窓で［適用］［キャンセル］が押せることを
-// 確かめる。`B743_SHOT_DIR` を渡すと、画面の画像をそのフォルダへ書く（渡さなければ撮らない）。
+// B743: 海岸線の頂点を 1 つ飛ばして湾を埋める面を描くと、飛ばした頂点の箇所で国の土地とごく細く
+// 重なる。重なりの解決画面で、その重なりがどこにあってどれだけ細いかが分かることを確かめる。あわせて、
+// 普通の幅の重なりでは従来の見た目のままであること、重なりが何十件あっても小さいウィンドウで［適用］
+// ［キャンセル］が押せることも確かめる。`B743_SHOT_DIR` を渡すと、画面の画像をそのフォルダへ保存する
+// （渡さなければ撮らない）。
 
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
@@ -27,7 +28,7 @@ const SHOT_DIR = process.env['B743_SHOT_DIR'];
 const COUNTRY_NAME = '湾のある国';
 const BAY_NAME = '湾を埋めた面';
 
-/** 明るい塗りと暗い塗り。拡大図は地物の色で塗るので、両方で印と線が読めることを見る。 */
+/** 明るい塗りと暗い塗り。拡大図は地物の色で塗るので、両方で印と線が読めることを確認する。 */
 const FILLS = [
   { key: 'light', fill: '#f3e9c6' },
   { key: 'dark', fill: '#27364d' },
@@ -267,7 +268,7 @@ test.describe('重なりの解決の画面で、見えない細さの重なり�
       await expectButtonsReachable(page, 600);
       await page.getByTestId('conflict-dialog-scroll').evaluate((el) => { el.scrollTop = 0; });
       await shoot(page, 'many-800x600');
-      // 説明の全体は窓の高さに入らないので、説明の上端まで送った画面も撮る。
+      // 説明の全体はウィンドウの高さに収まらないので、説明の上端までスクロールした画面も撮る。
       await page.getByTestId('conflict-thin-caption').evaluate((el) => { el.scrollIntoView({ block: 'start' }); });
       await shoot(page, 'many-800x600-figure');
       // 一覧の行は、隣の行と重ならない。

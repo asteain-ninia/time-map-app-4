@@ -1,4 +1,4 @@
-// B523–525: Tab/Enter のブラウザ既定動作、閲覧ロック、12件を越えたコマンドを実機で固定する。
+// B523–525: Tab/Enter のブラウザ既定動作、閲覧ロック、12件を超えたコマンドの挙動を実機で確認する。
 import { expect, test } from '@playwright/test';
 import { history, leafTile } from '../src/domain/deletion/fixtures';
 import { LEDGER_STRINGS } from '../src/ui/discovery/strings';

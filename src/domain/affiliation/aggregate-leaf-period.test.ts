@@ -259,7 +259,7 @@ describe('B74-1 の 1・2: 開始年を前へ動かした期間は、下位領�
     expect(featureAt(after, 'a', -50)).toBeUndefined();
     expect(featureAt(after, 'b', -50)).toBeUndefined();
     expect(featureAt(after, 'a', 0)?.parentId).toBe(asFeatureId('F'));
-    // 0 年からは下位領域を持つ集約地物のまま。下位領域の無い区間は残らない。
+    // 0 年からは下位領域を持つ集約地物のまま。下位領域のない区間は残らない。
     expect(emptyAggregateIntervals(after, asFeatureId('F'), calendar)).toEqual([]);
     expect(issues(after)).toEqual([]);
     // 一緒に終わるもの・戻した下位領域は無い。
@@ -301,7 +301,10 @@ describe('B74-1 の 3〜5: 終わりを後ろへ延ばした期間（下位領�
     expect(issues(result.histories)).toEqual([]);
   });
 
-  /** 子 a・b を持つ agg（1000 年〜）を 1500 年で終わらせた形（a・b は 1500 年から最上位と読まれる。記録は指したまま）。 */
+  /**
+   * 子 a・b を持つ agg（1000 年〜）を 1500 年で終了させた状態（a・b は 1500 年から最上位とみなされる。記録上は
+   * 指したまま）。
+   */
   function endedNested(): readonly FeatureHistory[] {
     const vtx = vertexPool('p');
     const a = leaf('a', [{ outer: square(0, 0, 10, 10) }], vtx, 'agg');

@@ -52,8 +52,8 @@ export type StateSnapshot = Readonly<Record<string, string>>;
 const PROBE_KEY = '__E2E_MAIN_PROBE__';
 
 /**
- * userData の中で比べない対象。多くは Chromium が自動で書き込み、起動中ずっと変わる。Web の保存領域
- * （localStorage など）は、ファイルではなく画面側から読んで比べる。
+ * userData の中で比較しない対象。多くは Chromium が自動で書き込み、起動中ずっと変化する。Web の
+ * 保存領域（localStorage など）は、ファイルではなく画面側から読み取って比較する。
  */
 const CHROMIUM_OWNED = new Set([
   'blob_storage',
@@ -114,7 +114,7 @@ function userDataEntries(dir: string): Record<string, string> {
   return out;
 }
 
-/** main プロセスで評価する読み取り。外の変数は使えない（関数の文字列が送られる）。 */
+/** main プロセスで評価して状態を読み取る関数。外の変数は使えない（関数を文字列に変換して送られる）。 */
 async function readMainState(app: ElectronApplication, probeKey: string): Promise<Record<string, unknown>> {
   return app.evaluate(
     async ({ app: electronApp, BrowserWindow, Menu, dialog, ipcMain, nativeTheme, session, shell }, key) => {
@@ -238,7 +238,9 @@ async function readRendererState(page: Page): Promise<Record<string, unknown>> {
   });
 }
 
-/** 葉の値を文字列にする。文字列だけ引用符で囲み、null と "null"、1 と "1"、空の配列の印 `[]` と "[]" を区別する。 */
+/**
+ * 末端の値を文字列にする。文字列だけ引用符で囲み、null と "null"、1 と "1"、空の配列を表す `[]` と "[]" を区別する。
+ */
 function encodeLeaf(value: unknown): string {
   return typeof value === 'string' ? JSON.stringify(value) : String(value);
 }
@@ -301,7 +303,7 @@ export function diffSnapshots(before: StateSnapshot, after: StateSnapshot): Reco
 
 const LOG_PATH = process.env['E2E_LAUNCH_LOG'] ?? join(process.cwd(), 'test-results', 'shared-launch-log.jsonl');
 
-/** 記録の置き場に前の実行の分が残っていても、集計が取り違えないための印。 */
+/** 記録の保存先に前回の実行分が残っていても、集計時に取り違えないための識別子。 */
 const RUN_ID = process.env['E2E_LAUNCH_RUN'] ?? null;
 
 function log(record: Record<string, unknown>): void {
@@ -346,8 +348,8 @@ export interface LaunchPorts {
 }
 
 /**
- * 起動の条件を見分ける文字列。子プロセスへ実際に渡す環境変数の全部で作る。`extraEnv` だけだと、親の
- * `process.env` を変えて起動する検査に、前の値で起動した本体が渡る。
+ * 起動条件を識別する文字列。子プロセスへ実際に渡す環境変数の全体から作る。`extraEnv` だけだと、親の
+ * `process.env` を変えて起動する検査に、前の値で起動したプロセスが渡ってしまう。
  */
 export function launchKeyOf(extraArgs: readonly string[], childEnv: Readonly<Record<string, string>>): string {
   const entries = Object.entries(childEnv).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
@@ -373,8 +375,8 @@ interface Slot {
   uses: number;
   closed: boolean;
   /**
-   * 検査の最中にプロセスが終わったか（検査自身が終わらせた場合）。検査のあとに終わった分（ワーカーの終わりに
-   * Playwright が止めた分）は false のままで、閉じ忘れとして数える。
+   * 検査の最中にプロセスが終了したか（検査自身が終了させた場合）。検査のあとに終了した分（ワーカーの終わりに
+   * Playwright が停止した分）は false のままで、閉じ忘れとして数える。
    */
   exitedDuringOwner: boolean;
 }
@@ -382,7 +384,7 @@ interface Slot {
 /** このワーカーが抱えている、次へ渡せるアプリ。 */
 let held: Slot | null = null;
 
-/** このワーカーで動いている本体の全部（検査が使っている最中のものも、返却済みのものも）。 */
+/** このワーカーで動いているすべてのアプリ本体（検査で使用中のものも、返却済みのものも含む）。 */
 const live = new Set<Slot>();
 
 function hasExited(proc: ChildProcess): boolean {
@@ -477,7 +479,7 @@ function listenerSnapshot(targets: readonly object[]): Map<object, Map<string, r
   return out;
 }
 
-/** 検査が `page.on(...)` で足した受け手を外す（次の検査のダイアログなどへ答えないように）。 */
+/** 検査が `page.on(...)` で追加したリスナーを外す（次の検査のダイアログなどに応答しないようにするため）。 */
 function stripListeners(baseline: Map<object, Map<string, readonly unknown[]>>): string[] {
   const removed: string[] = [];
   for (const [target, known] of baseline) {
@@ -581,8 +583,8 @@ async function stopSlot(slot: Slot, requestedBy: TestInfo | null): Promise<strin
 }
 
 /**
- * 直前の検査が閉じずに終わった本体を止める。止めたら true を返す（次は起動し直す）。同じ検査がまだ使って
- * いるものには触らない。
+ * 直前の検査が閉じずに終わったアプリ本体を停止する。停止したら true を返す（次は起動し直す）。同じ
+ * 検査がまだ使用中のものには触らない。
  */
 async function stopForgotten(key: string, info: TestInfo | null): Promise<boolean> {
   let found = false;
@@ -736,7 +738,7 @@ function hookClose(slot: Slot, ports: LaunchPorts): void {
 async function tryReuse(slot: Slot, ports: LaunchPorts, info: TestInfo | null): Promise<string | null> {
   const { app, page } = slot;
   try {
-    // 自動保存のタイマーは本体の中で動き続けるので、起動し直したときと同じ位相へ戻す。
+    // 自動保存のタイマーはアプリ本体の中で動き続けるので、起動し直したときと同じ位相へ戻す。
     await app.evaluate((_electron, key) => {
       (globalThis as unknown as Record<string, { rearmAutoSaveTimer: () => void }>)[key]?.rearmAutoSaveTimer();
     }, PROBE_KEY);
@@ -805,7 +807,7 @@ export async function launchShared(ports: LaunchPorts): Promise<LaunchedPair> {
     reason = refused;
   }
 
-  // 抱えていたものは閉じる（同じ検査がまだ使っているものには触らない）。
+  // 保持していたアプリは閉じる（同じ検査がまだ使用中のものには触らない）。
   if (held !== null && (held.ownerKey === null || (previous === held && reason?.startsWith('再読み込み') === true))) {
     await stopSlot(held, info);
   }

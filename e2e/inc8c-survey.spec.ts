@@ -95,7 +95,7 @@ test.describe('測量線を 1 本だけ消す（V15）', () => {
       await openSurveyCoords(page);
       await expect(page.getByTestId('survey-start-dms')).toContainText('″');
       await expect(page.getByTestId('survey-end-dms')).toContainText('″');
-      // 開いたままだと鍵盤の持ち主がポップオーバーになるので、閉じてから右クリックする。
+      // 開いたままだとキーボード入力の所有権がポップオーバーにあるので、閉じてから右クリックする。
       await page.keyboard.press('Escape');
       await expect(page.getByTestId('survey-coords-button')).toHaveAttribute(
         'aria-expanded',
@@ -105,7 +105,7 @@ test.describe('測量線を 1 本だけ消す（V15）', () => {
       // 測って読み取りと凡例が出ても、地図の高さは 1px も動かない（§B.4 / K-3）。
       expect(await mapHeight(page)).toBe(heightBefore);
 
-      // 要らない線を右クリック → 「この線を消す」。まっすぐな線の中ほど（画面の中央）。
+      // 不要な線を右クリック → 「この線を消す」。まっすぐな線の中ほど（画面の中央）。
       await page.mouse.click(cx, cy, { button: 'right' });
       await expect(page.getByTestId('context-menu')).toBeVisible();
       await expect(surveyItems(page)).toHaveCount(1);
@@ -298,7 +298,7 @@ test.describe('線の上の右クリックの相手（反証 #1）', () => {
       const menu = page.getByTestId('context-menu');
       await expect(menu).toBeVisible();
       await expect(surveyItems(page)).toHaveCount(1);
-      // 地物を相手にする項目（終わり・削除・分割・所属変更…）は 1 つも出ない。見る側の項目は出る。
+      // 地物を操作する項目（終了・削除・分割・所属変更…）は 1 つも出ない。表示に関する項目は出る。
       await expect(menu.locator('[data-item-kind]')).toHaveCount(0);
       await expect(menu.locator('[data-command]').first()).toBeVisible();
       // 選択は B のまま（A は引き上げられない）。
@@ -422,7 +422,8 @@ test.describe('消した線を戻す（反証 #2）', () => {
       await expect(page.getByTestId('survey-line-count')).toHaveText('0');
       await expect(page.getByTestId('statusbar-result-action')).toHaveCount(1);
 
-      // 下書き中は大域の打鍵が止まっている ―― 何も起きない（地物の取り消しにも流れない）。
+      // 下書き中はグローバルなキーボード操作が止まっているため、何も起きない（地物の取り
+      // 消しにもならない）。
       await page.keyboard.press('Control+z');
       await expect(page.getByTestId('survey-line-count')).toHaveText('0');
       expect(await listedFeatureCount(page)).toBe(2);
@@ -464,7 +465,8 @@ test.describe('消した線を戻す（反証 #2）', () => {
       await expect(page.getByTestId('survey-line-count')).toHaveText('1');
       expect(await listedFeatureCount(page)).toBe(2);
 
-      // 測るを終えたあとでも線は右クリックで消せる。消して［戻す］を押し、そのまま U で測るを持つ。
+      // 計測を終えたあとでも線は右クリックで消せる。消して［戻す］を押し、そのまま U で計測ツールに
+      // 切り替える。
       await page.mouse.click(f.aX, y, { button: 'right' });
       await surveyItems(page).first().click();
       await expect(page.getByTestId('survey-line-count')).toHaveText('0');

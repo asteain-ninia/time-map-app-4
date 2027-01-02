@@ -256,7 +256,7 @@ export function laneTimeAtPixel(
   return unit === 'year' ? timePointYear(year) : timePointYearMonth(year, month);
 }
 
-/** 押した列・許容範囲の右端は半開。時間軸の終端へ届いたときだけ閉じる。 */
+/** 押した列・許容範囲の右端は含まない（半開区間）。時間軸の終端に達したときだけ含める。 */
 function rightBoundOfHit(starts: Float64Array, view: TimeBarView, hi: number): number {
   return view.includesTimelineEnd === true && hi === (view.max as number)
     ? upperBound(starts, hi)
@@ -461,7 +461,7 @@ export function laneLabelSlots(
   let r = 0;
   for (let i = first; i <= last; i += 1) {
     const day = starts[i] as number;
-    // その錨が居る存続の区間（どの区間にも入らない錨は、地物が居ないので札を出さない）。
+    // その錨が含まれる存続区間（どの区間にも入らない錨は、地物が存在しないのでラベルを出さない）。
     let run = runs[r];
     while (run !== undefined && run.endDay !== null && run.endDay <= day) {
       r += 1;

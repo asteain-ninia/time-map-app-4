@@ -14,7 +14,7 @@ import { PROPERTY_STRINGS } from '../src/ui/property/messages';
 import { enterEditMode, jumpToYear, launchApp, leafReport, loadProject } from './helpers';
 import { writeProjectFile } from './fixtures/project-file';
 
-/** 40 度角の面 2 枚が、経度 10 度ぶん（それぞれの幅の 4 分の 1）重なっているファイルを書く。 */
+/** 40 度角の面 2 枚が、経度 10 度ぶん（それぞれの幅の 4 分の 1）重なっているファイルを書き出す。 */
 function writeOverlapping(): string {
   const a = leafTile('a', -40, -20, 40, 40);
   const b = leafTile('b', -10, -20, 40, 40);
@@ -37,7 +37,7 @@ async function openSubtraction(page: Page): Promise<void> {
 test('修復の差し引き: マウスだけで残す地物を選び、［適用］で読み込みが終わる', async () => {
   const path = writeOverlapping();
   const { app, page } = await launchApp();
-  // 押せないときに、何に取られたかの記録を残して早く落ちるようにする。
+  // クリックできないときに、どの要素に遮られたかの記録を残して早めに失敗させる。
   page.setDefaultTimeout(5_000);
   try {
     const loading = loadProject(page, path).catch((e: unknown) => String(e));

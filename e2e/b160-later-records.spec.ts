@@ -49,7 +49,7 @@ async function endHere(page: Page): Promise<void> {
   }
 }
 
-/** 印を付けた地物の所属を変える。確定の前の板の文を返す。重なりの板が出たら失敗にする。 */
+/** 印を付けた地物の所属を変える。確定前のダイアログの文を返す。重なりのダイアログが出たら失敗にする。 */
 async function reparentMarked(page: Page, targets: readonly Target[], to: Destination): Promise<string> {
   for (const t of targets) {
     await revealRowTreeThenFlat(page, t.name, t.id);
@@ -213,7 +213,7 @@ test.describe('B160 — 実データのコピーで、後の年の記録を持�
       await jumpToYear(page, 3200);
       await selectRowTreeThenFlat(page, NOR.name, NOR.id);
       const preview = await reparentMarked(page, [NOR], { kind: 'existing', id: DERE.id, name: DERE.name });
-      // 押す前の板が、王国 1 件が下位領域ごと移ると言い、王国が消えるとは言わない。
+      // 押す前のダイアログに、王国 1 件が下位領域ごと移ると表示され、王国が消えるとは表示されない。
       expect(preview).toMatch(new RegExp(`1 件.*「${DERE.name}」`));
       expect(preview).toMatch(new RegExp(`「${NOR.name}」は、下位領域 [0-9]+ 件ごと移動します`));
       expect(preview).not.toContain('存在しなくなります');

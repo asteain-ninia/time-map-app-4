@@ -479,8 +479,9 @@ test.describe('Escape・上限のズーム・一覧の止め方・行と地図�
       const featureId = await activeFeature(page);
       const before = await committedVertices(page, featureId);
       const result = page.getByTestId('statusbar-result');
-      // 一覧の DOM が出てから、閉じる操作とキーボードの登録が走る。開いた直後に、止めるべきキーを送ると不安定になるので、
-      // やり直すものが無い Ctrl+Y を送り、断りの文が出たことで登録の完了を知る。やり直せる記録が無いことは先に確かめる。
+      // 一覧の DOM が表示されたあとで、閉じる操作とキーボードの登録が走る。開いた直後に無効にすべきキーを送ると
+      // 不安定になるため、やり直す対象がない状態で Ctrl+Y を送り、操作を拒否する文が出たことで登録完了を確認する。
+      // やり直せる記録がないことは先に確かめる。
       await expect(page.getByTestId('app-can-redo')).toHaveText('0');
       await expect(page.getByTestId('app-focus-owner')).toHaveText('popover');
       await expect.poll(async () => {

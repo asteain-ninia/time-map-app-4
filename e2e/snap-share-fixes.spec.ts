@@ -117,9 +117,9 @@ test.describe('共有頂点の移動・所属・作図の確認と操作帯の�
         .toBeGreaterThanOrEqual(4);
       const before = await vertexHandlePositions(page);
 
-      // 起動直後の全体表示では、地図セルの幅がほぼ 360 度である。「セルの幅の半分より少し多く」引きずれば経度で
-      // 180 度を超え、保存形式が表現できない辺ができる。px を直書きすると、地図セルの幅が変わったときに終点が
-      // 地図セルの外へ出るので、セルの実寸から出す。
+      // 起動直後の全体表示では、地図セルの幅がほぼ 360 度である。「セルの幅の半分より少し多く」ドラッグすれば
+      // 経度で 180 度を超え、保存形式が表現できない辺ができる。px を直書きすると、地図セルの幅が変わったときに
+      // 終点が地図セルの外へ出るので、セルの実寸から算出する。
       const dragPx = Math.round(b.width * 0.53); // 360 度 × 0.53 ≒ 191 度
       const corner = corners[0]!;
       await page.mouse.move(corner[0], corner[1]);
@@ -203,7 +203,8 @@ test.describe('共有頂点の移動・所属・作図の確認と操作帯の�
       expect(third.value).not.toBe('');
       expect(third.value).not.toBe(parentId);
 
-      // 保存 → 書かれたファイルを直接読む（画面だけでは親が焼き付いたか分からない）。
+      // 保存し、書き込まれたファイルを直接読む（画面だけでは親の情報がファイルに反映されたか
+      // 分からない）。
       await page.keyboard.press('Control+s');
       await expect(page.getByTestId('statusbar-result')).toContainText('保存しました');
       expect(existsSync(target)).toBe(true);
@@ -221,9 +222,9 @@ test.describe('共有頂点の移動・所属・作図の確認と操作帯の�
       rmSync(workDir, { recursive: true, force: true });
     }
 
-    // 1 人目の確定で親は集約地物 ＋ 直轄領になる（B39）。直轄領は上位領域の候補に
-    // 出ないので、2 人目の既定も親のまま。開き直しても修復の確認が出ないことと、平らな形は
-    // `e2e/b39-nest-flat.spec.ts` が固定する。ここでは既定と書き出しの側までを確認する。
+    // 1 人目の確定で親は集約地物 ＋ 直轄領になる（B39）。直轄領は上位領域の候補に出ないので、2
+    // 人目の既定も親のまま。開き直しても修復の確認が出ないことと、平らな形は
+    // `e2e/b39-nest-flat.spec.ts` で検証する。ここでは既定と書き出しの側までを確認する。
   });
 
   test('D1: 作図中に年を動かすと確認が出て、答えるまで年は動かない', async () => {
@@ -238,7 +239,8 @@ test.describe('共有頂点の移動・所属・作図の確認と操作帯の�
       await placeVertices(page, squareCorners(cx, cy, 60));
       await expect(page.getByTestId('add-vertex-count')).toHaveText('4');
 
-      // 頼むだけ（動いたことは確かめない）。確認は行動の前に出る（教訓 5.71）ので、板が出ているあいだ年は動かない。
+      // 年の変更を要求するだけ（変更されたことは確かめない）。確認は操作の前に出る（教訓 5.71）ので、ダイアログが
+      // 表示されている間は年が変わらない。
       await requestYear(page, 1500);
       const confirm = page.getByTestId('add-draft-discard-confirm');
       await expect(confirm).toBeVisible();

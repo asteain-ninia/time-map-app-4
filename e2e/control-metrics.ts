@@ -22,11 +22,11 @@ export interface ControlMetrics {
   bg: string;
   color: string;
   whiteSpace: string;
-  /** 窓の左右の外へ出ているか（スクロールの中に居るだけのものも真になる）。 */
+  /** ウィンドウの左右の外へ出ているか（スクロール領域内にあるだけのものも真になる）。 */
   offscreenX: boolean;
   /** 窓の上下の外へ出ているか（同上）。 */
   offscreenY: boolean;
-  /** 実際に横へスクロールできる祖先の中に居るか（窓の外に居ても、送れば届く）。 */
+  /** 実際に横へスクロールできる祖先要素内にあるか（ウィンドウの外にあっても、スクロールすれば表示できる）。 */
   inScrollerX: boolean;
   /** 実際に縦へスクロールできる祖先の中に居るか（同上）。 */
   inScrollerY: boolean;
@@ -70,16 +70,16 @@ const ROW_BOUND_CONTROLS: readonly { readonly name: RegExp; readonly min: number
 /** 1 ボタンの中に複数行の情報を並べる行（ラベルではない）。 */
 const MULTI_LINE_ROW = /^(anchor-row-|conflict-row-select-|backup-row-|knife-choose-)/;
 
-/** 確定の文そのものが板の幅より長いボタン（文言は総点検で直す。docs/現状.md の B103）。 */
+/** 確定の文そのものがダイアログの幅より長いボタン（文言は総点検で直す。docs/現状.md の B103）。 */
 const LONG_LABEL = new Set(['pre-save-confirm']);
 
 /** 幅が決まっていて省略記号で切る前提のボタン（全文は吹き出しで読める）。 */
 const CLIPS_BY_DESIGN = /^ledger-kind-/;
 
-/** ボタンの文字の大きさ（本文 12px・補助 11px と、幅の決まった 10px の 2 つ。`visual-unity.test.ts` が顔ぶれを固定）。 */
+/** ボタンの文字の大きさ（本文 12px・補助 11px と、幅の決まった 10px の 2 つ。`visual-unity.test.ts` が値を固定）。 */
 const BUTTON_FONT_SIZES = ['12px', '11px', '10px'];
 
-/** 土台の本文の色。無効なのにこの色なら、見た目が押せるボタンと同じになる。 */
+/** 基本の本文の色。無効状態のボタンがこの色だと、見た目が押せるボタンと同じになる。 */
 const BODY_TEXT_COLOR = 'rgb(31, 39, 51)';
 
 /** 読める文字として求めるコントラスト比。 */
@@ -95,7 +95,8 @@ export function controlProblems(controls: readonly ControlMetrics[]): string[] {
       out.push(`${name}: コントラスト比 ${String(c.contrast)}「${c.text}」${c.disabled ? '（無効）' : ''}${c.pressed ? '（押されている）' : ''}`);
     }
     if (c.disabled && c.opacity < 1) out.push(`${name}: 無効に透明度を重ねている (${String(c.opacity)})`);
-    // スクロールで届くかは縦横を分けて見る（B103）。縦に送れる欄の中でも、横にはみ出せば届かない。
+    // スクロールで表示できるかは縦方向と横方向を分けて確認する（B103）。縦にスクロールできる欄の
+    // 中でも、横にはみ出していれば表示できない。
     if (c.offscreenX && !c.inScrollerX) out.push(`${name}: 窓の横の外に出て、スクロールでも届かない「${c.text}」`);
     if (c.offscreenY && !c.inScrollerY) out.push(`${name}: 窓の縦の外に出て、スクロールでも届かない「${c.text}」`);
     if (c.tag !== 'button') continue;

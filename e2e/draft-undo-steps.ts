@@ -1,8 +1,9 @@
 import type { Locator } from '@playwright/test';
 
 /**
- * `indicator` に `text` が出た DOM の更新のその場で Ctrl+Z を届ける仕掛けを付ける。届けたら
- * `data-accepted-point` が付く。外から鍵盤を押すと更新の後になるので、同期で送る。
+ * `indicator` に `text` が表示された DOM 更新のタイミングで、すぐに Ctrl+Z を送る仕組みを設定する。
+ * 送信すると `data-accepted-point` が付く。外部からキー操作をすると更新の後になるため、同期的に
+ * 送る。
  */
 export async function undoWhenTextAppears(indicator: Locator, text: string): Promise<void> {
   await indicator.evaluate((el, expected) => {

@@ -31,10 +31,10 @@ import { launchApp, commitOneFace, enterEditMode, loadSyntheticProject, requestC
 import { FRESH_LAUNCH } from './shared-launch';
 
 /**
- * 開始したが commit しないナビゲーションを起こす。元の document（App と未保存の編集）は生きているのに、読み込みの
- * 完了だけを見て「レンダラは居ない」と判断すると、close が確認を省いて閉じてしまう。TEST-NET-1 (192.0.2.1,
- * RFC 5737 の到達不能アドレス) への遷移は did-start-loading をすぐ発火させるが、stop() で commit の前に中断するので、
- * いまの document は破棄されずに残る。
+ * 開始したが commit しないナビゲーションを起こす。元の document（アプリと未保存の編集）は残っているのに、読み込みの
+ * 完了だけを見て「レンダラが存在しない」と判断すると、close が確認を省いて閉じてしまう。TEST-NET-1 (192.0.2.1, RFC
+ * 5737 の到達不能アドレス) への遷移は did-start-loading をすぐ発火させるが、stop() で commit の前に中断するので、
+ * 現在の document は破棄されずに残る。
  */
 async function startAndAbortNavigation(app: ElectronApplication): Promise<void> {
   await app.evaluate(async ({ BrowserWindow }) => {
@@ -158,7 +158,7 @@ test.describe('FR-107 終了確認ガード（close ブリッジ）', { annotati
       expect(await page.getByTestId('unsaved-modal-root').count()).toBe(1);
       expect(await liveWindows(app)).toBe(1);
 
-      // 最初のダイアログは生きたまま（resolver が孤児化していない）: キャンセルが効く。
+      // 最初のダイアログは有効なまま（resolver が孤児化していない）: キャンセルが効く。
       await page.getByTestId('unsaved-cancel').click();
       await expect(unsavedDialog(page)).toBeHidden();
       expect(await liveWindows(app)).toBe(1);
@@ -204,7 +204,7 @@ test.describe('FR-107 終了確認ガード（close ブリッジ）', { annotati
 
       await requestClose(app);
 
-      // 生きている購読者がすぐ ACK を返すので、読み込みの状態に依らず 3 択が出る。
+      // 動作中の購読者がすぐ ACK を返すので、読み込みの状態にかかわらず 3 択が表示される。
       await expect(unsavedDialog(page)).toBeVisible();
       expect(await liveWindows(app)).toBe(1);
 
@@ -273,7 +273,7 @@ test.describe('FR-107 終了確認ガード（close ブリッジ）', { annotati
       await expect(unsavedDialog(page)).toBeHidden();
       await settle(app);
       expect(await liveWindows(app)).toBe(1);
-      // 確認が焦点を取ったことで打ちかけが捨てられず、焦点も入力欄へ戻る。
+      // 確認にフォーカスが移っても入力途中の内容が破棄されず、フォーカスも入力欄へ戻る。
       await expect(inline).toBeVisible();
       await expect(inline).toHaveValue('打ちかけの名前');
       await expect(inline).toBeFocused();

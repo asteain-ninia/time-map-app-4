@@ -83,7 +83,7 @@ describe('確定と予告が読む地物（featuresWithDestination）', () => {
 
   it('行き先の上まで読むので、その上の存在する上位領域の下位領域から、行き先へ続く地物が抜けない', () => {
     const { recorded, existing, absent } = nested();
-    // 行き先 A だけを足すと、P の下位領域は L だけに見え、L を移すと P の下位領域が無くなる。
+    // 行き先 A だけを追加すると、P の下位領域は L だけに見え、L を移すと P の下位領域がなくなる。
     const childrenOfP = (features: readonly Feature[]) => directChildIds(buildForest(features), fid('P'));
     expect(childrenOfP([...existing, ...absent.filter((f) => f.id === fid('A'))])).toEqual([fid('L')]);
     expect(childrenOfP(featuresWithDestination(existing, recorded, fid('A')))).toEqual([fid('B'), fid('L')]);

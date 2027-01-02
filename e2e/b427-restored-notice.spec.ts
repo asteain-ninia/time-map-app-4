@@ -46,7 +46,8 @@ test('B427: 上位領域を延ばした後、下位領域が実際に戻る年�
     await page.getByTestId('anchor-interval-summary-anchor-g-0').click();
     await page.getByTestId('anchor-interval-end-anchor-g-0-year').fill('2600');
     await page.getByTestId('save-button').click();
-    // 下位領域を持つ国の終了年を変えると、下位領域も終わらせるかを聞く。初めの「残す」のまま保存する。
+    // 下位領域を持つ国の終了年を変えると、下位領域も終わらせるか確認が表示される。初期値の「残す」
+    // のまま保存する。
     await expect(page.getByTestId('interval-save-impact-choice-keep')).toBeChecked();
     await page.getByTestId('interval-save-impact-confirm').click();
     const result = page.getByTestId('statusbar-result');

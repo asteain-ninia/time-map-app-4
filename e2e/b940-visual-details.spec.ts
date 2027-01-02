@@ -85,7 +85,7 @@ test('B598: 狭い窓でも、状態行のカーソルの緯度と経度が最�
         };
       });
       expect(fit.right, `${String(width)}px の右`).toBeGreaterThanOrEqual(0);
-      // 測れるのは字の箱（行の高さ 13px より少し背が高い）なので、上下 1px のはみ出しは字に掛からない。
+      // 測れるのは文字の枠（行の高さ 13px より少し高い）なので、上下 1px のはみ出しは文字にかからない。
       expect(fit.top, `${String(width)}px の上`).toBeGreaterThanOrEqual(-1);
       expect(fit.bottom, `${String(width)}px の下`).toBeGreaterThanOrEqual(-1);
     }

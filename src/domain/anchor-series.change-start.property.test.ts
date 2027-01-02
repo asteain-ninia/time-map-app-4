@@ -319,7 +319,7 @@ describe('changeStart — 乱数（B517・B518）', () => {
         expect(r.series.entries.map((e) => e.start.year)).toEqual(a.entries.map((e, i) => (i === index ? to : e.start.year)));
         r.series.entries.forEach((e, i) => {
           expect(e.anchor).toBe(a.entries[i]!.anchor);
-          // 終わりの書かれていなかった歴史の錨に、終わりを書き込まない（原則 3）。
+          // 終了が設定されていない歴史の錨に、終了を書き込まない（原則 3）。
           if (a.entries[i]!.end === null) expect(e.end).toBeNull();
         });
         const before = runs(a);

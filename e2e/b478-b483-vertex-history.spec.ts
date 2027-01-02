@@ -75,7 +75,7 @@ async function checkSaved(page: Page, path: string, featureIds: readonly string[
 
 for (const auto of [true, false]) {
   test(`B478: 共有角の解除・面の追加・引きの取り消し後も再吸着しない（自動配色 ${String(auto)}）`, async () => {
-    // 角だけを共有する2国。解除で隣接が変わり、自動配色を行う材料にする。
+    // 角だけを共有する 2 国。解除で隣接が変わり、自動配色を行うテストデータにする。
     const a = leafTile('a', -20, -12, 20, 24);
     const b = leafTile('b', 0, 12, 20, 24, undefined, [a]);
     const c = leafTile('c', 40, 30, 20, 24);
@@ -172,8 +172,9 @@ for (const auto of [true, false]) {
   });
 }
 
-// 同じ輪の角を吸着候補から外しても、引く先がその座標そのものなら輪が壊れることがある。
-// 断るなら実際の地物名と理由、通るなら共有頂点の移動と元の相手の角が保たれることを確かめる。
+// 同じ輪郭の角を吸着候補から外しても、ドラッグ先がその座標そのものなら輪郭が壊れることがある。
+// 拒否する場合は実際の地物名と理由、通る場合は共有頂点の移動と元の相手の角が保たれることを
+// 確かめる。
 for (const offsetPx of [0, 3]) {
   test(`B483: 共有する角を相手の別の角へ向けて引く（手前 ${String(offsetPx)}px）`, async () => {
     const a = leafTile('a', -20, -12, 20, 24);
@@ -189,7 +190,8 @@ for (const offsetPx of [0, 3]) {
       await jumpToYear(page, YEAR);
       await enterEditMode(page);
       await selectA(page);
-      // 4度を十分な長さのドラッグにする。引き終わる先は12pxより近く、別の角への吸着候補になる距離。
+      // 4 度を十分な長さのドラッグにする。ドラッグの終点は 12px より近く、別の角への吸着候補になる
+      // 距離。
       for (let i = 0; i < 12 && (await liveCamera(page)).zoom < 6; i += 1) {
         const p = await worldToClient(page, SHARED);
         const beforeZoom = (await liveCamera(page)).zoom;
@@ -215,7 +217,7 @@ for (const offsetPx of [0, 3]) {
       const conflict = page.getByTestId('conflict-dialog');
       const beforeStatus = (await status.allTextContents()).join('');
       await pull(page, from, { x: to.x - offsetPx, y: to.y });
-      // 画面と記録が次の操作を受け付ける前に、引きの確定か断りが実際に返ったことを待つ。
+      // 画面とデータが次の操作を受け付ける前に、ドラッグの確定または拒否が実際に返るのを待つ。
       await expect.poll(async () => {
         const current = await committedVertices(page, 'a');
         const message = (await status.allTextContents()).join('');
@@ -244,7 +246,7 @@ for (const offsetPx of [0, 3]) {
       const afterB = await committedVertices(page, 'b');
       const didMove = coords(afterA).some(pos => !coords(beforeA).some(old => old.lon === pos.lon && old.lat === pos.lat));
       if (!didMove) {
-        // 何もしていないのに通る検査にはしない。輪の壊れ方の明示を伴う正当な拒否だけ。
+        // 何もしていないのに通る検査にはしない。輪郭の壊れ方を明示した正当な拒否だけを許容する。
         expect(offsetPx).toBe(0);
         await expect(status).toContainText('leaf-b');
         const reason = await status.textContent();

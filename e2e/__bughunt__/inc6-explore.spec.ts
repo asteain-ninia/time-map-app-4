@@ -73,7 +73,7 @@ async function selectFeatureWithOwnHistory(page: Page): Promise<string> {
   throw new Error('自分の履歴を持つ地物が一覧の先頭 20 行に見つからない');
 }
 
-/** 年の欄から焦点を外す（単一キーの割り振りは文字の欄では立ち止まる ―― §I.1）。 */
+/** 年の欄からフォーカスを外す（単一キーの割り当ては、文字入力欄では効かない — §I.1）。 */
 async function blurYearField(page: Page): Promise<void> {
   await page.getByLabel('直接ジャンプ 年', { exact: true }).blur();
 }

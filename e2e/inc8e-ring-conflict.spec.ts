@@ -274,7 +274,8 @@ test.describe('B97 — 輪郭の確定は重なりの検出を通る', () => {
       await page.getByTestId('conflict-apply').click();
       await expect(dialog).toHaveCount(0);
       await expectNoDiscardBoard(page);
-      // 飛び地は全部差し引かれて消え、記録は元と同じ。確定せずにそう言い、打った点は残る（B519）。
+      // 飛び地は全部差し引かれて消え、記録は元と同じ。確定せずにその旨を表示し、打った点は残る
+      // （B519）。
       await expect(page.getByTestId('statusbar-result')).toContainText(RESOLVED_STRINGS.unchangedBackToTool);
       expect(await drawnShapes(page)).toEqual(before);
       await expect(page.getByTestId('app-can-undo')).toHaveText(undo);

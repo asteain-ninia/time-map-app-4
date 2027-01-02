@@ -64,7 +64,7 @@ for (const [label, name] of Object.entries(LONG_NAMES)) {
         既存の集約地物: async () => {
           await page.getByTestId('reparent-parent-existing').click();
           for (const id of ['s', 'w', 'f']) {
-            // 選べる行は名前に、選べない行は理由と一緒にボタンに、全文の札が付く。
+            // 選べる行は名前に、選べない行は理由と一緒にボタンに、全文を表示する title が付く。
             const item = page.getByTestId(`reparent-parent-existing-pick-item-${id}`);
             const titled = (await item.isDisabled()) ? item : item.locator('.parent-tree__name');
             await expect(titled).toHaveAttribute('title', new RegExp(`(^|\\n)${name}${id}(\\n|$)`));

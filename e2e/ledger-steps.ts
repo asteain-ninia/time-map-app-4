@@ -31,7 +31,7 @@ async function filterLedger(page: Page, text: string): Promise<void> {
 
 /**
  * 一覧に 1 行を **表示する**。ツリー表示では集約地物の下位領域は折りたたまれていて DOM に
- * 存在しないため、名前で絞り込んで先祖を自動的に展開させる。
+ * 存在しないため、名前で絞り込んで上位の項目を自動的に展開させる。
  */
 export async function revealRow(page: Page, name: string, featureId: string): Promise<void> {
   await filterLedger(page, name);
@@ -46,8 +46,8 @@ export async function selectRow(page: Page, name: string, featureId: string): Pr
 }
 
 /**
- * ツリーを先に探す。絞り込んでも表示範囲に行が無ければ平らな一覧に切り替える（実データと
- * 開始年の検査で使う）。集約地物はフラット一覧に無いので、最初からフラットにしない。
+ * ツリーを先に探す。絞り込んでも表示範囲に行が無ければフラット一覧に切り替える（実データと開始年の
+ * 検査で使う）。集約地物はフラット一覧に無いため、最初からフラットにはしない。
  */
 export async function revealRowTreeThenFlat(page: Page, name: string, featureId: string): Promise<void> {
   await page.getByTestId('sidebar-tab-list').click();
@@ -81,14 +81,14 @@ export async function markRow(page: Page, name: string, featureId: string): Prom
   await page.getByTestId(`ledger-mark-${featureId}`).check();
 }
 
-/** 地物を選び、素性欄の［○年で終了する］を押す。影響の確認が出るかは呼ぶ側が見る。 */
+/** 地物を選び、属性欄の［○年で終了する］を押す。影響の確認が出るかは呼び出し側で確認する。 */
 export async function pressEndHere(page: Page, name: string, featureId: string): Promise<void> {
   await selectRow(page, name, featureId);
   await page.getByTestId('sidebar-tab-properties').click();
   await page.getByTestId('end-here').click();
 }
 
-/** その名前の地物が、一覧に何件あるか。`year` を渡すと、その年へ動かしてから数える。 */
+/** その名前の地物が一覧に何件あるかを返す。`year` を渡すと、その年へ移動してから数える。 */
 export async function countListed(page: Page, name: string, year?: number): Promise<number> {
   if (year !== undefined) await jumpToYear(page, year);
   await filterLedger(page, name);

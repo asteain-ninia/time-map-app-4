@@ -13,7 +13,7 @@
 export const STALE_USERDATA_PREFIX = 'tmap-e2e-userdata-';
 export const STALE_USERDATA_AGE_MS = 24 * 60 * 60 * 1000;
 
-/** E2E のコードが `mkdtempSync` で作る作業用フォルダの頭（実データの写しや保存の検査の置き場）。 */
+/** E2E のコードが `mkdtempSync` で作る作業用フォルダの接頭辞（実データの写しや保存の検査の置き場）。 */
 export const E2E_SCRATCH_PREFIXES: readonly string[] = [
   'gimoza-b102-',
   'gimoza-b105-',

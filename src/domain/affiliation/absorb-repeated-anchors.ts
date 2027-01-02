@@ -70,7 +70,7 @@ function recordKey(feature: Feature, store: VertexStore): string {
   return JSON.stringify([canonicalFeature(feature), referencedVertexIds(feature).map(pointOf)]);
 }
 
-/** 歴史の錨の中身のキー。載る地物の全部と、頂点の座標を含む。並びにはよらない。 */
+/** 歴史の錨の内容を表すキー。含まれるすべての地物と頂点の座標を含み、並び順には依存しない。 */
 export function anchorRecordKey(entry: AnchorEntry): string {
   return JSON.stringify(
     [...entry.anchor.snapshot.features]

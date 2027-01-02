@@ -75,8 +75,8 @@ test.describe('HB-14: 拡大しても画面内の地物が消えない', () => {
       // "拡大すると地物が消える" did NOT happen — and the camera ended deeply zoomed in.
       expect(await visibleCount()).toBeGreaterThanOrEqual(1);
       const finalZoom = Number(await inputLayer.getAttribute('data-zoom'));
-      // 240px × 8 回は初期倍率の約 6 倍に相当する。実装の細かな倍率は固定せず、
-      // 少なくとも 2 倍へ届かないようなごく小さな拡大では、深く拡大した対照にならない。
+      // 240px × 8 回は初期倍率の約 6 倍に相当する。実装の細かな倍率は固定せず、少なくとも 2 倍に
+      // 届かないようなごく小さな拡大では、深く拡大した対照にならない。
       expect(Number.isFinite(finalZoom)).toBe(true);
       expect(finalZoom).toBeGreaterThan(initialZoom * 2);
       expect(finalZoom).toBeGreaterThanOrEqual(prevZoom);

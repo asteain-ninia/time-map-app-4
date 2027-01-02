@@ -132,7 +132,7 @@ test('1-8: 線を 2 点未満にする板は、後の年の錨で再び現れる
     await selectInList(page, '後の錨の線', lineId);
     await armVertexTool(page);
     const before2000 = await committedVertices(page, lineId);
-    // 一覧で選ぶと視点が地物へ合うので、画面の位置は記録の座標から引き直す。
+    // 一覧で選ぶと視点が地物へ合うので、画面上の位置は記録の座標から求め直す。
     const middle = [...before2000.values()][1]!;
     await drag8(page, await worldToClient(page, middle), 0, -30);
     await expect.poll(async () => committedVertices(page, lineId)).not.toEqual(before2000);

@@ -131,7 +131,7 @@ test.describe('B114: 「選択」の動き', () => {
       await expect(page.getByTestId('app-active-feature')).toHaveText(face.faceId);
 
       const box = (await page.getByTestId('map-input-layer').boundingBox())!;
-      // 地図の左上の隅は四角から十分遠い何もないところ（四角全体を囲む向きへ引く）。
+      // 地図の左上の隅は、四角形から十分離れた何もない場所（四角形全体を囲む向きへドラッグする）。
       const from = { x: box.x + 20, y: box.y + 20 };
       const camBefore = await liveCamera(page);
       await page.mouse.move(from.x, from.y);
@@ -323,7 +323,7 @@ test.describe('B114 の検証: 選択を持ったまま道具を替える経路�
         await page.mouse.click(corner[0], corner[1], { button: 'right' });
         await page.getByTestId('context-menu').locator(`[data-item-kind="${kind}"]`).click();
         await expect(page.getByTestId(tool)).toHaveAttribute('aria-pressed', 'true');
-        // 道具は頂点の選択を読まない。対象の地物は残っていて、道具の働きは変わらない。
+        // 道具は頂点の選択を参照しない。対象の地物は残っていて、道具の働きは変わらない。
         await expect(page.getByTestId('app-active-feature')).toHaveText(faceId);
         await expectNoHiddenVertexOnSelectTool(page, faceId);
       } finally {
@@ -470,7 +470,7 @@ test.describe('B114 の検証: 押している最中の入力', () => {
 
         await page.keyboard.press('u');
         await expect(page.getByTestId('survey-toggle')).toHaveAttribute('aria-pressed', 'false');
-        // 測量へ入ると道具は外れるので、明示の「選択」は構え直して同じ形にする。
+        // 測量へ入ると道具が外れるので、明示の「選択」は選び直して同じ状態にする。
         if (tool === 'edit.select') await page.getByTestId('tool-edit.select').click();
         await expect(page.getByTestId('app-active-tool')).toHaveText(tool === 'none' ? '' : tool);
         await page.mouse.move(from.x, from.y);

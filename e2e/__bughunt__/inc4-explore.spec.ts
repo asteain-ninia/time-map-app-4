@@ -168,7 +168,7 @@ test.describe('探索: 5,000 行の合成データで固まらないか', () => 
       await loadSyntheticProject(page, 5000);
       await expect(page.getByTestId('unified-list-count')).toHaveText('5000件');
       const loadMs = Date.now() - startedAt;
-      // 載せるのに時間がかかりすぎると、そのあとの測定は何を測っても意味が無い。
+      // 読み込みに時間がかかりすぎると、その後の測定は何を測っても意味がない。
       if (loadMs > 60_000) record('synthetic-load-slow', `5,000 件を載せるのに ${String(loadMs)}ms`);
 
       // 絞り込み（打鍵ごとに効く）。

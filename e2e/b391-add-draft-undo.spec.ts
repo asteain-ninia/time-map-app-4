@@ -32,7 +32,7 @@ test('面の追加: 最初の点が画面に出た直後の Ctrl+Z は点だけ�
     await expect(count).toHaveText('0');
     expect(await redo.textContent()).toBe('0');
 
-    // 点を戻し切ったら次の取り消しは大域へ届く。道具を離れた後も大域へ届く。
+    // 点を戻し切ったら、次の取り消しは全体へ届く。ツールを離れた後も全体へ届く。
     await expect(owner).toHaveText('map');
     await expect(page.getByTestId('statusbar-undo')).toContainText(STATUS_STRINGS.undoAvailablePrefix);
     await page.keyboard.press('Control+z');

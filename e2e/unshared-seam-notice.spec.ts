@@ -67,7 +67,7 @@ test('本当に修復が必要な行のみ聞く。境の片側が修復で除�
 });
 
 
-/** D の境へ250年に接するN。300年にDの国が始まる前だけ接する場合と、後も接する場合。 */
+/** D の境界に 250 年に接する N。300 年に D の国が始まる前だけ接する場合と、始まった後も接する場合。 */
 function writeExistenceFixture(name: string, stays: boolean): string {
   const d = leafTile('D', -50, 0, 10, 10, 'P');
   const nNear = leafTile('N', -40, 2, 10, 4);
@@ -96,7 +96,7 @@ test('B324: 地図に存在しない直轄領の境は知らせず、実在す�
     for (const [path, count] of [[off, 1], [on, 2]] as const) {
       expect(await loadProject(page, path)).toBe('loaded');
       await expect(page.getByTestId('repair-dialog')).toHaveCount(0);
-      // 別の面の実在する境の知らせを待つ。数え終わる前の「無い」を成功にしない。
+      // 別の面の実在する境界の通知を待つ。集計が終わる前の「無い」を成功にしない。
       await expect(page.getByTestId('statusbar-result')).toContainText(REPAIR_STRINGS.unsharedSeams(count));
       await jumpToYear(page, 250);
       expect((await committedVertices(page, 'D')).size).toBe(0);

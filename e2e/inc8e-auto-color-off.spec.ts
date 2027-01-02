@@ -8,7 +8,7 @@ import { test, expect, type Locator, type Page } from '@playwright/test';
 import { STYLE_STRINGS } from '../src/ui/property/messages';
 import { commitOneFace, jumpToYear, launchApp, openPropertySection, requestYear } from './helpers';
 
-/** その地物が地図で実際に塗られている色（描画と同じ解決を通る観測口）。 */
+/** その地物が地図で実際に塗られている色（描画と同じ解決処理を通す確認用の関数）。 */
 async function drawnFill(page: Page, featureId: string): Promise<string | undefined> {
   return page.evaluate(
     (id) =>
@@ -101,7 +101,7 @@ test.describe('G-15: 自動配色を OFF にしても、いまの色が残る', 
   });
 });
 
-// 「見た目」の欄が画面から外れて再表示されても（選択を外す・存在しない年へ移動する →［残す］で戻る）、往復しても
+// 「見た目」の欄が画面から外れて再表示されても（選択を外す、または存在しない年へ移動して［残す］で戻る）、
 // 入力した色が消えない。値を欄のコンポーネントに持たせると、戻ったあとの ON → OFF で、入力した #123456・0.3 が
 // 地図に塗られている色へ置き換わる。
 test.describe('G-15: 色の欄を開き直し自動配色を往復しても入力値を保つ', () => {

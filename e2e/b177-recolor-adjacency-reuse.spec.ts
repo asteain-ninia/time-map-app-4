@@ -93,7 +93,7 @@ test('B177: 隣の手動色を確定する連続操作・Undo/Redo・同じIDの
     await readStyle(page,'A');
     await expect(fillPicker(page)).toHaveValue(changed);
 
-    // 同じ A/B/C の別ファイルでは辺が無い。旧グラフに寄りかかると A の色まで変えてしまう。
+    // 同じ A/B/C の別ファイルでは辺が無い。旧グラフに依存すると A の色まで変えてしまう。
     expect(await loadProject(page,apart)).toBe('loaded');
     await expect(page.getByTestId('repair-dialog')).toHaveCount(0);
     await jumpToYear(page,1000);

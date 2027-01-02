@@ -24,7 +24,7 @@ interface Faces {
   readonly b: { readonly x: number; readonly y: number };
 }
 
-/** 面を 2 つ確定する（取り消しの相手は後から足した面 B）。地物を選択していない状態で返す。 */
+/** 面を 2 つ確定する（取り消しの対象は後から追加した面 B）。地物を選択していない状態で返す。 */
 async function twoFaces(page: Page): Promise<Faces> {
   const first = await commitOneFace(page);
   const bx = besideSquareX(first.cx, DEFAULT_FACE_HALF, SMALL_HALF);
@@ -43,7 +43,7 @@ const TOOLS = [
 ] as const;
 
 test.describe('B64 — 対象だけを掴んでいるあいだの Ctrl+Z / Ctrl+Y', () => {
-  // B10 との重なり: 枠が履歴の名前を言うのは、次の Ctrl+Z が本当にそれを戻すときだけ。
+  // B10 との関連: 枠に履歴の名前を表示するのは、次の Ctrl+Z が本当にそれを元に戻すときだけ。
   for (const { label, tool, count, holdsTarget } of [
     { label: '分割', tool: 'tool-edit.knife', count: 'knife-point-count', holdsTarget: false },
     // 輪郭では、面を選択しているあいだ、次の Ctrl+Z で選択を解除するため、名前を
@@ -68,7 +68,7 @@ test.describe('B64 — 対象だけを掴んでいるあいだの Ctrl+Z / Ctrl+
         await expect(page.getByTestId(count)).toHaveText('1');
         await expect(frame).toHaveText(STATUS_STRINGS.undoAvailable);
 
-        // 点を戻し切ると、次の Ctrl+Z は履歴へ届くので名前が戻る（輪郭は面を離したあと）。
+        // 点を戻し切ると、次の Ctrl+Z が履歴に届くため名前が戻る（輪郭は面の選択を解除したあと）。
         await page.keyboard.press('Control+z');
         await expect(page.getByTestId(count)).toHaveText('0');
         await expect(page.getByTestId('app-can-redo')).toHaveText('0');
@@ -170,7 +170,7 @@ test.describe('B64 — 対象だけを掴んでいるあいだの Ctrl+Z / Ctrl+
       await expect(count).toHaveText('0');
       await expect(page.getByTestId('app-focus-owner')).toHaveText('tool-drawing');
 
-      // 点を戻し切れば、同じ対象を掴んだまま大域を取り消してやり直せる。
+      // 点を戻し切れば、同じ対象を選択したまま全体を取り消してやり直せる。
       await page.keyboard.press('Control+z');
       await expect(canRedo).toHaveText('1');
       await expect(page.getByTestId('app-focus-owner')).toHaveText('tool-drawing');
@@ -196,7 +196,7 @@ test.describe('B64 — 対象だけを掴んでいるあいだの Ctrl+Z / Ctrl+
       const count = page.getByTestId('ring-edit-vertex-count');
       await expect(tool).toHaveAttribute('data-flow', 'selecting-target');
 
-      // 面を掴んだ DOM 更新を見たその場で押す。最初の頂点を打つ前に面を離す。
+      // 面を選択した DOM 更新を検出した直後に押す。最初の頂点を配置する前に面の選択を解除する。
       await tool.evaluate((element) => {
         const observer = new MutationObserver(() => {
           if (element.getAttribute('data-flow') !== 'drafting') return;
@@ -250,7 +250,7 @@ test.describe('B64 — 対象だけを掴んでいるあいだの Ctrl+Z / Ctrl+
       await expect(page.getByTestId('app-can-redo')).toHaveText('0');
       await expect(page.getByTestId('ring-edit-tool')).toHaveAttribute('data-flow', 'drafting');
 
-      // 2 回目は頂点が無いので、掴んだ面を離して選び直しへ戻る。大域へはまだ届かない。
+      // 2 回目は頂点が無いので、選択中の面を解除して選び直しへ戻る。全体にはまだ届かない。
       await page.keyboard.press('Control+z');
       await expect(page.getByTestId('ring-edit-tool')).toHaveAttribute(
         'data-flow',
@@ -278,7 +278,7 @@ test.describe('B64 — 対象だけを掴んでいるあいだの Ctrl+Z / Ctrl+
 
         await page.keyboard.press('Control+z');
         await expect(page.getByTestId('app-can-redo')).toHaveText('1');
-        // 消えた面を掴んだままにならない: 残った面 A を掴み直せて、道具は動き続ける。
+        // 消えた面を選択したままにならない: 残った面 A を選び直せて、ツールは動き続ける。
         await page.mouse.click(a.x, a.y);
         await expect(page.getByTestId('app-focus-owner')).toHaveText('tool-drawing');
         await expect(page.getByTestId(tool)).toHaveAttribute('aria-pressed', 'true');

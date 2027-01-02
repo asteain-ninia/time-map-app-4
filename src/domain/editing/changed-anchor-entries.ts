@@ -5,8 +5,8 @@ import type { FeatureId } from '../ids';
 import type { DomainProject, FeatureHistory } from '../persistence/serialize';
 
 /**
- * 変わった錨 `entry` と、その系列 `history`、同じ地物の編集の前の系列（編集で生まれたなら
- * undefined）。
+ * 変更された歴史の錨 `entry` と、その系列 `history`、同じ地物の編集前の系列（編集で新たに作られた
+ * 場合は undefined）。
  */
 export interface ChangedAnchorEntry {
   readonly history: FeatureHistory;

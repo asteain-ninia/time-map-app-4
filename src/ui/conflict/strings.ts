@@ -175,8 +175,8 @@ const untrimmableFact = (kept: string, trimmed: string): string =>
 /** 適用が断られたときに、理由ごとに書き分ける文（書き分けない理由は確定処理の文をそのまま出す）。 */
 export const REJECTION_TEXT = {
   /**
-   * 残す側を選ぶと、もう一方の形が作れない（多くは、全部覆われて何も残らない）。重なりが
-   * 1 行だけなら「ほかの行」は無いので、削る側を残すように言う。
+   * 残す側を選ぶと、もう一方の形が作れない（多くは、全部覆われて何も残らない）。重なりが 1
+   * 行だけなら「ほかの行」はないので、削る側を残すように案内する。
    */
   untrimmable: (kept: string, trimmed: string, rowCount = 1): string =>
     rowCount <= 1

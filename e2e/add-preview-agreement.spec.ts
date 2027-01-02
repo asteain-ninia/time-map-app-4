@@ -1,4 +1,4 @@
-// マウスを動かさないCtrl、確定拒否後の配置、格子へ寄せた座標を実Electronで検査。
+// マウスを動かさない Ctrl 操作、確定拒否後の配置、格子へ寄せた座標を実際の Electron で検査する。
 import { expect, test, type Page } from '@playwright/test';
 import { ADD_STRINGS } from '../src/ui/add/strings';
 import { addInputLayerBox, armAddAreaTool, drawFace, launchApp, squareCorners, type ScreenPoint } from './helpers';
@@ -70,7 +70,7 @@ test('確定を断った案内は点を置けた後、次の拒否予告を妨�
   }
 });
 
-/** 画面の実変換を2点読んで、世界座標を画面へ戻す（描画を差し替えない）。 */
+/** 画面の実際の座標変換を 2 点読み取り、世界座標を画面座標へ変換する（描画は差し替えない）。 */
 async function worldToScreen(page: Page) {
   const b = await addInputLayerBox(page);
   const [a,d] = await page.evaluate(([x,y]) => {

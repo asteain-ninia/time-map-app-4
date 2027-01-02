@@ -36,7 +36,7 @@ paths:
 ### 5.57 ファイルを書き換える道具の既定の改行で、生テキストを読む契約テストが落ちる
 - 正しい道: テストがソースや CSS を生テキストとして読むときは `src/test-support/read-source-text.ts` の `readSourceText` を通す（改行コードを LF に揃える唯一の入口）。スクリプトでファイルを書き戻すときは元の改行コードを読み取って同じ改行コードで書く（バイナリの読み書きが確実）。
 - 誤った道の兆候: Python の `open(path, 'w')` のようにプラットフォーム既定の改行コードで書き戻す。新しい検査が `readFileSync` で読み、改行をまたぐ正規表現で照合している。「CSS の規則が見つからない」「直書き走査が急に 0 件になる」（実装より先に改行コードを疑う。CR の有無は shell の `grep` でなくバイト列を数える）。
-- 確かめ方: `.gitattributes`（`* text=auto eol=lf`）がリポジトリ内を LF に固定する。作業ツリーの実態は `git ls-files --eol` で確認する。ESLint の `no-restricted-syntax`（条件は `scripts/test-lesson-rules.mjs` の `rawTextReadRestrictedSyntax`）が、テストと E2E で文字コードを渡す `readFileSync`／`readFile` と、読んだものの `toString()` をエラーにする。バイト列のままの読み込みは通す。ソースや CSS でないものを読むなら `// eslint-disable-next-line no-restricted-syntax -- 理由` を書く。
+- 確かめ方: `.gitattributes`（`* text=auto eol=lf`）がリポジトリ内を LF に固定する。作業ツリーの実態は `git ls-files --eol` で確認する。ESLint の `no-restricted-syntax`（条件は `scripts/test-lesson-rules.mjs` の `rawTextReadRestrictedSyntax`）が、テストと E2E で文字コードを渡す `readFileSync`／`readFile` と、読み込んだ値の `toString()` をエラーにする。バイト列のままの読み込みは通す。ソースコードや CSS 以外を読むなら `// eslint-disable-next-line no-restricted-syntax -- 理由` を書く。
 
 ### 5.59 一覧を仮想スクロールにすると、「行の DOM 数」を数えていた検査が静かに嘘になる
 - 正しい道: 件数の正本を画面の 1 か所に決め（一覧の件数表示 `unified-list-count`）、数える処理を共通ヘルパ 1 本へ集約する（`e2e/helpers.ts` の `listedFeatureCount`）。重複があればすべて集約する（§5.44）。

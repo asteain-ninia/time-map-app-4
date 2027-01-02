@@ -282,7 +282,7 @@ for (const c of CASES) {
       const { app, page } = await launchApp();
       try {
         await jumpToYear(page, 1500);
-        // 追加の道具を構えてから入力層の枠を取る（`faceBeside` と同じ手順。構える前は枠が無い）。
+        // 追加の道具を選んでから入力層の枠を取得する（`faceBeside` と同じ手順。選ぶ前は枠が無い）。
         await armAddAreaTool(page);
         const b = await addInputLayerBox(page);
         const ox = b.x + b.width / 2 - 320;
@@ -303,7 +303,7 @@ for (const c of CASES) {
         await page.getByTestId(`${c.prefix}-yes`).click();
         await expectNoBoard(page);
         await expect(page.getByTestId('app-active-feature')).toHaveText(other);
-        // 下書きが無いときに一覧で選んだのと同じ: 視点を合わせ、隠していることを言う。
+        // 下書きが無いときに一覧で選んだのと同じ: 視点を合わせ、隠していることを表示する。
         await expect(page.getByTestId('statusbar-result')).toContainText(APP_STRINGS.hiddenButDrawn(OTHER_NAME));
         await expect.poll(async () => (await liveCamera(page)).centerLon).not.toBe(cam.centerLon);
       } finally {
@@ -626,7 +626,7 @@ test.describe('B117 — 読むだけ', () => {
 });
 
 test.describe('B117 — 測量の左', () => {
-  /** 面を選んだまま測量へ入り、地図の隅へポインタを置く（Delete の板を開けるように）。 */
+  /** 面を選んだまま測量へ入り、地図の隅へポインタを置く（Delete の画面を開けるように）。 */
   async function surveyWithSelection(
     page: Page,
   ): Promise<{ readonly faceId: string; readonly from: { readonly x: number; readonly y: number } }> {
@@ -643,7 +643,7 @@ test.describe('B117 — 測量の左', () => {
     return { faceId, from };
   }
 
-  /** 打った点の数を読む手がかり。始点を打つと線の下書きで鍵盤の持ち主が道具へ移る。 */
+  /** 打った点の数を読む手がかり。始点を打つと線の下書きでキーボードのフォーカスが道具へ移る。 */
   async function expectNoSurveyPoint(page: Page): Promise<void> {
     await page.waitForTimeout(200);
     await expect(page.getByTestId('app-focus-owner')).toHaveText('map');

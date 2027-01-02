@@ -287,7 +287,7 @@ export class NameReselector {
       if (choice.kind === 'fitted') this.landOf.set(choice.name, { key, shape, world });
       if (!instant && this.current(id, whole, candidate) !== from) this.fades.set(id, { from, start });
     }
-    // 画面に無い地物の置き方は忘れ、次に出たときは土地全体の置き方から始める。
+    // 画面にない地物の置き方は破棄し、次に表示されたときは土地全体の置き方から始める。
     for (const id of this.chosen.keys()) if (!candidates.has(id)) this.chosen.delete(id);
     this.views.delete(this.viewKey);
     this.views.set(this.viewKey, known);

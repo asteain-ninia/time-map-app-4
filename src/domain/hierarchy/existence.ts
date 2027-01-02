@@ -684,9 +684,9 @@ export function endedWithParentIntervals(index: ExistenceIndex, id: FeatureId): 
 }
 
 /**
- * 地物 `id` の歴史の錨を `at` で分けるときに、実際に分ける年。上位領域と一緒に終わったままの年
- * なら、再び存在する年を返す（存在しなければ null）。終わったままの年で分けると、その年に始まる
- * 歴史の錨ができ、その年から再び存在すると読まれる（決まり 6）。
+ * 地物 `id` の歴史の錨を `at` で分けるときに、実際に分ける年。上位領域と一緒に終わったままの
+ * 年なら、再び存在する年を返す（存在しなければ null）。終わったままの年で分けると、その年に始まる
+ * 歴史の錨ができ、その年から再び存在するとみなされる（決まり 6）。
  */
 export function splitTimeOf(
   histories: readonly FeatureHistory[], id: FeatureId, at: TimePoint, calendar: Calendar,

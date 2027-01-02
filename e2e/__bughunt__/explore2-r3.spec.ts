@@ -75,9 +75,10 @@ test.describe('BUGHUNT R2 — line/point add / vertex edit-move / longitude shif
       const box = await inputLayer.boundingBox();
       expect(box).not.toBeNull();
       const b = box!;
-      // クリックする点はすべて地図の大きさから決める（中心から固定の px で決めると、面の下の 2 隅が道具の帯に乗り、
-      // メニューを閉じるためのクリックは地図の外へ出る）。位置の関係は変えない: 折れ線は面と同じ場所を通り、点は面から
-      // 離れた空き地に置き、右クリックは面の内側、メニューを閉じるクリックは面の外側の空き地。
+      // クリックする位置はすべて地図の大きさから決める（中心から固定の px で決めると、面の下側 2 つの角がツールバーに
+      // 重なり、メニューを閉じるためのクリックが地図の外へ出る）。位置関係は変えない。折れ線は面と同じ場所を通り、
+      // 点は面から離れた何もない場所に置き、右クリックは面の内側、メニューを閉じるクリックは面の外側の何もない
+      // 場所にする。
       const areaHalf = fitHalf(b, 150, { avoidTopChrome: true, min: 70, name: 'r3-area' });
       const areaScene = placeSquareScene(b, {
         fx: 0.5,
@@ -126,9 +127,9 @@ test.describe('BUGHUNT R2 — line/point add / vertex edit-move / longitude shif
         if (vc !== '5') record('add-vertex-drop', `line: expected 5 vertices, got ${vc}`);
         await shot(page, 'line-drawn');
 
-        // Toggle grid-snap MID-DRAW (must not drop or duplicate vertices).
-        // グリッドの切り替えはオプションバーの「吸着 ▾」の中にあり、先に開かないと押せない。`catch(() => undefined)` で
-        // 握りつぶすと「押せなくても緑」になる（教訓 5.49）ので、押せたことを記録する。
+        // Toggle grid-snap MID-DRAW (must not drop or duplicate vertices). グリッドの切り替えはオプションバーの「吸着
+        // ▾」の中にあり、先に開かないと押せない。`catch(() => undefined)` で握りつぶすと押せなくても成功扱いになる
+        // （教訓 5.49）ので、押せたことを記録する。
         await page.getByTestId('option-snap-button').click();
         const snap = page.getByTestId('add-grid-snap');
         if ((await snap.count()) === 0) {

@@ -89,8 +89,8 @@ test.describe('Electron 既定アプリケーションメニューの無効化',
     }
   });
 
-  // Ctrl+= / Ctrl+- のハンドラの結線。chord の宣言だけがあってハンドラが無いと、押しても、メニューの行を
-  // 押しても、data-zoom は動かない。
+  // Ctrl+= / Ctrl+- のハンドラが接続されていることの確認。chord の宣言だけがあってハンドラが無いと、
+  // キーを押してもメニューの行を押しても data-zoom は変わらない。
   test('Ctrl+= / Ctrl+- は MAP ズームを変える（メニュー行と同一挙動）', async () => {
     const { app, page } = await launchApp();
     try {
@@ -104,7 +104,7 @@ test.describe('Electron 既定アプリケーションメニューの無効化',
 
       await page.keyboard.press('Control+-');
       await expect.poll(async () => mapZoom(page)).toBeLessThan(zoomedIn);
-      // 1押下ぶんの倍率は逆数なので、往復すると元の倍率へ戻る（対称ステップ）.
+      // 1 回押したときの倍率は互いに逆数なので、往復すると元の倍率へ戻る（対称ステップ）。
       expect(await mapZoom(page)).toBeCloseTo(boot, 6);
 
       // --- 導線 A': ラベル「Ctrl++」通りの打鍵 (shift 付き) ------------------------
@@ -137,8 +137,8 @@ test.describe('Electron 既定アプリケーションメニューの無効化',
     }
   });
 
-  // CDP の合成キーによる Blink の文字編集を測る。native のメニュー経由の打鍵は
-  // この検査では保証できない。macOS の editMenu による配送は実機で別に確かめる必要がある。
+  // CDP の合成キーによる Blink の文字編集を確認する。native のメニュー経由の入力はこの検査では
+  // 保証できない。macOS の editMenu によるキー入力の伝達は実機で別に確かめる必要がある。
   test('入力欄の合成 Ctrl+C / Ctrl+V / Ctrl+X でコピー・貼り付け・切り取りができる', async () => {
     const { app, page } = await launchApp();
     try {

@@ -99,7 +99,7 @@ function savedTarget(): string {
   return join(scratchDir(), 'a.gimoza');
 }
 
-/** 保存はでき、開くと失敗する起動（断られたあと、読み込みが失敗して続けられることを見る）。 */
+/** 保存はでき、開くと失敗する起動設定（拒否されたあと、読み込みが失敗しても続行できることを確認する）。 */
 function failingLoadEnv(): Readonly<Record<string, string>> {
   const dir = scratchDir();
   return { E2E_SAVE_AS_PATH: join(dir, 'a.gimoza'), E2E_OPEN_PATH: join(dir, 'missing.gimoza') };

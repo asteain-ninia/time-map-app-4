@@ -36,10 +36,10 @@ const wholeInside = (inner: EdgeBox, outer: EdgeBox): boolean =>
   inner.top >= outer.top - 0.5 && inner.bottom <= outer.bottom + 0.5 &&
   inner.left >= outer.left - 0.5 && inner.right <= outer.right + 0.5;
 
-/** 説明欄自体に巻き取りがなく、全行と確定ボタンの四辺が画面内にあることを調べる。 */
+/** 説明欄自体にスクロールがなく、全行と確定ボタンの四辺が画面内にあることを確認する。 */
 async function checkSummary(page: Page, dialog: Locator, preview: Locator): Promise<EdgeBox> {
   const confirm = dialog.getByTestId('reparent-options-confirm');
-  // 試す処理が終わり、説明が揃ってから寸法を読む（短い計算中の説明だけで通さない）。
+  // 試行処理が終わり、説明が揃ってから寸法を取得する（短い計算中の説明だけで通さない）。
   await expect(confirm).not.toHaveAttribute('aria-busy', 'true');
   await expect(confirm).toBeEnabled();
   const viewport = await page.evaluate(() => ({ top: 0, left: 0, bottom: window.innerHeight, right: window.innerWidth }));
@@ -95,7 +95,7 @@ test('B592: 1366×768 で上位領域の一覧が出ていても、説明は巻�
     const preview = page.getByTestId('reparent-preview');
     const footer = dialog.locator('.reparent-options-dialog__footer');
 
-    // 説明の全行と確定ボタンは、画面全体・説明欄のどちらも巻き取らずに見えている。
+    // 説明の全行と確定ボタンは、画面全体・説明欄のどちらもスクロールせずに見えている。
     await expect(preview).toContainText('国c');
     const before = await checkSummary(page, dialog, preview);
 
@@ -119,7 +119,7 @@ test('B592: 1366×768 で上位領域の一覧が出ていても、説明は巻�
     expect(fixedPreview.bottom).toBeLessThanOrEqual(fixedFooter.top + 0.5);
     expect(await frontAtCenter(preview.locator('li').first())).toBe(true);
 
-    // 選ぶ部分をいちばん下まで巻き取っても、説明と確定の列は動かない。
+    // 選択部分をいちばん下までスクロールしても、説明と確定ボタンの領域は動かない。
     await body.evaluate((el) => {
       el.scrollTop = el.scrollHeight;
     });
@@ -152,7 +152,7 @@ test('B592: 800×600 でも、説明を巻き取らずに読め、確定と上�
     const confirm = dialog.getByTestId('reparent-options-confirm');
     const buttonBefore = await boxOf(confirm);
 
-    // この大きさでは選ぶ部分が入り切らず、選ぶ部分だけが巻き取りになっている。
+    // この大きさでは選択部分が収まりきらず、選択部分だけがスクロール可能になっている。
     expect(await body.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeGreaterThan(0);
     // 選ぶ部分には、一覧の行を押せる高さが残っている。
     const bodyBox = await boxOf(body);

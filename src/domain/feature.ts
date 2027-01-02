@@ -182,7 +182,7 @@ export function normalizeDetailDocument(detailDocument: string | undefined): str
   return detailDocument;
 }
 
-/** 参照名を揃える。前後の空白を落とし、空なら `undefined` にする。長さの上限は無い。 */
+/** 参照名を正規化する。前後の空白を取り除き、空なら `undefined` にする。長さの上限はない。 */
 export function normalizeReferenceName(referenceName: string | undefined): string | undefined {
   return normalizeShortLabel(referenceName);
 }

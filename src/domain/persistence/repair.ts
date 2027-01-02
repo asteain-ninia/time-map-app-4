@@ -643,7 +643,7 @@ export const LEAF_DEFAULT = {
   Materialize: 'materialize',
   /** そのまま残す: 直轄領を作っても解けない（理由の 1 行を付ける）。 */
   KeepUnsolvable: 'keep-unsolvable',
-  /** そのまま残す: ほかの行の修復だけで解ける（直轄領を作ると、要らない地物が増える）。 */
+  /** そのまま残す: ほかの行の修復だけで解消できる（直轄領を作ると、不要な地物が増える）。 */
   KeepSolvedByOthers: 'keep-solved-by-others',
 } as const;
 

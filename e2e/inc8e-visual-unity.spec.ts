@@ -37,7 +37,7 @@ async function expectUnified(page: Page, where: string): Promise<void> {
   const { controls, headings } = await readControlMetrics(page);
   expect(controls.filter((c) => c.tag === 'button').length, `${where}: 測ったボタンの数`).toBeGreaterThan(3);
   expect(controlProblems(controls), where).toEqual([]);
-  // 帯のメニューの見出し（`menu-file` など）は無効にならないので、全部を無効にした測定から外す
+  // メニューバーの見出し（`menu-file` など）は無効にならないので、全部を無効にした測定から外す
   const allDisabled = (await readControlMetricsAllDisabled(page)).filter((c) => !/^menu-[a-z]+$/.test(c.testid ?? ''));
   expect(controlProblems(allDisabled), `${where}（全部を無効にして）`).toEqual([]);
   for (const h of headings) {
@@ -329,7 +329,7 @@ test.describe('見た目の統一（N-24 / N-25 / N-26 / N-28）', { tag: '@visu
         const map = await page.getByTestId('map-input-layer').boundingBox();
         if (map === null) throw new Error('地図の矩形が取れない');
 
-        // 面の上（項目がいちばん多い）・地図の右下の隅（窓の外へ出やすい）の 2 か所で開く
+        // 面の上（項目がいちばん多い）と、地図の右下の隅（ウィンドウの外へ出やすい）の 2 か所で開く
         for (const [where, x, y] of [
           ['面の上', cx, cy],
           ['右下の隅', map.x + map.width - 2, map.y + map.height - 2],

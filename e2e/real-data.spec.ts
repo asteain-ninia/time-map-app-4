@@ -40,7 +40,7 @@ const EXPECTED_ANCHOR_COUNT = 772;
 const EXPECTED_DUPLICATE_NAMED_FEATURE_COUNT = 14;
 /** 772 件から重複の 14 件を引き、重複する名前の 3 つを足す。 */
 const EXPECTED_UNIQUE_NAME_COUNT = 761;
-/** いちばん頂点の多い地物。ハンドル上限 2,000 を超えるので印が 1 つも出ない (V9)。 */
+/** 最も頂点が多い地物。ハンドル上限 2,000 を超えるのでハンドルが 1 つも表示されない (V9)。 */
 const HEAVIEST_FEATURE_NAME = 'ヴィオニア大陸付近の領域01';
 const HEAVIEST_FEATURE_VERTEX_COUNT = 2231;
 
@@ -51,8 +51,8 @@ test.describe('実データ (デーレ界) を E2E 専用の投入口で読み�
   );
 
   test('一覧に 772 件の地物が載り、選ぶとプロパティが出る', async () => {
-    // 3 MB 弱の ZIP を読んで 772 地物を reflect する分、既定の 60 秒では冷間起動と合わせて
-    // 苦しいことがある。
+    // 3 MB 弱の ZIP を読み込んで 772 地物を reflect する分、既定の 60 秒ではコールドスタートと
+    // 合わせて足りないことがある。
     test.setTimeout(120_000);
 
     // 正準ファイルには触らない: 一時ディレクトリのコピーを開く。
@@ -70,7 +70,7 @@ test.describe('実データ (デーレ界) を E2E 専用の投入口で読み�
         `${EXPECTED_FEATURE_COUNT}件`,
       );
 
-      // 一覧の先頭行を選ぶ → 選択が解決し、プロパティ欄に基本情報 (名前) が出る。
+      // 一覧の先頭行を選ぶと選択状態が確定し、プロパティ欄に基本情報 (名前) が表示される。
       const firstRow = page.locator('[data-testid^="feature-list-item-"]').first();
       await expect(firstRow).toBeVisible();
       await firstRow.click();
@@ -90,7 +90,8 @@ test.describe('実データ (デーレ界) を E2E 専用の投入口で読み�
       expect(stats.leafCount).toBe(EXPECTED_LEAF_COUNT);
       expect(stats.aggregateCount).toBe(EXPECTED_AGGREGATE_COUNT);
 
-      // 開くと、どの地物も自分の歴史の錨を持つ (B58)。錨列の数は地物の数と同じになる。
+      // 開くと、どの地物も自分の歴史の錨を持つ (B58)。履歴（歴史の錨の列）の数は地物の数と
+      // 同じになる。
       expect(stats.historyCount).toBe(EXPECTED_HISTORY_COUNT);
       expect(stats.anchorCount).toBe(EXPECTED_ANCHOR_COUNT);
       expect(stats.historyCount).toBe(stats.featureCount);

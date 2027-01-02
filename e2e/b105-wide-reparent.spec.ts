@@ -41,7 +41,7 @@ const CHILD = { west: -0.5, east: 0.5, south: -87.3, north: -86.7 };
 /** 陸の点（穴でも子でもない。南の辺の近く、子から遠い）。 */
 const ON_LAND = { lon: 100, lat: -88 };
 const IN_CHILD = { lon: 0, lat: -87 };
-/** 継ぎ目にかかる四角。親は東西の端が経度 ±180 度で重なるので、四角の全部が親の上にある。 */
+/** 継ぎ目にかかる四角形。親は東西の端が経度 ±180 度で重なるので、四角形の全体が親の上にある。 */
 const SEAM_CHILD = { west: 179.5, east: 180.5, south: -87.3, north: -86.7 };
 const SEAM_EAST = { lon: 179.8, lat: -87 };
 const SEAM_WEST = { lon: -179.8, lat: -87 };
@@ -76,7 +76,7 @@ async function drawBox(page: Page, box: Box): Promise<void> {
     { lon: box.west, lat: box.north },
   ];
   await armAddAreaTool(page);
-  // 四角が画面で 40px 幅くらいになるまで寄せる（遠いと 4 隅が吸着で 1 点に潰れる）。
+  // 四角形が画面上で幅 40px くらいになるまで拡大する（遠いと 4 隅が吸着で 1 点に潰れる）。
   for (let i = 0; i < 30 && (await liveCamera(page)).zoom < 40; i += 1) {
     const at = await worldToClient(page, corners[0]!);
     await page.mouse.move(at.x, at.y);
@@ -196,10 +196,10 @@ test.describe('B105・B108 — 実データのコピーで', () => {
       await page.getByTestId('add-save').click();
       await expect(page.getByTestId('add-property-form')).toHaveCount(0);
 
-      // 面の中に描いて確定すると、親は集約地物と直轄領になる（B39）。継ぎ目の両側とも直轄領から
-      // 差し引かれていなければ、子と直轄領が重なる（下の `maxPairOverlapKm2 === 0`）。その 0 が
-      // 測定の見落とし（継ぎ目の反対側の半分を見ない）でないことは、直轄領が親から減った面積で
-      // 確かめる（下の 1）。
+      // 面の中に描いて確定すると、親は集約地物と直轄領になる（B39）。継ぎ目の両側とも直轄領から差し
+      // 引かれていなければ、子と直轄領が重なる（下の `maxPairOverlapKm2 === 0`）。この 0 が測定の
+      // 見落とし（継ぎ目の反対側の半分を見ていないこと）でないことは、親の面積から直轄領の面積を
+      // 引いた値で確かめる（下の 1）。
       await expectNoConflictBoard(
         page,
         '重なりの板が出た。継ぎ目の反対側の半分が直轄領から引かれていない（B108）',
@@ -218,8 +218,8 @@ test.describe('B105・B108 — 実データのコピーで', () => {
         }
         expect(after.maxPairOverlapKm2).toBe(0);
         expect(after.probeOwners).toEqual([child.id, child.id, domain.id]);
-        // 子の全部が親の上にあるので、直轄領が親から減った面積は子と同じ。継ぎ目の片側しか差し引いて
-        // いなければ 0.5 前後になる。
+        // 子の全体が親の上にあるので、親の面積から直轄領の面積を引いた値は子と同じ。継ぎ目の片側しか
+        // 差し引いていなければ 0.5 前後になる。
         expect((before.areaKm2 - (domain.areaKm2 ?? 0)) / (child.areaKm2 ?? 1)).toBeCloseTo(1, 2);
       };
       await assertKept();

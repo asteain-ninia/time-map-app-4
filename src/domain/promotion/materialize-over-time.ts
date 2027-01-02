@@ -489,7 +489,7 @@ export function tryMaterializeDirectDomainOverTime<P extends HistoriesHolder>(
     namedFrom !== undefined && compare(atTime, namedFrom.from, calendar) >= 0 &&
     !reservedNames.some((r) => isWithin(atTime, r.start, r.end, calendar));
 
-  // 子の記録の境目の年のうち、子の居る・居ないが変わる年で親の錨を割る。
+  // 子の記録の境目の年のうち、子の有無が変わる年で親の歴史の錨を分ける。
   const candidates = childBoundaryCandidates(input, targetId, calendar);
   const subCandidates = sortUniqueTimes([...candidates, ...reusedChangeStarts], calendar);
   const notBefore = options.notBefore;

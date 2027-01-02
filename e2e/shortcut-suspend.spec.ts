@@ -1,5 +1,5 @@
-// 全体のショートカットは、ほかがキーボードを受けているあいだは止まる。止まらないと、ダイアログ越しに編集が
-// 取り消され、作図中はツール自身の Ctrl+Z と二重に働く。
+// 全体のショートカットは、他の要素がキーボード入力を受け付けている間は無効になる。無効にならないと、
+// ダイアログ越しに編集が取り消され、作図中はツール自身の Ctrl+Z と二重に働く。
 
 import { mkdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -70,8 +70,9 @@ test.describe('bughunt3 — グローバルショートカットはモーダル�
   });
 
   test('B141: 作図中に道具が受けない打鍵（U）を押すと、黙らずに断りの文を出す', async () => {
-    // 線を引いている最中に U を押すと、計測ツールには入らず、ステータスバーが理由を言う。無効にしたキー入力の理由を
-    // 表示する仕組みはどのツールでも同じなので、ここでは追加ツールで確認する（単体テストは focus-owner.test.ts）。
+    // 線を引いている最中に U を押すと、計測ツールには入らず、ステータスバーに理由が表示される。無効にしたキー入力の
+    // 理由を表示する仕組みはどのツールでも同じなので、ここでは追加ツールで確認する（単体テストは
+    // focus-owner.test.ts）。
     test.setTimeout(120_000);
     const { app, page } = await launchApp();
     try {
@@ -87,7 +88,8 @@ test.describe('bughunt3 — グローバルショートカットはモーダル�
       await expect(page.getByTestId('add-vertex-count')).toHaveText('2');
 
       await page.keyboard.press('u');
-      // 測る道具には入らず、下書きも残る。状態行は「測る」が使えない理由と次の一手を言う。
+      // 計測ツールには入らず、下書きも残る。ステータスバーには「測る」が使えない理由と次の操作が
+      // 表示される。
       await expect(page.getByTestId('survey-toggle')).toHaveAttribute('aria-pressed', 'false');
       await expect(page.getByTestId('add-vertex-count')).toHaveText('2');
       await expect(page.getByTestId('statusbar-result')).toContainText('「測量」は現在使用できません');

@@ -2,7 +2,7 @@
 
 export type LedgerFilterFocusListener = () => void;
 
-/** 「一覧の絞り込み欄へ焦点を入れてほしい」を伝える極小の pub/sub。状態は持たない。 */
+/** 「一覧の絞り込み欄へフォーカスを移す」という通知を伝える最小限の pub/sub。状態は持たない。 */
 export class LedgerFilterFocusStore {
   private readonly listeners = new Set<LedgerFilterFocusListener>();
 

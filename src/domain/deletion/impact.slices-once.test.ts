@@ -114,7 +114,7 @@ describe('一覧の判定は、単独で呼んだ判定と同じ', () => {
       const histories = randomHistories(seed);
       for (const id of idsOf(histories)) {
         const verdict = judgeDeletion(histories, afterOf(histories, id), id, calendar);
-        // 「どこにも居ない地物」の NotFound は数えない（毎回足すので、これを数えると空回りする）。
+        // 存在しない地物の NotFound は数えない（毎回足すので、これを数えると空回りする）。
         if (verdict.kind === DELETE_VERDICT.Rejected && verdict.reason === DELETE_REJECT.ReorganizationImpossible) {
           reorganizationImpossible += 1;
         }

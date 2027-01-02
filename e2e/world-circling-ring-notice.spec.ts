@@ -1,5 +1,6 @@
-// B660: 本物の ZIP 読み込みから状態行まで。普通の輪と記録されたまま世界を一周する領土の輪郭を、壊れた領土の輪郭の件数とは
-// 分けて、地物の名前と年つきで知らせる。一周と記録された輪は正しく描けるので知らせない。読み込みは止めず、頂点は保存済みの座標のまま開く。
+// B660: 実際の ZIP 読み込みから状態行まで。普通の輪と記録されたまま世界を一周する領土の輪郭を、壊れた領土の輪郭の
+// 件数とは分けて、地物の名前と年付きで通知する。一周と記録された輪は正しく描けるので通知しない。読み込みは止めず、
+// 頂点は保存済みの座標のまま開く。
 import { expect, test } from '@playwright/test';
 import { createBasicAttributes, createColorInfo } from '../src/domain/attributes';
 import { history } from '../src/domain/deletion/fixtures';

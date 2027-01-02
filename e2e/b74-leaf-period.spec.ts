@@ -44,7 +44,7 @@ const PARENT_NAME = 'ローマ帝国';
 const CHILD_NAMES = ['ラティウム', 'エトルリア'] as const;
 const FACE_HALF = 90;
 
-/** その年に地物 `id` が末端地物として居ればその面積（km²）、居なければ（集約地物か居ない）null。 */
+/** その年に地物 `id` が末端地物として存在すればその面積（km²）、そうでなければ（集約地物か存在しない場合）null。 */
 async function leafArea(page: Page, id: string, year: number): Promise<number | null> {
   await jumpToYear(page, year);
   const report = await leafReport(page, { ids: [id] });
@@ -190,7 +190,8 @@ test.describe('B74 — 集約地物の開始年を前へ動かすと、延ばし
       await changeFirstAnchorStart(page, parentId, 800);
       expectSameArea(await leafArea(page, parentId, 850), shrunk!);
       expectSameArea(await leafArea(page, parentId, 950), shrunk!);
-      // 取り消し 1 回で、800〜900 年には居なくなる（900 年からは縮めた形のまま）。やり直すと戻る。
+      // 取り消し 1 回で、800〜900 年には存在しなくなる（900 年からは縮めた形のまま）。やり直すと
+      // 戻る。
       await blurToLedger(page);
       await page.keyboard.press('Control+z');
       expect(await countListed(page, PARENT_NAME, 850)).toBe(0);

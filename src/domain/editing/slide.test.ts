@@ -337,9 +337,9 @@ const OTHER_CAND: CandidateTerminal = { featureId: 'OTHER', polygon: OTHER_POLY 
 
 describe('constrainSlide — containment must not seat the vertex inside another terminal (U24 blocker / FR-28 / FR-89)', () => {
   it('exact fuzz CEX: denormal target on the parent boundary does not teleport into OTHER', () => {
-    // 記録された反例。目的地の経度は非正規化数 (-5e-324) で、親の外と読まれるのに辺を
-    // きちんと横切らない。かすめた場合の代わりが始点にいちばん近い辺（右辺）に沿って
-    // 滑らせると、頂点が OTHER の中へ移る。
+    // 記録された反例。目的地の経度は非正規化数 (-5e-324) で、親の外と判定されるのに辺をきちんと
+    // 横切らない。かすめた場合の代替処理が始点にいちばん近い辺（右辺）に沿って滑らせると、頂点が
+    // OTHER の中へ移る。
     const r = constrainSlide({
       start: coord(9.773494169154299, 0.2265058308457011),
       target: coord(-5e-324, 6.17847495),

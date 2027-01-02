@@ -139,7 +139,8 @@ function expectInsideMap(
 }
 
 /**
- * 進行表示が 1 度でも出たかを記録する見張りを仕掛ける（1 コマだけ出て消える場合も拾う）。
+ * 進行表示が 1 度でも出たかを記録する監視を設定する（1 フレームだけ表示されて消える場合も
+ * 検出する）。
  */
 async function watchSaveBusy(page: Page): Promise<void> {
   await page.evaluate(() => {
@@ -154,7 +155,7 @@ async function watchSaveBusy(page: Page): Promise<void> {
   });
 }
 
-/** 対象を掴んで 2 点の分断線を引き、［分断線を確定］で継承先の板まで進める。 */
+/** 対象を選択して 2 点の分断線を引き、［分断線を確定］で継承先の画面まで進める。 */
 async function drawCut(
   page: Page,
   target: Target,
@@ -194,7 +195,7 @@ async function drawCut(
   return tCut;
 }
 
-/** 素性欄に名前を入れて［保存］し、進行表示が出たかと保存にかかった時間を返す。 */
+/** 属性欄に名前を入力して［保存］し、進行表示が出たかと保存にかかった時間を返す。 */
 async function saveNewPieces(
   page: Page,
   name: string,
@@ -261,7 +262,7 @@ async function splitAlruk(
   console.log(
     `KNIFE-V10 ${label}: pieces=${String(pieceCount)} confirmCut=${String(tCut)}ms save=${String(tSave)}ms busySeen=${String(busySeen)}`,
   );
-  // 保存の間に進行表示が出ていた（1 コマ描いてから走るので、必ず 1 度は出る）。
+  // 保存の間に進行表示が出ていた（1 フレーム描画してから実行されるため、必ず 1 度は表示される）。
   expect(busySeen).toBe(true);
 
   // 地物が 1 件増えた（一覧の表示）。

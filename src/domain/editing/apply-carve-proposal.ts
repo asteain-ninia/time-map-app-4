@@ -856,7 +856,7 @@ function cutTargetAt(
   return { feature, ringOf: (ringId) => feature.shape.rings.find((ring) => ring.id === ringId), store: vertices };
 }
 
-/** 切り口の辺の両端を、1〜2 点で世界を一周する輪がどれかの歴史の錨で引くか。 */
+/** 切り口の辺の両端を、いずれかの歴史の錨で、1〜2 点で世界を一周する輪が参照しているか。 */
 function heldByShortRing(histories: readonly FeatureHistory[], group: SharedEdgeCutGroup): boolean {
   return histories.some(({ series }) =>
     series.entries.some(({ anchor }) =>

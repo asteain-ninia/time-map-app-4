@@ -20,7 +20,7 @@ import {
 
 const HALF = 120;
 
-/** 面を 1 つ描き、輪郭の道具で穴を足していく。最後に「選択」で面を選び直し、「頂点」を構える。 */
+/** 面を 1 つ描き、輪郭ツールで穴を足していく。最後に「選択」で面を選び直し、「頂点」ツールを選択する。 */
 async function faceWithHoles(
   page: Page,
   holes: readonly (readonly ScreenPoint[])[],

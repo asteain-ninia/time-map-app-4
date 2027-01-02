@@ -1485,7 +1485,7 @@ function checkCirclingSplit(area: WorldArea | undefined, line: KnifeLine): Split
       whole: sideOfWorld([whole]),
       ...(halves === undefined ? {} : { halves: [sideOfWorld(halves[0]), sideOfWorld(halves[1])] as const }),
     }));
-    // 線が通ったのに切れない土地があれば、普通の面と同じように全体を断る。
+    // 線が通ったのに切れない土地があれば、普通の面と同じように全体を受け付けない。
     if (outlines.some(({ whole, halves }) => halves === undefined && splitIntoChords(points, whole.area).length > 0)) {
       return rejection(SPLIT_REJECT.DoesNotPierce);
     }

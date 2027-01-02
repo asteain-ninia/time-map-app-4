@@ -40,7 +40,7 @@ for (const route of ['exact', 'middle'] as const) test(`B400: パレット保存
     const consent = page.getByTestId('settings-property-consent');
     const undo = page.getByTestId('app-can-undo');
     if (route === 'exact') {
-      // 歴史の錨がある年では編集対象が替わらず、入力した項目は残るので聞かない（B554）。
+      // 歴史の錨がある年では編集対象が替わらず、入力した項目は残るので確認を出さない（B554）。
       await expect(settings).toHaveCount(0);
       await expect(consent).toHaveCount(0);
       await expect(name).toHaveValue('編集中');

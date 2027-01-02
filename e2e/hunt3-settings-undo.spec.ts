@@ -46,7 +46,7 @@ async function saveProjectFields(page: Page, values: Readonly<Record<string, str
   await expect(page.getByTestId('settings-dialog')).toHaveCount(0);
 }
 
-/** 打鍵の前に焦点を欄から外す（状態行は押しても何も起きない。開発ガイド §5.54）。 */
+/** キー入力の前にフォーカスを欄から外す（状態行は押しても何も起きない。開発ガイド §5.54）。 */
 async function undo(page: Page): Promise<void> {
   await page.getByTestId('statusbar-result').click();
   await page.keyboard.press('Control+z');
@@ -121,7 +121,7 @@ for (const tool of ['add', 'ring'] as const) {
   test(`1-4 点を打っている間のメニューの「元に戻す」は点を戻し、設定の取り消しは点が無くなってから（${tool}）`, async () => {
     const { app, page } = await launchApp();
     try {
-      // 鍵を開けてから設定を開く（読むだけではプロジェクト設定を変えられない＝K-6）。
+      // 閲覧モードを解除してから設定を開く（閲覧モードではプロジェクト設定を変えられない＝K-6）。
       await leaveViewMode(page);
       // 面は範囲を広げる前に 0 年で追加する（より新しい年まで続く）。取り消しの先頭が設定の
       // 変更になるようにするため。
@@ -148,13 +148,13 @@ for (const tool of ['add', 'ring'] as const) {
         await page.getByTestId('menu-edit').click();
         await page.getByTestId('menu-items-edit').locator('[data-command="edit.undo"]').click();
       };
-      // 点がある間は、メニューの「元に戻す」で点が 1 つずつ戻るだけ。設定も表示年も動かない。
+      // 点がある間は、メニューの「元に戻す」で点が 1 つずつ戻るだけ。設定も表示年も変わらない。
       for (let left = (tool === 'add' ? 4 : 3) - 1; left >= 0; left -= 1) {
         await menuUndo();
         await expect(count).toHaveText(String(left));
         await expect(page.getByTestId('timeline-current')).toHaveText('15000年');
       }
-      // 点が無くなって初めて、設定の変更が取り消され、表示年が範囲へ丸まる。
+      // 点が無くなって初めて、設定の変更が取り消され、表示年が範囲内に丸められる。
       await menuUndo();
       await expect(page.getByTestId('timeline-current')).toHaveText('10000年');
       await expect(page.getByTestId('statusbar-result')).toContainText('元に戻しました: 設定の変更');

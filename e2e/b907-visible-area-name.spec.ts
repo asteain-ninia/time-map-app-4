@@ -1,4 +1,4 @@
-// B907: 広い土地の中央が画面外に出るまで拡大しても、その土地の名前を実キャンバスで読める。
+// B907: 広い土地の中央が画面外に出るまで拡大しても、その土地の名前を実際のキャンバスで読める。
 import { expect, test, type Page } from '@playwright/test';
 
 import { createBasicAttributes, createColorInfo } from '../src/domain/attributes';
@@ -82,7 +82,7 @@ for (const fit of [false, true]) test(`B907: ${fit ? '土地に合わせる' : '
       await expect.poll(async () => (await liveCamera(page)).zoom).toBeGreaterThan(cam.zoom);
     }
     const cam = await liveCamera(page);
-    // 画面が全部、国の中にあり、元の中心から字が届かないことを実カメラで確かめる。
+    // 画面全体が国の中にあり、元の中心から文字が届かないことを実際のカメラで確かめる。
     expect(cam.centerLon - frame.width / (2 * cam.zoom)).toBeGreaterThan(10);
     expect(cam.centerLon + frame.width / (2 * cam.zoom)).toBeLessThan(55);
     expect(Math.abs(cam.centerLat) + frame.height / (2 * cam.zoom)).toBeLessThan(35);
@@ -180,7 +180,7 @@ test('面名は、動かしている間は土地に付いて動き、止まる�
     await page.locator('.longitude-shift__presets button').first().click();
     await expect.poll(async () => (await liveCamera(page)).centerLon).toBeCloseTo(0, 5);
     await namesSettled(page);
-    // 引いた倍率は最初と少し違ってもよいので、国に対する位置（度）で比べる。
+    // 縮小した倍率は最初と少し違ってもよいので、国に対する位置（度）で比べる。
     const back = await nameSpan();
     expect(Math.abs(back.west - whole.west)).toBeLessThan(1);
     expect(Math.abs(back.east - whole.east)).toBeLessThan(1);

@@ -85,7 +85,7 @@ function sameCitations(a: ReadonlySet<VertexId>, b: ReadonlySet<VertexId>): bool
   return true;
 }
 
-/** 地物や輪が重複しているか、つないだキーが衝突しうる id があれば、差分の計算は使わない。 */
+/** 地物や輪が重複しているか、連結したキーが衝突しうる id があれば、差分の計算は使わない。 */
 function safeUniqueLeaves(features: readonly Feature[]): { present: ReadonlySet<FeatureId>; leaves: Map<FeatureId, LeafFeature> } | undefined {
   const seen = new Set<FeatureId>();
   const leaves = new Map<FeatureId, LeafFeature>();

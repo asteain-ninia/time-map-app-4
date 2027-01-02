@@ -1,4 +1,4 @@
-// B529: 表示している年に残る角まで、別の年の頂点移動をやり直したときに外さない。
+// B529: 別の年の頂点移動をやり直したときに、表示している年に残る角まで選択を外さない。
 import { test, expect } from '@playwright/test';
 import { withAutoColorEnabled } from '../src/domain/attributes';
 import { history, leafTile } from '../src/domain/deletion/fixtures';

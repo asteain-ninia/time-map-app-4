@@ -6,7 +6,7 @@ import { STATUS_STRINGS } from '../src/ui/shell/strings';
 
 import { enterEditMode, launchApp, loadSyntheticNested, readControlMetrics, resizeWindow } from './helpers';
 
-/** 文字が、器（既定は要素自身）の見える範囲からはみ出している量（px）。収まっていれば 0 以下。 */
+/** 文字が、コンテナ（既定は要素自身）の表示範囲からはみ出している量（px）。収まっていれば 0 以下。 */
 const textOverflow = (locator: Locator, container: string): Promise<number> =>
   locator.evaluate((el, selector) => {
     const range = document.createRange();

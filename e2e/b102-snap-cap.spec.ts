@@ -129,7 +129,7 @@ async function dragAndHold(page: Page, sx: number, sy: number, tx: number, ty: n
 const near = (a: WorldPos, b: WorldPos, eps = 1e-6): boolean =>
   Math.abs(a.lon - b.lon) <= eps && Math.abs(a.lat - b.lat) <= eps;
 
-/** 掴む頂点を、吸着先の頂点から画面で gapPx 手前まで引いて離す。離す前の印と手元の座標を返す。 */
+/** 掴む頂点を、吸着先の頂点から画面上で gapPx 手前までドラッグして離す。離す前の印と手元の座標を返す。 */
 async function dragToGap(
   page: Page,
   pair: Pair,
@@ -334,7 +334,8 @@ test.describe('B102 — 実データのコピーで', () => {
         );
         expect(moved).toBeLessThanOrEqual(CAP_DEGREES + 6 / zoom);
         await page.mouse.up();
-        // 確定に進んだら、離す前に見えていた場所と同じ。板で止まったら形は元のまま。
+        // 確定に進んだ場合は、離す前に見えていた場所と同じ。ダイアログで止まった場合は、形は
+        // 元のまま。
         const dialog = page.getByTestId('conflict-dialog');
         await expect
           .poll(
