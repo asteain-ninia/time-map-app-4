@@ -351,9 +351,10 @@ describe('合体の結果地物の、より新しい年の形（性質）', () =
       }),
       { numRuns: 100, seed: fcSeed(20261224) },
     );
-    // 捨てた例ばかりで通っていないこと。より新しい年の形が、どれも実際に通っていること。
+    // 捨てた例ばかりで通っていないこと。下限は種を +0〜+20 でずらして測った最小回数の半分
+    // （最小が20回未満の形は0にし、下の固定の例で必ず通ることを見る）。
     const atLeast: Record<Seen, number> = {
-      checked: 60, change: 30, 'later-remap': 5, return: 10, end: 8, 'no-land': 10, 'neighbour-vertex': 0,
+      checked: 43, change: 23, 'later-remap': 0, return: 13, end: 0, 'no-land': 0, 'neighbour-vertex': 0,
     };
     for (const seen of Object.keys(atLeast) as Seen[]) expect(counts[seen], seen).toBeGreaterThanOrEqual(atLeast[seen]);
   }, 60_000);
@@ -378,5 +379,59 @@ describe('合体の結果地物の、より新しい年の形（性質）', () =
     before = reparent(before, 500, ['Q'], 'A');
     before = move(before, 'Q', 100, [[[10, 0], [10, 1]]]);
     expect(check({ targets: ['A', 'B'], at: 50, before })).toContain('neighbour-vertex');
+  });
+
+  it('より新しい年に初めて重なる別々の番号の角が付け替えられる（固定の例）', () => {
+    // B は西の辺を別の番号で持ち、離れた所から100年に A の角と同じ点まで動く。
+    // 50年に A・B を合体すると、100年からの記録で番号の付け替えが要る。
+    const b = (n: string, lon: number, lat: number): Corner => [`b${n}`, lon, lat];
+    const drawn = {
+      A: box('A', 0),
+      B: area('B', [[b('p10_0', 12, 0), b('p20_0', 20, 0), b('p20_10', 20, 10), b('p10_10', 12, 10)]]),
+      C: box('C', 20),
+      P: box('P', 0, 10, -10),
+      Q: area('Q', [[['p10_-10', 10, -10], ['p20_-10', 20, -10], b('p20_0', 20, 0), b('p10_0', 12, 0)]]),
+      R: box('R', 20, 10, -10),
+      Z: box('Z', 60),
+    };
+    let before = project(Object.entries(drawn).map(([id, d]) => hist(id, [[0, d]])));
+    before = move(before, 'B', 100, [[[12, 0], [10, 0]], [[12, 10], [10, 10]]]);
+    expect(check({ targets: ['A', 'B'], at: 50, before })).toContain('later-remap');
+  });
+
+  it('主体がどちらも終わると結果地物も終わる（固定の例）', () => {
+    const before = project([
+      hist('A', [[0, box('A', 0), 200]]),
+      hist('B', [[0, box('B', 10), 300]]),
+      hist('C', [[0, box('C', 20)]]),
+      hist('P', [[0, box('P', 0, 10, -10)]]),
+      hist('Q', [[0, box('Q', 10, 10, -10)]]),
+      hist('R', [[0, box('R', 20, 10, -10)]]),
+      hist('Z', [[0, box('Z', 60)]]),
+    ]);
+    expect(check({ targets: ['A', 'B'], at: 50, before })).toContain('end');
+  });
+
+  it('直轄領の無い集約地物になり、下位領域が居ない間は結果地物に土地が無い（固定の例）', () => {
+    // A は100年から直轄領の無い集約地物で、下位領域 K は100〜130年と160年から居る。
+    // B は90年に終わる。50年に A・B を合体すると、130〜160年は結果地物に土地が無い。
+    const a = box('A', 0);
+    const country = () => ({
+      feature: createAggregateFeature(a.feature.id, a.feature.attributes, a.feature.color),
+      vertices: [],
+    });
+    const k = box('K', 100);
+    const under = { ...k, feature: { ...k.feature, parentId: asFeatureId('A') } };
+    const before = project([
+      hist('A', [[0, a], [100, country()], [130, country()], [160, country()]]),
+      hist('B', [[0, box('B', 10), 90]]),
+      hist('C', [[0, box('C', 20)]]),
+      hist('P', [[0, box('P', 0, 10, -10)]]),
+      hist('Q', [[0, box('Q', 10, 10, -10)]]),
+      hist('R', [[0, box('R', 20, 10, -10)]]),
+      hist('Z', [[0, box('Z', 60)]]),
+      hist('K', [[100, under, 130], [160, under]]),
+    ]);
+    expect(check({ targets: ['A', 'B'], at: 50, before })).toContain('no-land');
   });
 });
