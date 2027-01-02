@@ -37,6 +37,8 @@ import type {
   PointLineStyle,
 } from '../../render/feature-layer';
 import { DEFAULT_FILTER_STATE, type FilterState } from '../discovery/index';
+import type { Slice } from '../../domain/hierarchy/existence';
+import { sliceAt } from '../live-lookup';
 
 import { raiseAlwaysDrawn, selectionPathFor } from './always-drawn';
 import { resolveDisplayFor } from './display-resolution-cache';
@@ -170,10 +172,38 @@ export function buildCommittedFeatures(
       return entry.value;
     }
   }
+  // 年だけが違い、その年に存在する地物と頂点の表が全部同じなら、描画の入力も同じになる。再生や
+  // 時間軸のドラッグで、歴史の錨の無い年を通るたびに作り直さない。
+  const slice = sliceAt(root, time);
+  for (let i = 0; i < outputCache.length; i += 1) {
+    const entry = outputCache[i]!;
+    if (
+      entry.root === root &&
+      entry.selectedId === selectedId &&
+      entry.control === displayControl &&
+      entry.filter === filter &&
+      sameContents(entry.slice, slice)
+    ) {
+      // 同じ中身を 2 つ持たないよう、前の年の分と入れ替える。
+      outputCache.splice(i, 1);
+      outputCache.push({ ...entry, time, slice });
+      return entry.value;
+    }
+  }
   const value = computeCommittedFeatures(root, time, selectedId, displayControl, filter);
-  outputCache.push({ root, time, selectedId, control: displayControl, filter, value });
+  outputCache.push({ root, time, selectedId, control: displayControl, filter, slice, value });
   if (outputCache.length > OUTPUT_CACHE_CAPACITY) outputCache.shift();
   return value;
+}
+
+/** 2 つの年で、存在する地物と頂点の表が、参照まで全部同じか。 */
+function sameContents(a: Slice, b: Slice): boolean {
+  return (
+    a.features.length === b.features.length &&
+    a.entries.length === b.entries.length &&
+    a.features.every((feature, i) => feature === b.features[i]) &&
+    a.entries.every((entry, i) => entry.vertices === b.entries[i]!.vertices)
+  );
 }
 
 /**
@@ -196,6 +226,8 @@ interface OutputCacheEntry {
   readonly control: DisplayControlInput;
   /** 表示条件。 */
   readonly filter: FilterState;
+  /** `time` の年の記録。別の年と中身が同じかを比べる。 */
+  readonly slice: Slice;
   readonly value: EvaluatedFeature[];
 }
 

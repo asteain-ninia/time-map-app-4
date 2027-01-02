@@ -39,6 +39,7 @@ import {
 import {
   buildCommittedFeatures,
   clearCommittedFeaturesCache,
+  computeCommittedFeatures,
   drawnFeatureFills,
 } from './committed-features';
 import {
@@ -542,6 +543,48 @@ describe('buildCommittedFeatures output memo (bughunt2: camera-only frames reuse
     expect(spy).toHaveBeenCalledTimes(2);
     expect(new Set(atYear0.map((f) => f.id))).toEqual(new Set(['pt-1']));
     expect(new Set(atYear100.map((f) => f.id))).toEqual(new Set(['pt-1', 'leaf-1']));
+  });
+});
+
+describe('buildCommittedFeatures: 年だけが違うときの使い回し', () => {
+  const parent = (): Feature => createAggregateFeature(asFeatureId('agg'), createBasicAttributes('国', 0, 2000), createColorInfo(false, '#336699', '#00ffff', '#112233', 1, 1));
+  /** 国は 1500 年に下位領域ごと終わる。州の記録は 1000 年からの 1 つだけで、終わりは無い。 */
+  function endingWithParent(): DomainProject {
+    const state = squareLeaf('state', '州', 0, 0, 10);
+    const other = squareLeaf('other', '隣国', 20, 0, 10);
+    const agg = singleAnchorHistory('agg', [parent()], createVertexStore([]), 1000);
+    return projectOf([
+      { ...agg, series: { entries: agg.series.entries.map((e) => ({ ...e, end: { ...timePointYear(1500), withChildren: true as const } })) } },
+      singleAnchorHistory('state', [withParentId(state.feature, asFeatureId('agg'))], createVertexStore(state.vertices), 1000),
+      singleAnchorHistory('other', [other.feature], createVertexStore(other.vertices), 1000),
+    ]);
+  }
+
+  it('存在する地物も頂点も変わらない年では同じ配列を返し、作り直した結果とも一致する', () => {
+    const root = endingWithParent();
+    const first = buildCommittedFeatures(root, timePointYear(1000), null, DISPLAY);
+    const later = buildCommittedFeatures(root, timePointYear(1499), null, DISPLAY);
+    expect(later).toBe(first);
+    expect(later).toEqual(computeCommittedFeatures(root, timePointYear(1499), null, DISPLAY));
+  });
+
+  it('記録が続いていても、上位領域と一緒に終わった年では作り直す', () => {
+    const root = endingWithParent();
+    const before = buildCommittedFeatures(root, timePointYear(1499), null, DISPLAY);
+    const after = buildCommittedFeatures(root, timePointYear(1500), null, DISPLAY);
+    expect(after).not.toBe(before);
+    expect(after.map((f) => f.id)).toEqual([asFeatureId('other')]);
+  });
+
+  it('歴史の錨で形が変わる年では作り直す', () => {
+    const narrow = squareLeaf('leaf', 'A国', 0, 0, 10);
+    const wide = squareLeaf('leaf', 'A国', 0, 0, 20);
+    const old = singleAnchorHistory('leaf', [narrow.feature], createVertexStore(narrow.vertices), 1000);
+    const next = singleAnchorHistory('leaf', [wide.feature], createVertexStore(wide.vertices), 1500);
+    const root = projectOf([{ ...old, series: { entries: [...old.series.entries, ...next.series.entries] } }]);
+    buildCommittedFeatures(root, timePointYear(1000), null, DISPLAY);
+    const after = buildCommittedFeatures(root, timePointYear(1500), null, DISPLAY);
+    expect(after).toEqual(computeCommittedFeatures(root, timePointYear(1500), null, DISPLAY));
   });
 });
 

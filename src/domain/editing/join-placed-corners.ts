@@ -78,6 +78,8 @@ export function joinPlacedCorners(
       if (drawnSpots.has(spot)) stood.add(`${id}|${spot}`);
     }
   }
+  // 置いた位置に前から頂点が無ければ、つなぐ相手は無い。頂点を動かす確定は、ほとんどがここで終わる。
+  if (stood.size === 0) return after;
   const spotOf = new Map(drawn.flatMap(({ id, spot }) => (stood.has(`${id}|${spot}`) ? [] : [[id, spot] as const])));
   const spots = new Set(spotOf.values());
   const exists = existsDuring(after.histories, calendar);
