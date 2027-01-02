@@ -324,6 +324,29 @@ describe('すべての年からの削除と、終わったままの年', () => {
     expect([799, 800].map((t) => at(after, t))).toEqual(['M X<M', 'D']);
   });
 
+  // B1533: N は末端地物の記録（100〜300年）で、直轄領 D の記録は N が終わる 300 年ちょうどから
+  // 始まり、それより古い記録を持たない。D は 300 年から、N が終わった後の面として存在する。
+  // M（100〜200年、下位領域ごと終わる印）を全部の年から削除すると N の記録が 200 年で切られ、
+  // D の始まりが N の終わりと合わなくなって、D がどの年にも存在しなくなる。D は 300 年から
+  // ふつうの最上位の面として残す（B349）。この形は画面の操作で作れる: 国の中へ州を入れて
+  // 直轄領を作り、国の終了年を設定し、直轄領と州の開始年を国の終了年へ動かしてから、
+  // 集約地物の歴史の錨を削除すると、国は末端地物の記録だけになる。
+  it('上位領域の削除で記録が縮んでも、終わる年ちょうどから始まる直轄領は最上位の面として残る（B1533）', () => {
+    const histories = [
+      agg('L', { year: 0 }),
+      agg('M', { year: 0, parent: 'L' }, { year: 100, end: 200, marked: true, parent: 'L' }),
+      leaf('N', { year: 100, end: 300, parent: 'M' }),
+      leaf('P', { year: 0, parent: 'L' }), leaf('Q', { year: 0, parent: 'L' }),
+      domain('D', { year: 300, parent: 'N' }),
+    ];
+    expect([99, 100, 199, 200, 299, 300].map((t) => at(histories, t)))
+      .toEqual(['L P<L Q<L', 'L M<L N<M P<L Q<L', 'L M<L N<M P<L Q<L', 'L P<L Q<L', 'L P<L Q<L', 'D L P<L Q<L']);
+    const after = deleteFeatureFromHistories(histories, fid('M'), calendar)!.histories;
+    expect([99, 100, 199, 200, 299, 300, 400].map((t) => at(after, t)))
+      .toEqual(['L P<L Q<L', 'L N P<L Q<L', 'L N P<L Q<L', 'L P<L Q<L', 'L P<L Q<L', 'D L P<L Q<L', 'D L P<L Q<L']);
+    expect(neverExistingRecords(after, calendar)).toEqual([]);
+  });
+
   it('どの地物を削除しても、居なかった年に何も現れず、居た面は残り、どの年にも存在しない記録も残らない（性質）', () => {
     let [ended, shortened] = [0, 0];
     fc.assert(fc.property(worldArb, fc.constantFrom(...RANKS), (world, target) => {
