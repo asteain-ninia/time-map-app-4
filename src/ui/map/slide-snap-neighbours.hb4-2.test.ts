@@ -522,7 +522,7 @@ describe('FR-32: 掴んだ頂点と同じ輪・線の頂点へは吸着しない
     expect(snapIdsAt(sharedVertexDrag(), { lon: 19, lat: 10 })).toEqual([]);
   });
 
-  it('辺から足す頂点は、足す先の輪の頂点だけが外れる', () => {
+  it('辺から足す頂点は、足す先の輪と、その辺を共有する隣の輪の頂点が外れる（B1529）', () => {
     const session = beginDrag(
       {
         tool: EDIT_TOOL.EdgeAdd,
@@ -535,8 +535,10 @@ describe('FR-32: 掴んだ頂点と同じ輪・線の頂点へは吸着しない
       { lon: 10, lat: 5 },
     );
     const ids = snapIdsAt(session, { lon: 15, lat: 5 });
-    expect(ids).toContain('b-br');
-    expect(ids).toContain('b-tr');
+    // B は辺 sv-bot–sv-top を共有し、確定では B の輪にも同じ頂点が入る。
+    // B がすでに持つ b-br・b-tr へ吸着すると、B の輪に同じ頂点が 2 度並ぶ。
+    expect(ids).not.toContain('b-br');
+    expect(ids).not.toContain('b-tr');
     expect(ids).not.toContain('sv-bot');
     expect(ids).not.toContain('sv-top');
   });
