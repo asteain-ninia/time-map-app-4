@@ -110,12 +110,13 @@ export interface PendingLoadPathRef {
  * 読み込みで保存先が変わるたびに増やす番号。保存の開始時と終了時で値が同じときだけ、`currentPath`
  * を更新する。異なる場合は、保存の間に別のファイルが開かれている。
  */
-export interface LoadCommitCounterRef {
-  /** 現在の読み込み確定カウンタを返す。保存処理は開始時にこの値を取得する。 */
+export interface CounterRef {
   get: () => number;
-  /** カウンタを 1 増やす。保存先を移す読み込みの確定（破壊的置換）のたびに呼ぶ。 */
   bump: () => void;
 }
+
+/** 読み込み確定カウンタ。保存処理は開始時にこの値を取得する。 */
+export type LoadCommitCounterRef = CounterRef;
 
 /**
  * 世代の一覧で画面へ渡した id と、その中身。一覧を出すたびに全部入れ替える。画面からは、
@@ -158,6 +159,11 @@ export interface IpcDeps {
   readonly loadCommitCounter: LoadCommitCounterRef;
   /** 世代の一覧でレンダラーへ渡した ID の表。 */
   readonly backupListing: BackupListingRef;
+  /**
+   * 世代の一覧を閉じるたびに増やす番号。一覧を作っている間に増えていたら、後から届いた
+   * 一覧を表へ残さない（B1544。残すとその世代が間引きから外れ続ける）。
+   */
+  readonly backupChoiceCounter: CounterRef;
   /** 世代から戻した元のファイル。 */
   readonly restoredSource: RestoredSourceRef;
   /**
@@ -480,7 +486,12 @@ export async function handleListBackups(
   deps: IpcDeps,
   request?: unknown,
 ): Promise<BackupListing> {
+  // 一覧を作り始めるたびに番号を進める。重なったときは、後から始めた一覧だけが残る。
+  deps.backupChoiceCounter.bump();
+  const choiceGen = deps.backupChoiceCounter.get();
+  const closedMeanwhile = (): boolean => deps.backupChoiceCounter.get() !== choiceGen;
   let source = backupBasisOf(deps);
+  let pickedSource: string | undefined;
   if (wantsPickSource(request)) {
     let picked: string | undefined;
     try {
@@ -488,9 +499,11 @@ export async function handleListBackups(
     } catch {
       picked = undefined;
     }
+    // 選んでいる間に一覧が閉じていたら、選んだファイルを基準として残さない（B1544）。
+    if (closedMeanwhile()) return { basis: 'none' };
     if (picked !== undefined) {
       source = backupFromFileName(deps, picked)?.sourcePath ?? picked;
-      deps.sourceCandidate.set(source);
+      pickedSource = source;
     } else {
       // キャンセルしたら変更しない（B1531）。いま出している一覧の基準ファイルがあれば、
       // 開いているファイルよりそちらを基準にする（世代が無いファイルの一覧でも同じ）。
@@ -509,6 +522,9 @@ export async function handleListBackups(
     dir,
     name,
   ).catch(() => []);
+  // 数えている間に一覧が閉じていたら、対応表を残さない（B1544）。
+  if (closedMeanwhile()) return { basis: 'none' };
+  if (pickedSource !== undefined) deps.sourceCandidate.set(pickedSource);
   const listing = new Map<string, IssuedBackup>();
   const entries: BackupEntry[] = [];
   for (const row of rows) {
@@ -544,6 +560,7 @@ export async function handleCountBackupFeatures(
 
 /** 「バックアップから開く」が終わった。表を空にし、世代を再び削除できるようにする。 */
 export function handleEndBackupChoice(deps: IpcDeps): void {
+  deps.backupChoiceCounter.bump();
   deps.backupListing.set(new Map());
   deps.listedBackupSource.set(undefined);
 }
@@ -566,7 +583,9 @@ export function handleForgetSaveTarget(deps: IpcDeps): void {
   deps.restoredSource.set(undefined);
   deps.sourceCandidate.set(undefined);
   deps.pendingLoadPath.set(undefined);
+  deps.backupChoiceCounter.bump();
   deps.backupListing.set(new Map());
+  deps.listedBackupSource.set(undefined);
   deps.loadCommitCounter.bump();
 }
 

@@ -150,10 +150,14 @@ export function useSettingsDialog(
     const seed = seedRef.current;
     if (seed.nonce === store.projectLoadNonce) return;
     const typed = changedProjectKeys(seed.settings, projectDraft).length > 0;
+    // 選んだ背景地図の画像も、前のプロジェクト向けの下書きなので捨てる（B1542）。
+    // 残すと、次の［保存］で新しいプロジェクトへ差し替わってしまう。
+    const staged = store.hasStagedBaseMap?.() === true && store.discardStagedBaseMap !== undefined;
+    if (staged) store.discardStagedBaseMap?.();
     seedRef.current = { ...seed, nonce: store.projectLoadNonce, settings: store.projectSettings };
     setProjectDraft(store.projectSettings);
     setErrors((prev) => prev.filter(isAppSettingError));
-    if (typed) store.reportProjectDraftDiscarded?.();
+    if (typed || staged) store.reportProjectDraftDiscarded?.();
   }, [store, projectDraft]);
   // アプリ全体設定は、画面を開いている間にも変わる（書き込めずに戻したときなど）。触っていない
   // 欄は、今の値に合わせる。合わせないと、［保存］で古い値が書かれる。

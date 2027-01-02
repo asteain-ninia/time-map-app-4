@@ -982,6 +982,111 @@ describe('保存とバックアップ（増分 8D）', () => {
     expect(port.writes).toEqual([{ backupGenerations: 5 }]);
   });
 
+  it('B1541: 世代が消える確認でやめたら、プロジェクト設定も確定していない', async () => {
+    const store = makeStore();
+    const port = fakePort({}, { basis: 'file', sourceName: 'w.gimoza', count: 10 });
+    const onClose = vi.fn();
+    render(<SettingsDialog store={portFrom(store)} canEdit onClose={onClose} backupPort={port} />);
+    fireEvent.change(screen.getByLabelText(PROJECT_FIELD_STRINGS.equatorLengthKm), {
+      target: { value: '12345' },
+    });
+    fireEvent.click(screen.getByTestId('settings-tab-backup'));
+    await waitFor(() => expect(screen.getByTestId('settings-backup-interval')).toHaveValue(5));
+    fireEvent.change(screen.getByTestId('settings-backup-generations'), { target: { value: '5' } });
+    fireEvent.click(screen.getByTestId('settings-save'));
+    expect(await screen.findByTestId('backup-shrink')).toBeInTheDocument();
+    // 確認に答える前は、プロジェクト設定もバックアップ設定も書かれていない。
+    expect(store.getState().projectSettings.equatorLengthKm).not.toBe(12345);
+    expect(port.writes).toEqual([]);
+    fireEvent.click(screen.getByTestId('backup-shrink-cancel'));
+    expect(store.getState().projectSettings.equatorLengthKm).not.toBe(12345);
+    expect(screen.getByTestId('settings-backup-generations')).toHaveValue(10);
+    expect(onClose).not.toHaveBeenCalled();
+    // 世代数を戻したまま保存し直せば、プロジェクト設定だけが確定して閉じる。
+    fireEvent.click(screen.getByTestId('settings-save'));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(store.getState().projectSettings.equatorLengthKm).toBe(12345);
+    expect(port.writes).toEqual([]);
+  });
+
+  it('B1543: プロジェクトが替わったら世代の数を数え直す', async () => {
+    const store = makeStore();
+    let count: BackupCount = { basis: 'file', sourceName: 'old.gimoza', count: 10 };
+    const port = fakePort({ countBackups: vi.fn(async () => count) });
+    const { rerender } = render(
+      <SettingsDialog store={portFrom(store)} canEdit onClose={() => {}} backupPort={port} />,
+    );
+    fireEvent.click(screen.getByTestId('settings-tab-backup'));
+    await waitFor(() =>
+      expect(screen.getByTestId('settings-backup-generation-count')).toHaveTextContent(
+        'old.gimoza の世代は現在 10 個あります',
+      ),
+    );
+    count = { basis: 'file', sourceName: 'new.gimoza', count: 3 };
+    rerender(
+      <SettingsDialog
+        store={{ ...portFrom(store), projectLoadNonce: store.getState().projectLoadNonce + 1 }}
+        canEdit
+        onClose={() => {}}
+        backupPort={port}
+      />,
+    );
+    await waitFor(() =>
+      expect(screen.getByTestId('settings-backup-generation-count')).toHaveTextContent(
+        'new.gimoza の世代は現在 3 個あります',
+      ),
+    );
+  });
+
+  it('B1545: 世代が消える確認の間にプロジェクトが替わったら、確認を取り下げて何も確定しない', async () => {
+    const store = makeStore();
+    const port = fakePort({}, { basis: 'file', sourceName: 'w.gimoza', count: 10 });
+    const onClose = vi.fn();
+    const { rerender } = render(
+      <SettingsDialog store={portFrom(store)} canEdit onClose={onClose} backupPort={port} />,
+    );
+    fireEvent.click(screen.getByTestId('settings-tab-backup'));
+    await waitFor(() => expect(screen.getByTestId('settings-backup-interval')).toHaveValue(5));
+    fireEvent.change(screen.getByTestId('settings-backup-generations'), { target: { value: '5' } });
+    fireEvent.click(screen.getByTestId('settings-save'));
+    expect(await screen.findByTestId('backup-shrink')).toBeInTheDocument();
+    rerender(
+      <SettingsDialog
+        store={{ ...portFrom(store), projectLoadNonce: store.getState().projectLoadNonce + 1 }}
+        canEdit
+        onClose={onClose}
+        backupPort={port}
+      />,
+    );
+    await waitFor(() => expect(screen.queryByTestId('backup-shrink')).toBeNull());
+    expect(screen.getByTestId('settings-backup-generations')).toHaveValue(10);
+    expect(port.writes).toEqual([]);
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('B1541: 世代の確認に答えた後に別の確認でやめても、保存し直しで世代の確認を繰り返さない', async () => {
+    const store = makeStore();
+    const port = fakePort({}, { basis: 'file', sourceName: 'w.gimoza', count: 10 });
+    const commit = vi.fn(() => true);
+    render(<SettingsDialog store={{
+      ...portFrom(store), prepareProjectSettingsChange: () => ({ needsPropertyConsent: true, commit }),
+    }} canEdit onClose={() => {}} backupPort={port} />);
+    fireEvent.click(screen.getByTestId('settings-palette-add'));
+    fireEvent.click(screen.getByTestId('settings-tab-backup'));
+    await waitFor(() => expect(screen.getByTestId('settings-backup-interval')).toHaveValue(5));
+    fireEvent.change(screen.getByTestId('settings-backup-generations'), { target: { value: '5' } });
+    fireEvent.click(screen.getByTestId('settings-save'));
+    fireEvent.click(await screen.findByTestId('backup-shrink-confirm'));
+    // 次に面情報の破棄確認が出る。ここでやめる。
+    fireEvent.click(await screen.findByTestId('settings-property-keep'));
+    expect(port.writes).toEqual([]);
+    fireEvent.click(screen.getByTestId('settings-save'));
+    // 世代の確認は繰り返さず、面情報の確認へ進む。
+    expect(screen.queryByTestId('backup-shrink')).toBeNull();
+    fireEvent.click(await screen.findByTestId('settings-property-discard'));
+    await waitFor(() => expect(port.writes).toEqual([{ backupGenerations: 5 }]));
+  });
+
   it('このファイルでは消える世代が無くても、下げたら確認を挟む（ほかのファイルの分。司令塔の決定 2-3）', async () => {
     const port = fakePort({}, { basis: 'file', sourceName: 'w.gimoza', count: 2 });
     await openBackupTab(port);
@@ -1271,6 +1376,22 @@ describe('B215: プロジェクトが替わったときの下書きの作り直�
     rerender({ port: portWith(DEFAULT_PROJECT_SETTINGS, 1, report) });
     expect(result.current.appDraft.renderFps).toBeNaN();
     expect(result.current.errors.map((e) => e.field)).toEqual(['renderFps']);
+    expect(report).toHaveBeenCalledTimes(1);
+  });
+
+  it('B1542: 選んだ背景地図の画像も、プロジェクトが替わったら捨てて知らせる', () => {
+    const report = vi.fn();
+    const discard = vi.fn();
+    const withStaged = (nonce: number): SettingsStorePort => ({
+      ...portWith(DEFAULT_PROJECT_SETTINGS, nonce, report),
+      hasStagedBaseMap: () => true,
+      discardStagedBaseMap: discard,
+    });
+    const { rerender } = renderHook(({ port }) => useSettingsDialog(port, true), {
+      initialProps: { port: withStaged(0) },
+    });
+    rerender({ port: withStaged(1) });
+    expect(discard).toHaveBeenCalledTimes(1);
     expect(report).toHaveBeenCalledTimes(1);
   });
 });

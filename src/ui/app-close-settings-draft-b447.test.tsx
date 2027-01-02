@@ -111,7 +111,7 @@ describe('B447: 設定の画面で変えた値を終了の確認に数える', (
     expect((await askClose(app))()).toBe(true);
   });
 
-  it('［保存］で世代の確認を待っている間は、保存し終えた設定を数えず、書いていない世代数だけを数える', async () => {
+  it('［保存］で世代が消える確認を待っている間も、確認でやめた後も、確定していない設定を数える', async () => {
     const app = await mountWithSettings(9);
     await app.click('settings-tab-app');
     await type(app, appField(), '33');
@@ -119,12 +119,17 @@ describe('B447: 設定の画面で変えた値を終了の確認に数える', (
     await type(app, screen.getByTestId('settings-backup-generations'), '2');
     await app.click('settings-save');
     expect(app.has('backup-shrink')).toBe(true);
-    expect(app.store.getState().appSettings.snapDistancePx).toBe(33);
+    expect(app.store.getState().appSettings.snapDistancePx).not.toBe(33);
     await askClose(app);
     expect(app.has('unsaved-dialog')).toBe(true);
     await app.click('unsaved-cancel');
     await app.click('backup-shrink-cancel');
     expect(app.has('settings-dialog')).toBe(true);
+    expect(app.store.getState().appSettings.snapDistancePx).not.toBe(33);
+    await askClose(app);
+    expect(app.has('unsaved-dialog')).toBe(true);
+    await app.click('unsaved-cancel');
+    await app.click('settings-cancel');
     expect((await askClose(app))()).toBe(true);
   });
 
