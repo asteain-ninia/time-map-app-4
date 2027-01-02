@@ -378,6 +378,8 @@ let issuedBackups: ReadonlyMap<string, IssuedBackup> = new Map();
 let restoredSourcePath: string | undefined;
 /** 世代一覧の対象候補となるファイル（開けなかったもの、または画面で選んだもの）と、数えた地物数の控え。 */
 let backupSourceCandidate: string | undefined;
+/** いま出している世代の一覧の基準ファイル。 */
+let listedBackupSourcePath: string | undefined;
 const backupFeatureMemo = new Map<string, number | null>();
 
 /** 診断ログの書き込み先。`wireIpc` が起動時に設定する。設定されるまでは、ファイルに書かない。 */
@@ -589,6 +591,12 @@ function wireIpc(): void {
       get: () => backupSourceCandidate,
       set: (path) => {
         backupSourceCandidate = path;
+      },
+    },
+    listedBackupSource: {
+      get: () => listedBackupSourcePath,
+      set: (path) => {
+        listedBackupSourcePath = path;
       },
     },
     backupFeatureMemo,
