@@ -11,7 +11,7 @@ import { createBasicAttributes, pointLineColorOf } from '../attributes';
 import { createCoordinate } from '../coordinate';
 import { createLeafFeature, createPointFeature } from '../feature';
 import { asAnchorId, asFeatureId, asRingId, asVertexId } from '../ids';
-import { createShape, createTerritoryRing } from '../ring';
+import { createHoleRing, createShape, createTerritoryRing } from '../ring';
 import { createHistory, execute, redo, undo } from '../command/history';
 import { timePointYear } from '../time/time-point';
 import { createVertex, createVertexStore } from '../vertex';
@@ -42,6 +42,7 @@ import {
   corrupt,
   corruptDegenerateEnd,
   corruptRepairCmdArb,
+  corruptThenRepairStep,
   corruptionArb,
   layoutBoundedWindows,
   nonGeometricCmdArb,
@@ -257,6 +258,196 @@ describe('bug hunt #3 / undo-redo over mixed-granularity (seed 36002)', () => {
       }),
       { seed: SEED7, numRuns: 500 },
     );
+  });
+});
+
+// 種36019の最小の形（第274）。地物aの穴の角(20,20)が外周の三角形の辺x+y=30の外にあり、
+// 壊す前から輪の行が出ていて読み込み可能でない。ここへ頂点の食い違いを加えると輪の行が
+// 隠れ、直す途中で再び出て収束しなかった。壊す前に輪の行があれば、その回は飛ばす
+// （食い違いの行が一緒に出ていても飛ばす）。食い違いの行だけの形と、
+// それ以外の行が妨げている形は例外になる。
+describe('bug hunt #3 / corrupt→repair precondition (seed 36019 minimal form)', () => {
+  it('skips when a ring row blocks loading, throws on divergence only and otherwise', () => {
+    const aVerts = [
+      createVertex(asVertexId('a-o0'), createCoordinate(0, 0)),
+      createVertex(asVertexId('a-o1'), createCoordinate(30, 0)),
+      createVertex(asVertexId('a-o3'), createCoordinate(0, 30)),
+      createVertex(asVertexId('a-h0'), createCoordinate(10, 10)),
+      createVertex(asVertexId('a-h1'), createCoordinate(20, 10)),
+      createVertex(asVertexId('a-h2'), createCoordinate(20, 20)),
+    ];
+    const aLeaf = createLeafFeature(
+      asFeatureId('a'),
+      createBasicAttributes('a', 0, 100),
+      COLOR,
+      createShape([
+        createTerritoryRing(asRingId('a-tr'), ['a-o0', 'a-o1', 'a-o3'].map(asVertexId)),
+        createHoleRing(asRingId('a-hr'), ['a-h0', 'a-h1', 'a-h2'].map(asVertexId), asRingId('a-tr')),
+      ]),
+    );
+    const bVertex = createVertex(asVertexId('b-v'), createCoordinate(100, 0));
+    const bPoint = createPointFeature(
+      asFeatureId('b'),
+      createBasicAttributes('b', 0, 50),
+      pointLineColorOf(COLOR),
+      bVertex.id,
+      { kindLabel: '都市' },
+    );
+    const historyOf = (
+      owner: string,
+      feature: typeof aLeaf | typeof bPoint,
+      vertices: readonly typeof bVertex[],
+    ): DomainProject['histories'][number] => ({
+      featureId: asFeatureId(owner),
+      series: normalizeSeries(
+        [
+          createAnchorEntry(
+            createAnchor(
+              asAnchorId(`${owner}-0`),
+              createAnchorSnapshot([feature], createVertexStore([...vertices])),
+            ),
+            timePointYear(0),
+            null,
+          ),
+        ],
+        CAL,
+      ),
+    });
+    const project: DomainProject = {
+      histories: [historyOf('a', aLeaf, aVerts), historyOf('b', bPoint, [bVertex])],
+      settings: SETTINGS,
+      baseMap: BASEMAP,
+      uiSettings: DEFAULT_UI_SETTINGS,
+    };
+
+    const before = checkConsistency(project, CAL);
+    expect(loadReadyReport(before)).toBe(false);
+    expect(before.inconsistencies.map((i) => i.kind)).toEqual([
+      INCONSISTENCY.RingHierarchyInvalid,
+    ]);
+    // pick=1 は a-o1 を対象にする（写しは(55,25)になる）壊し方で、種36019と同じ対象。
+    expect(corruptThenRepairStep(project, 'vertex-divergence', 1)).toBeNull();
+
+    // 輪の行と食い違いの行が一緒に出ている形も飛ばす。食い違いは輪と無関係な
+    // b-v の写しで作る（輪の頂点 a-o1 の写しだと輪の行そのものが隠れてしまう）。
+    const divergentCopy = createVertex(asVertexId('a-o1'), createCoordinate(55, 25));
+    const unrelatedDivergentCopy = createVertex(asVertexId('b-v'), createCoordinate(125, 25));
+    const ringAndDivergent: DomainProject = {
+      ...project,
+      histories: [
+        historyOf('a', aLeaf, [...aVerts, unrelatedDivergentCopy]),
+        historyOf('b', bPoint, [bVertex]),
+      ],
+    };
+    expect(
+      checkConsistency(ringAndDivergent, CAL).inconsistencies.map((i) => i.kind).sort(),
+    ).toEqual([INCONSISTENCY.RingHierarchyInvalid, INCONSISTENCY.VertexCoordinateDivergence]);
+    expect(corruptThenRepairStep(ringAndDivergent, 'vertex-divergence', 1)).toBeNull();
+
+    // 食い違いの行だけの形（穴の無い a）は飛ばさず、例外になる。
+    const aLeafNoHole = createLeafFeature(
+      asFeatureId('a'),
+      createBasicAttributes('a', 0, 100),
+      COLOR,
+      createShape([
+        createTerritoryRing(asRingId('a-tr'), ['a-o0', 'a-o1', 'a-o3'].map(asVertexId)),
+      ]),
+    );
+    const divergentOnly: DomainProject = {
+      ...project,
+      histories: [
+        historyOf('a', aLeafNoHole, aVerts.slice(0, 3)),
+        historyOf('b', bPoint, [bVertex, divergentCopy]),
+      ],
+    };
+    expect(checkConsistency(divergentOnly, CAL).inconsistencies.map((i) => i.kind)).toEqual([
+      INCONSISTENCY.VertexCoordinateDivergence,
+    ]);
+    expect(() => corruptThenRepairStep(divergentOnly, 'vertex-divergence', 1)).toThrow(
+      /not load-ready before corruption.*vertex-coordinate-divergence/,
+    );
+
+    // それ以外の行（同じ地物の歴史が2本）が妨げている形は、飛ばさず例外になる。
+    const duplicated: DomainProject = {
+      ...project,
+      histories: [
+        historyOf('a', aLeaf, aVerts),
+        historyOf('a', aLeaf, aVerts),
+        historyOf('b', bPoint, [bVertex]),
+      ],
+    };
+    expect(() => corruptThenRepairStep(duplicated, 'vertex-divergence', 1)).toThrow(
+      /not load-ready before corruption.*duplicate-owner-history/,
+    );
+  });
+});
+
+// 共有する頂点を動かす手（第277・第279）。同じ番号を同じ座標で持つほかの記録
+// （ほかの地物の歴史と、同じ歴史のほかの歴史の錨）にも同じ新しい座標を書くので、
+// 食い違いの行は出ない。
+describe('bug hunt #3 / moveVertex writes every record holding the vertex', () => {
+  it('moves the shared vertex in the other history and the other anchor too', () => {
+    const shared = createVertex(asVertexId('s'), createCoordinate(10, 0));
+    const aVertex = createVertex(asVertexId('a-v'), createCoordinate(0, 0));
+    const bVertex = createVertex(asVertexId('b-v'), createCoordinate(20, 0));
+    const point = (id: string, vertexId: string) =>
+      createPointFeature(
+        asFeatureId(id),
+        createBasicAttributes(id, 0, 50),
+        pointLineColorOf(COLOR),
+        asVertexId(vertexId),
+        { kindLabel: '都市' },
+      );
+    const entry = (
+      owner: string,
+      start: number,
+      feature: ReturnType<typeof point>,
+      vertices: readonly (typeof shared)[],
+    ) =>
+      createAnchorEntry(
+        createAnchor(
+          asAnchorId(`${owner}-${start}`),
+          createAnchorSnapshot([feature], createVertexStore([...vertices])),
+        ),
+        timePointYear(start),
+        null,
+      );
+    const project: DomainProject = {
+      histories: [
+        {
+          featureId: asFeatureId('a'),
+          series: normalizeSeries(
+            [
+              entry('a', 0, point('a', 'a-v'), [aVertex, shared]),
+              entry('a', 100, point('a', 'a-v'), [aVertex, shared]),
+            ],
+            CAL,
+          ),
+        },
+        {
+          featureId: asFeatureId('b'),
+          series: normalizeSeries([entry('b', 0, point('b', 'b-v'), [shared, bVertex])], CAL),
+        },
+      ],
+      settings: SETTINGS,
+      baseMap: BASEMAP,
+      uiSettings: DEFAULT_UI_SETTINGS,
+    };
+    // anchorIdx=1 は a の100年の錨と、その表の2番目の頂点 s を選ぶ。
+    const moved = applyCmd(project, { tag: 'moveVertex', hi: 0, anchorIdx: 1, dLon: 1, dLat: 2 });
+    for (const history of moved.histories) {
+      for (const e of history.series.entries) {
+        expect(e.anchor.snapshot.vertices.byId.get(asVertexId('s'))?.coordinate).toEqual({
+          lon: 11,
+          lat: 2,
+        });
+      }
+    }
+    expect(
+      checkConsistency(moved, CAL).inconsistencies.filter(
+        (i) => i.kind === INCONSISTENCY.VertexCoordinateDivergence,
+      ),
+    ).toEqual([]);
   });
 });
 
