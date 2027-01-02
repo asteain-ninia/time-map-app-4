@@ -207,12 +207,12 @@ test.describe('頂点の候補一覧・理由と［拡大］・矩形の枠・�
         await expect(zoom).toHaveText('拡大');
         await zoom.click();
         await expect.poll(async () => (await vertexHandlePositions(page)).length).toBeGreaterThan(0);
-        await expect(next).not.toContainText('上限 3');
+        await expect(next).not.toContainText('上限（3）');
         // 鍵が閉じているときは印をもともと描かないので、理由も出さない。
         await page.getByTestId('map-fit-all').click();
-        await expect(next).toContainText('上限 3');
+        await expect(next).toContainText('上限（3）');
         await page.getByTestId('mode-view').click();
-        await expect(next).not.toContainText('上限 3');
+        await expect(next).not.toContainText('上限（3）');
       } finally {
         await setVertexMarkerCap(page, 2000);
       }
