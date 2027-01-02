@@ -85,6 +85,7 @@ import { PreSaveConfirmDialog } from './PreSaveConfirmDialog';
 import { RepairDialog } from './RepairDialog';
 import { BackupListDialog } from './BackupListDialog';
 import { CLOSE_REFUSED_STRINGS, OVERWRITE_STRINGS, REPAIR_STRINGS } from './strings';
+import { ADD_STRINGS } from '../add/strings';
 import type { RepairChoices, TriedRepair } from './repair-flow';
 import { buildRepairNamer, type RepairNamer } from './repair-names';
 import { readCalculatingEdit, readPausedChange, readProjectDrawing } from '../shell/project-drawing';
@@ -553,7 +554,7 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
     store.getState().markProjectWritten(snapshot);
   }, [store]);
 
-  const { opInFlightRef, noteLoadStarted, runExclusive } = useFileOperationLatch(
+  const { opInFlightRef, noteLoadStarted, loadSettled, runExclusive } = useFileOperationLatch(
     store, props.onLoadActivity, discardPendingAssets,
   );
 
@@ -644,6 +645,7 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
       adoptUnchangedContent,
       documentGeneration: () => documentGenRef.current,
       loadCommitSettled: () => loadCommitRef.current,
+      loadSettled,
       // 保存の直前の検査。開き直すと地物が失われる形なら、理由を返して止める。
       // 年をまたぐ食い違いだけなら、続けるかを聞く。自動保存では聞けないので、そのまま保存する
       // （開いたときに修復を聞かれる）。
@@ -888,6 +890,7 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
     promotePendingAssets,
     discardPendingAssets,
     adoptUnchangedContent,
+    loadSettled,
   ]);
 
   const ports: FileCommandPorts | null = useMemo(
@@ -1047,15 +1050,32 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
     };
     // 開く・新規は、同時に 1 つだけにする。確認の途中で来た 2 つ目は捨てる。保存は、`bridge.ts` が
     // 順番に並べるので、止めない。
+    // 保存先を選ぶ画面・保存前の確認を出している間は長く待つ。その間に頼まれた新規・開くは、
+    // 保存が終わった後に遅れて実行せず、その場で断って知らせる（B1555）。書いているだけの
+    // 保存では、今までどおり終わるのを待ってから未保存の確認を出す。
+    const refuseWhileSaveDialog = (): boolean => {
+      if (ports.saveDialogPending?.() !== true && !preSaveWaitingRef.current) return false;
+      statusMessagesRef.current?.notice(ADD_STRINGS.saveNavigationNotApplied('other'));
+      return true;
+    };
     registry.register(COMMAND_ID.FileNew, {
-      run: () => void runExclusive(() => newProjectCommand(ports, initialiseNewProject)),
+      run: () => {
+        if (refuseWhileSaveDialog()) return;
+        void runExclusive(() => newProjectCommand(ports, initialiseNewProject));
+      },
     });
     registry.register(COMMAND_ID.FileOpen, {
-      run: () => void runExclusive(() => openCommand(ports)),
+      run: () => {
+        if (refuseWhileSaveDialog()) return;
+        void runExclusive(() => openCommand(ports));
+      },
     });
     // 一覧・未保存の確認・読み込みを、1 つの排他の中で行う。
     registry.register(COMMAND_ID.FileOpenBackup, {
-      run: () => void runExclusive(() => openBackupCommand(ports, promptBackupList)),
+      run: () => {
+        if (refuseWhileSaveDialog()) return;
+        void runExclusive(() => openBackupCommand(ports, promptBackupList));
+      },
     });
     // 保存は、確認の間だけ排他を取る。保存どうしの順番は `bridge.ts` が守る。
     registry.register(COMMAND_ID.FileSave, {

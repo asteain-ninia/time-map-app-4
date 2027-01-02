@@ -44,6 +44,12 @@ export interface FileOpsHost {
    */
   readonly loadCommitSettled: () => Promise<void>;
   /**
+   * 読み込みが終わるまで待つ（B1552）。読み込み中に頼まれた保存を、文書が替わるかどうかが
+   * 決まる前に始めると、保存先を選ぶ画面を出している間に文書が替わり、前の文書を選んだ先へ
+   * 書いてしまう。終わった後で文書の番号を見れば、替わった保存は中止できる。
+   */
+  readonly loadSettled?: () => Promise<void>;
+  /**
    * 保存の直前の検査。
    *
    * - `proceed`: 書いてよい。
@@ -136,6 +142,14 @@ export function buildFileCommandPorts(host: FileOpsHost): FileCommandPorts {
   let saveChain: Promise<unknown> = Promise.resolve();
   // 頼まれて、まだ終わっていない保存の数（書いているものと、待っているもの）。
   let savesPending = 0;
+  // 保存先を選ぶ画面を出している保存の数（B1555）。画面を出している間は長く待つので、
+  // その間に頼まれた新規・開く・ドロップは、遅れて実行せずその場で断る。
+  let saveDialogsPending = 0;
+  // 頼まれた保存の通し番号と、キャンセルでまとめてやめる範囲（B1554）。保存を続けて押して
+  // 並んだ保存は、前の保存の確認・画面でキャンセルしたら、同じ確認・画面をもう一度出さない。
+  // キャンセルの後に改めて頼まれた保存は、通常どおり進む。
+  let saveSeq = 0;
+  let cancelledThroughSeq = 0;
 
   // `intent` は、頼まれた保存の種類。`'saveAs'` は必ず保存先を選ぶ画面を出す。`'save'` は今の
   // 保存先へ書き、無ければ画面を出す。どちらになるかは、順番が来たときに決める。
@@ -143,7 +157,14 @@ export function buildFileCommandPorts(host: FileOpsHost): FileCommandPorts {
     intent: 'save' | 'saveAs',
     origin: SaveOrigin,
     documentAtRequest: number,
+    seq: number,
   ): Promise<SaveOutcome> => {
+    // 前の保存のキャンセルより前に頼まれていた保存は、確認・画面をもう一度出さずにやめる（B1554）。
+    if (origin === 'manual' && seq <= cancelledThroughSeq) return { kind: SAVE_OUTCOME.Cancelled };
+    // 保存先を選ぶ画面を出す保存は、読み込みが終わるまで始めない（B1552）。画面を出している間に
+    // 文書が替わると、前の文書を選んだ先へ書いてしまう。文書が替われば、下の番号の確認で中止する。
+    // 保存先が決まっている保存は、今の文書をその保存先へ書くので、読み込み中でも進めてよい。
+    if (origin === 'manual' && (intent === 'saveAs' || host.needsSaveAs())) await host.loadSettled?.();
     // 頼まれた文書がまだ開いているか。待っている間や、確認を出している間に別のファイルが開くと、
     // 確認していないファイルへ書いてしまう。確認を出す前と、保存先を決める直前の 2 か所で確認する。
     const documentChanged = (): boolean => host.documentGeneration() !== documentAtRequest;
@@ -170,7 +191,17 @@ export function buildFileCommandPorts(host: FileOpsHost): FileCommandPorts {
     // 自動保存は、保存先が無ければ書かない。待っている間に取り下げられることがある。
     if (useSaveAs && origin === 'auto') return { kind: SAVE_OUTCOME.Cancelled };
     const req = host.buildSaveRequest();
-    const res: SaveResponse = useSaveAs ? await host.api.saveAs(req) : await host.api.save(req);
+    let res: SaveResponse;
+    if (useSaveAs) {
+      saveDialogsPending += 1;
+      try {
+        res = await host.api.saveAs(req);
+      } finally {
+        saveDialogsPending -= 1;
+      }
+    } else {
+      res = await host.api.save(req);
+    }
     if (res.ok) {
       host.onSaved(res.path, { origin, viaSaveAsDialog: useSaveAs, backupFailed: res.backupFailed === true });
       return { kind: SAVE_OUTCOME.Saved, path: res.path };
@@ -187,8 +218,21 @@ export function buildFileCommandPorts(host: FileOpsHost): FileCommandPorts {
     // 列の後ろに並べる。前の保存が失敗しても、次へ進める。文書の番号は、頼まれた時点で控える。
     const documentAtRequest = host.documentGeneration();
     savesPending += 1;
+    saveSeq += 1;
+    const seq = saveSeq;
     const result = saveChain
-      .then(() => performSave(intent, origin, documentAtRequest))
+      .then(async () => {
+        const outcome = await performSave(intent, origin, documentAtRequest, seq);
+        // 手動の保存をキャンセルしたら、その時点で並んでいた保存もまとめてやめる（B1554）。
+        // 自動保存の見送り（保存先が無い）では、並んだ手動の保存をやめない。
+        // やめる範囲を広げるのは、実際に確認・画面を出してキャンセルされた保存だけ。
+        // すでにやめる範囲に入っていて飛ばされた保存が広げると、キャンセルの後に
+        // 改めて頼まれた保存まで消えてしまう。
+        if (origin === 'manual' && outcome.kind === SAVE_OUTCOME.Cancelled && seq > cancelledThroughSeq) {
+          cancelledThroughSeq = Math.max(cancelledThroughSeq, saveSeq);
+        }
+        return outcome;
+      })
       // 保存中の例外を、ここで「書けなかった」に直す。例外のまま返すと、何も知らせずに終わる。
       .catch((error: unknown): SaveOutcome => {
         // 例外の文は英語なので、画面へ出す文に入れない。
@@ -223,6 +267,7 @@ export function buildFileCommandPorts(host: FileOpsHost): FileCommandPorts {
       settleSaves,
     },
     savePending: () => savesPending > 0,
+    saveDialogPending: () => saveDialogsPending > 0,
     save: () => runSave('save'),
     saveAs: () => runSave('saveAs'),
     // 自動保存も同じ流れを通る。違うのは、成功しても状態行の「直前の結果」を書き替えないことだけ。

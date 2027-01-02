@@ -105,6 +105,12 @@ export interface FileCommandPorts {
    * 古いので、「変更はありません」と判定して省略しない。
    */
   readonly savePending: () => boolean;
+  /**
+   * 保存先を選ぶ画面を出している保存があるか（B1555）。画面を出している間は長く待つので、
+   * その間に頼まれた新規・開く・ドロップは、保存の後に遅れて実行せずその場で断る。
+   * 書いているだけの保存では、新規・開くは今までどおり終わるのを待つ。
+   */
+  readonly saveDialogPending?: () => boolean;
   /** 開くファイルを選ばせて読み込む。 */
   readonly load: () => Promise<LoadTransport>;
   /** 落とされたファイルを読み込む。 */
