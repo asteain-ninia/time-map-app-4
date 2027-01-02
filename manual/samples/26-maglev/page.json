@@ -124,7 +124,7 @@
     },
     {
       "label": "名前を付けて保存",
-      "text": "メニューの［ファイル］から［名前を付けて保存］を選んで保存します。ステータスバーに「保存しました（26-maglev-after.gimoza）」と表示されます。"
+      "text": "メニューの［ファイル］から［名前を付けて保存］を選び、「26-maglev-after.gimoza」という名前で保存します。ステータスバーに「保存しました（26-maglev-after.gimoza）」と表示されます。"
     }
   ],
   "downloads": [
@@ -219,7 +219,7 @@
       "url": "https://www.gsi.go.jp/kikakuchousei/kikakuchousei40182.html"
     },
     {
-      "text": "品川・横浜間の仮開業1872年6月12日（明治5年5月7日を太陽暦に換算）: 国土交通省 鉄道主要年表",
+      "text": "品川・横浜間の仮開業 1872 年 6 月 12 日（明治 5 年 5 月 7 日を太陽暦に換算）: 国土交通省 鉄道主要年表",
       "url": "https://www.mlit.go.jp/common/000227427.pdf#page=1"
     },
     {
@@ -231,11 +231,11 @@
       "url": "https://www.mlit.go.jp/notice/noticedata/sgml/1973/62035a03/62035a03.html"
     },
     {
-      "text": "山梨リニア実験線の走行試験開始1997年4月3日、2007年12月25日のJR東海の方針: 山梨県立リニア見学センター リニアの歴史",
+      "text": "山梨リニア実験線の走行試験開始 1997 年 4 月 3 日、2007 年 12 月 25 日の JR 東海の方針: 山梨県立リニア見学センター リニアの歴史",
       "url": "https://linear-museum.pref.yamanashi.jp/about/history.html"
     },
     {
-      "text": "全長42.8kmの実験線での試験再開2013年8月29日: 山梨県 山梨リニア実験線",
+      "text": "全長 42.8 km の実験線での試験再開 2013 年 8 月 29 日: 山梨県 山梨リニア実験線",
       "url": "https://www.pref.yamanashi.jp/linear-dsn/linear-fc/j-center.html"
     },
     {
