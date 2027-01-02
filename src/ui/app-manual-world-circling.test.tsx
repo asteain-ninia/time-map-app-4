@@ -407,7 +407,7 @@ describe('マニュアルの「できないこと」は、画面でも断られ�
 
   it('一周する輪郭が無い国は、世界を一周する線で分割できない', async () => {
     const said = await cut('tool-edit.knife', '分断線を確定', box(-60, 0, 60, 60), [10, 30], ...AROUND);
-    expect(said).toContain('面の外から外まで');
+    expect(said).toContain('面の外から中を通って外まで');
     expect(said).not.toContain('途中に頂点を配置');
   });
 

@@ -7,13 +7,13 @@ const WORLD_CIRCLING_RINGS_SHOWN = 3;
 
 /** ダイアログが受け持っている間はドロップを予約しない。 */
 export const FILE_DROP_STRINGS = {
-  blockedByDialog: '確認や設定などの画面が開いているため、ドロップしたファイルを開きませんでした。',
+  blockedByDialog: '確認や設定などの画面が開いているため、ドロップしたファイルを開きませんでした。開いている画面を閉じてからもう一度ドロップしてください。',
   multipleFirstOnly: '複数のファイルがドロップされたため、先頭の1件だけを開きました。',
 } as const;
 
 /** 窓を閉じる操作を受けられなかった理由。 */
 export const CLOSE_REFUSED_STRINGS = {
-  blockedByDialog: '確認や設定などの画面が開いているため、終了しませんでした。',
+  blockedByDialog: '確認や設定などの画面が開いているため、終了しませんでした。開いている画面を閉じてからもう一度お試しください。',
   blockedByFileOperation: 'ファイルの処理が完了していないため、終了しませんでした。',
 } as const;
 
@@ -67,13 +67,13 @@ export const UNSAVED_STRINGS = {
     ];
     const prefix = lost.dirty ? '保存するのは確定済みの変更だけです。' : '';
     return quit
-      ? `${prefix}終了すると、${drafts.join('と')}は失われます。`
-      : `${prefix}新しいプロジェクトに切り替わると、${drafts.join('と')}は失われます。`;
+      ? `${prefix}終了すると、${drafts.join(drafts.length <= 2 ? 'と' : '・')}は失われます。`
+      : `${prefix}新しいプロジェクトに切り替わると、${drafts.join(drafts.length <= 2 ? 'と' : '・')}は失われます。`;
   },
   discardDrafts: '切り替え時に未確定の変更を破棄して続行',
   discardDraftsQuit: '未確定の変更を破棄して終了',
-  staleReplacement: '確認後にプロジェクトや未確定の変更が更新されたため、切り替えを中止しました。',
-  staleQuit: '確認後にプロジェクトや未確定の変更が更新されたため、終了を中止しました。',
+  staleReplacement: '確認後にプロジェクトや未確定の変更が更新されたため、切り替えを中止しました。もう一度操作してください。',
+  staleQuit: '確認後にプロジェクトや未確定の変更が更新されたため、終了を中止しました。もう一度操作してください。',
   body: '未保存の変更があります。操作を選択してください。',
   save: '保存して続行',
   saveQuit: '保存して終了',
@@ -120,7 +120,7 @@ export const OVERWRITE_STRINGS = {
   destinationChanged:
     '保存先が変更されたため、保存を中止しました。もう一度保存し、保存先を確認してください。',
   /** 保存を頼んだ後に、別のファイルを開くか新規にしたので、やめた。 */
-  documentChanged: '保存の待機中に開いているファイルが変更されたため、保存を中止しました。どのファイルにも書き込んでいません。',
+  documentChanged: '保存を待つ間に開いているファイルが切り替わったため、保存を中止しました。どのファイルにも書き込んでいません。',
 } as const;
 
 /**
@@ -176,7 +176,7 @@ export const REPAIR_STRINGS = {
     [
       repaired > 0 ? `不整合 ${String(repaired)} 件を修復して読み込みました。` : '読み込みました。',
       discarded > 0
-        ? `同じ年に別の記録があった古い記録 ${String(discarded)} 件は、地物自身の歴史の錨の記録を残して破棄しました。`
+        ? `同じ年に別の記録があった ${String(discarded)} 件は、地物自身の歴史の錨の記録を残して破棄しました。`
         : '',
       kept > 0
         ? `変更せずに残した記録 ${String(kept)} 件は、次回開くときに再度確認します（下位領域を持つ面は「直轄領を生成」を選ぶと修復できます）。`
@@ -210,7 +210,7 @@ export const REPAIR_STRINGS = {
     const shown = shapes.slice(0, WORLD_CIRCLING_RINGS_SHOWN);
     const rest = shapes.length - shown.length;
     const listed = rest > 0 ? [...shown, `ほか ${String(rest)} 件`] : shown;
-    return `${INCONSISTENCY_LABEL_TEXT.worldCirclingRing} ${String(shapes.length)} 件をそのまま残しました（${listed.join('、')}）。塗りと面積を正しく表示できないため、面のツールで描き直してください。極を含む面は、地図の端まで下ろさずに、世界を一周する輪郭のまま描けます。`;
+    return `${INCONSISTENCY_LABEL_TEXT.worldCirclingRing} ${String(shapes.length)} 件をそのまま残しました（${listed.join('、')}）。塗りと面積を正しく表示できないため、面のツールで描き直してください。極を含む面は、地図の上下端まで広げずに、世界を一周する輪郭のまま描けます。`;
   },
   fieldTime: '作中時刻',
   fieldRange: '時間範囲',
@@ -293,7 +293,7 @@ export const REPAIR_FLOW_TEXT = {
   orphanEmpty: '対応する地物がない空の歴史',
   orphanMore: (rest: string): string => ` ほか ${rest} 件`,
   orphanWithMembers: (shown: string, more: string): string =>
-    `持ち主のない歴史（中の地物: ${shown}${more}）`,
+    `対応する地物がない歴史（中の地物: ${shown}${more}）`,
   unnamedCount: (count: string): string => `${FEATURE_NAME_TEXT.unnamedFeature} ${count} 件`,
   unknownCount: (count: string): string => `名称不明の地物 ${count} 件`,
   missingVertices: (count: string): string => `存在しない頂点を ${count} 個参照しています。`,
@@ -309,11 +309,11 @@ export const REPAIR_DETAIL_TEXT = {
   pointLineParent: '点情報または線情報が上位領域に指定されています。上位領域にできるのは面情報のみです。',
   duplicateId: '同じ地物が複数存在します。',
   leafEmptyShape: '地図上の形（点・線・面）がありません。',
-  aggregateNeverExists: 'どの年にも下位領域がありません（どの年にも存在しません）。',
+  aggregateNeverExists: '集約地物ですが、どの年にも下位領域がありません（どの年にも存在しません）。',
   leafWithChildren: '末端地物ですが、下位領域を持っています。',
   positiveAreaOverlap: '面積のある重なりがあります。',
   sameTimeSpatialConflict: '同じ時刻に重なっています。',
-  ownerFeatureAbsent: 'この歴史の持ち主の地物が、どの年にも存在しません。',
+  ownerFeatureAbsent: 'この歴史に対応する地物が、どの年にも存在しません。',
   lineAreaSharedVertex:
     '線情報と面情報が頂点を共有しています。頂点を共有できるのは、面情報どうしと線情報どうしだけです。',
   pointAreaSharedVertex:
@@ -322,7 +322,7 @@ export const REPAIR_DETAIL_TEXT = {
     '点情報と線情報が頂点を共有しています。頂点を共有できるのは、面情報どうしと線情報どうしだけです。',
   pointPointSharedVertex:
     '点情報どうしが頂点を共有しています。頂点を共有できるのは、面情報どうしと線情報どうしだけです。',
-  recordOutsideOwnSeries: '下位領域の歴史の錨が、上位領域の歴史の錨の中に含まれています。',
+  recordOutsideOwnSeries: '下位領域の記録が、上位領域の歴史の錨の中に入っています。',
 } as const;
 
 /** 不整合の種類の名前（`repair-flow.ts` の `INCONSISTENCY_LABELS`）。 */
@@ -333,7 +333,7 @@ export const INCONSISTENCY_LABEL_TEXT = {
   ringHierarchyInvalid: 'リング階層（領土と穴の入れ子）の不整合',
   terminalExclusion: '末端地物の重なり',
   timeConflict: '時間（歴史の錨の並び）の矛盾',
-  anchorSpatialOverlap: '同時刻の地物どうしの空間的重なり',
+  anchorSpatialOverlap: '同じ時刻の地物どうしの重なり',
   orphanHistory: '対応する地物がない歴史',
   duplicateOwnerHistory: '同じ地物の歴史の重複',
   vertexCoordinateDivergence: '歴史どうしでの共有頂点の位置の不一致',

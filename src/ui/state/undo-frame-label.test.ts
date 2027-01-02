@@ -69,7 +69,7 @@ describe('元に戻す枠の言葉', () => {
     expect(labels.frameLabel(history, false)).toBeNull();
   });
 
-  it('次の Ctrl+Z が消した測量の線を戻すときは、履歴の名前を言わない', () => {
+  it('次の Ctrl+Z が消した測量線を戻すときは、履歴の名前を言わない', () => {
     const labels = createUndoFrameLabels<number>();
     const edit = command(UI_COMMAND_LABEL.Edit);
     labels.remember(edit, 'A');

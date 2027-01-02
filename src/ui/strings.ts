@@ -89,7 +89,7 @@ const sharedVertexOwners = (part: string | null, other: string): string =>
  * 動かし直してもらう。
  */
 const alignBeforeStartMove = (newStart: string, oldStart: string): string =>
-  `先に${oldStart}で、共有頂点を 1 つ古い記録の位置に合わせてから変更してください（共有頂点は一緒に移動します）。この操作で${oldStart}での移動は失われるため、必要であれば変更後に${newStart}で再度移動してください。`;
+  `先に${oldStart}で、共有頂点を 1 つ古い記録の位置に合わせてから変更してください（共有頂点は一緒に移動します）。位置を合わせると${oldStart}での移動は失われるため、必要であれば変更後に${newStart}で再度移動してください。`;
 
 /** 共有頂点の食い違いで断る文と、見つからない地物の呼び方。 */
 export const CONSISTENCY_BINDING_TEXT = {
@@ -115,7 +115,7 @@ export const CONSISTENCY_BINDING_TEXT = {
   startMovePreviousShapeDivergence: (
     subject: string, part: string | null, other: string, year: string, newStart: string, oldStart: string,
   ): string =>
-    `${FEATURE_NAME_TEXT.quoted(subject)}の歴史の錨の開始年を${newStart}へ変更すると、${year}に前の記録の形が適用され、${sharedVertexOwners(part, other)}の位置が一致しなくなるため、変更しませんでした。${alignBeforeStartMove(newStart, oldStart)}`,
+    `${FEATURE_NAME_TEXT.quoted(subject)}の歴史の錨の開始年を${newStart}へ変更すると、${year}に 1 つ古い記録の形が適用され、${sharedVertexOwners(part, other)}の位置が一致しなくなるため、変更しませんでした。${alignBeforeStartMove(newStart, oldStart)}`,
   /** 上と同じだが、`year` の形が、動かした錨の形に替わって食い違う場合。 */
   startMoveOwnShapeDivergence: (
     subject: string, part: string | null, other: string, year: string, newStart: string, oldStart: string,
@@ -126,10 +126,10 @@ export const CONSISTENCY_BINDING_TEXT = {
    * 消す錨の年と食い違う年は同じとは限らないので、食い違う年だけを言う。
    */
   anchorDeleteVertexDivergence: (subject: string, other: string, year: string): string =>
-    `${FEATURE_NAME_TEXT.quoted(subject)}の記録を削除すると、${year}に${FEATURE_NAME_TEXT.quoted(other)}との共有頂点の位置が一致しなくなるため、削除しませんでした。先に${year}で共有頂点を前の記録の位置に合わせてから、もう一度削除してください（共有頂点は一緒に移動します）。`,
+    `${FEATURE_NAME_TEXT.quoted(subject)}の記録を削除すると、${year}に${FEATURE_NAME_TEXT.quoted(other)}との共有頂点の位置が一致しなくなるため、削除しませんでした。先に${year}で共有頂点を 1 つ古い記録の位置に合わせてから、もう一度削除してください（共有頂点は一緒に移動します）。`,
   /** 上と同じだが、頂点を引いているのが `subject` の下位領域 `part` のとき。 */
   anchorDeleteVertexDivergenceOfPart: (subject: string, part: string, other: string, year: string): string =>
-    `${FEATURE_NAME_TEXT.quoted(subject)}の記録を削除すると、${year}に下位領域${FEATURE_NAME_TEXT.quoted(part)}と${FEATURE_NAME_TEXT.quoted(other)}の共有頂点の位置が一致しなくなるため、削除しませんでした。先に${year}で共有頂点を前の記録の位置に合わせてから、もう一度削除してください（共有頂点は一緒に移動します）。`,
+    `${FEATURE_NAME_TEXT.quoted(subject)}の記録を削除すると、${year}に下位領域${FEATURE_NAME_TEXT.quoted(part)}と${FEATURE_NAME_TEXT.quoted(other)}の共有頂点の位置が一致しなくなるため、削除しませんでした。先に${year}で共有頂点を 1 つ古い記録の位置に合わせてから、もう一度削除してください（共有頂点は一緒に移動します）。`,
   /**
    * 存続期間以外の確定（吸着など）を、より新しい年の共有頂点の食い違いで断ったとき。引数は
    * {@link intervalVertexDivergence} と同じで、`subject` は編集した地物。
@@ -161,7 +161,7 @@ export const PARENT_ABSENCE_STRINGS = {
   ): string =>
     `${parentName.trim() === '' ? PARENT_ABSENCE_STRINGS.unnamedParent : `上位領域${FEATURE_NAME_TEXT.quoted(parentName)}`}は${from.label}` +
     (endsHere ? 'で終了して存在しなくなるため、' : 'には存在しないため、') +
-    `${from.that}も所属先にこの上位領域を指定している地物は最上位になります` +
+    `${from.that}もこの上位領域を所属先に指定している地物は最上位になります` +
     (reappears === null ? '' : `。${reappears.label}に上位領域が再び存在するため、${reappears.that}も所属先にこの上位領域を指定している地物はその下位領域になります`),
 } as const;
 

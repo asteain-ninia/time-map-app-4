@@ -62,7 +62,7 @@ function surveyItems(page: Page) {
   return page.getByTestId('context-menu').locator('[data-survey-line-id]');
 }
 
-test.describe('測量の線を 1 本だけ消す（V15）', () => {
+test.describe('測量線を 1 本だけ消す（V15）', () => {
   test('V15: U → 2 点 → 読む（凡例・度分秒）→ 右クリック「この線を消す」で 2 本セットが消える／地図の高さは動かない', async () => {
     const { app, page } = await launchApp();
     try {
@@ -373,18 +373,18 @@ test.describe('消した線を戻す（反証 #2）', () => {
       await page.mouse.click(f.aX + 50, y);
       await expect(page.getByTestId('survey-line-count')).toHaveText('1');
 
-      // 消す → 状態行に「測量の線を消しました［戻す］」。
+      // 消す → 状態行に「測量線を消しました［戻す］」。
       await page.mouse.click(f.aX, y, { button: 'right' });
       await surveyItems(page).first().click();
       await expect(page.getByTestId('survey-line-count')).toHaveText('0');
-      await expect(page.getByTestId('statusbar-result')).toContainText('測量の線を削除しました');
+      await expect(page.getByTestId('statusbar-result')).toContainText('測量線を削除しました');
       await expect(page.getByTestId('statusbar-result-action')).toHaveText('戻す');
 
       // 反射の Ctrl+Z → 線が戻る。地物は 2 件のまま。
       await page.keyboard.press('Control+z');
       await expect(page.getByTestId('survey-line-count')).toHaveText('1');
       expect(await listedFeatureCount(page)).toBe(2);
-      await expect(page.getByTestId('statusbar-result')).toContainText('測量の線を元に戻しました');
+      await expect(page.getByTestId('statusbar-result')).toContainText('測量線を元に戻しました');
       await expect(page.getByTestId('statusbar-result-action')).toHaveCount(0);
       await expect.poll(async () => (await frameCounts(page)).line).toBe(2);
 
@@ -496,7 +496,7 @@ test.describe('消した線を戻す（反証 #2）', () => {
       await page.mouse.click(f.bX + 50, y);
       await expect(page.getByTestId('survey-line-count')).toHaveText('1');
       await expect(page.getByTestId('statusbar-result-action')).toHaveCount(0);
-      await expect(page.getByTestId('statusbar-result')).toContainText('測量の線を削除しました');
+      await expect(page.getByTestId('statusbar-result')).toContainText('測量線を削除しました');
 
       // Ctrl+Z は地物の取り消し（直前の面の追加）。消した線は戻らない。
       await page.keyboard.press('Control+z');

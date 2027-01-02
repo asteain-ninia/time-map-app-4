@@ -308,7 +308,7 @@ describe('合体（結合）: 置き場が後の年に終わる予告は、結�
     ]);
     const notice = mergeParentAbsenceNotice(root.histories, fid('R'), 'R の名', Y(2100), [fid('A'), fid('B')], calendar);
     expect(notice).toContain('2350年で終了して');
-    expect(notice).toContain('その年も所属先にこの上位領域を指定している地物は最上位になります');
+    expect(notice).toContain('その年もこの上位領域を所属先に指定している地物は最上位になります');
     expect(notice).not.toContain('その年から最上位になります');
 
     const tool = mountTool(root, 2100);

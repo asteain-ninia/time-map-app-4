@@ -35,9 +35,9 @@ export const EDIT_PLAN_STRINGS = {
     `${year}にはこの地物は存在しないため、歴史の錨を作成できません。存在する年へ移動してから押してください。`,
   createAnchorHereChangedContext: '表示中の地物や時点が変更されたため、歴史の錨を作成しませんでした。',
   /** 対象の地物が決まっていない（キーボードから押したときに起きる）。 */
-  createAnchorHereNoTarget: '記録を作成する地物が選択されていません。地図または一覧で 1 つ選択してください。',
+  createAnchorHereNoTarget: '歴史の錨を作成する地物が選択されていません。地図または一覧で 1 つ選択してください。',
   /** 「閲覧のみ」のとき。 */
-  createAnchorHereViewOnly: '現在は「閲覧のみ」です。編集ロックを解除すると記録を作成できます。',
+  createAnchorHereViewOnly: '現在は「閲覧のみ」です。編集ロックを解除すると歴史の錨を作成できます。',
   /** より新しいどの歴史の錨まで同じ値が入るか。多いときは、先頭の 2 件と残りの本数にする。 */
   carryForwardSuffix: (years: readonly string[]): string => {
     if (years.length === 0) return '';

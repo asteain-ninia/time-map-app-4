@@ -1827,7 +1827,7 @@ export function App(): JSX.Element {
             cursorStore={cursorPositionStore}
             messageStore={statusMessageStore}
             undo={{
-              // 測量の線を消した直後は Ctrl+Z がその線を戻すので「可」。
+              // 測量線を消した直後は Ctrl+Z がその線を戻すので「可」。
               canUndo:
                 historyCanUndo(historyRef.current) ||
                 store.getState().survey.removed !== null ||

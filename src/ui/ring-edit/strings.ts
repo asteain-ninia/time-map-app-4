@@ -82,10 +82,10 @@ export const RING_EDIT_STEP_COUNT = 2;
 
 /** 追加と削除が断られた理由。`RingRejectKind` の全部に文がある。 */
 export const RING_REJECT_MESSAGES = {
-  'too-few-vertices': 'リングには 3 点以上の頂点が必要です。',
-  'no-enclosing-territory': '穴を作成できる領土が見つかりませんでした。領土の内側をクリックしてください。',
+  'too-few-vertices': '穴・飛び地には 3 点以上の頂点が必要です。',
+  'no-enclosing-territory': '穴を作成できる面が見つかりませんでした。面の内側をクリックしてください。',
   'hierarchy-invalid': '穴や飛び地の入れ子が正しくないため、この形は確定できません。',
-  'target-not-found': '対象のリングが見つかりませんでした。',
+  'target-not-found': '対象の穴・飛び地が見つかりませんでした。',
   // 面の追加と同じく、途中に点を打つよう案内する。
   'long-edge':
     'この辺は世界を半周以上するため、保存できません（1 辺で経度 180 度以上）。途中に頂点を配置してください。',
@@ -99,7 +99,7 @@ export const RING_REJECT_MESSAGES = {
   'self-intersecting': '輪郭が自分自身と交差しています。交差しない形にしてください。',
   // 確定の検査で断られた理由。
   'confirm-long-drag':
-    'この形には世界を半周以上する辺が含まれるため、保存できません（1 辺で経度 180 度以上）。頂点を近くに配置してください。',
+    'この形には世界を半周以上する辺が含まれるため、保存できません（1 辺で経度 180 度以上）。辺の途中に頂点を配置してください。',
   'confirm-outside-world':
     '世界の外には配置できません（北緯 90 度より上、南緯 90 度より下）。地図内に移動してください。',
 } as const;

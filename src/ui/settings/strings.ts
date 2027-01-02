@@ -64,7 +64,7 @@ export const PROJECT_FIELD_STRINGS = {
 export const BASEMAP_STRINGS = {
   replace: 'ベースマップを差し替える…',
   /** 差し替わるのは画像だけで、投影と範囲は今のまま。読めない画像は断る。 */
-  note: '同一投影・範囲を前提に画像のみを差し替えます（PNG / JPEG）。読み込めない画像は適用されません。',
+  note: '投影と範囲はそのままに、画像だけを差し替えます（PNG / JPEG）。読み込めない画像は適用されません。',
 } as const;
 
 /** パレット。 */
@@ -86,7 +86,7 @@ export const BACKUP_SETTINGS_STRINGS = {
   generationsInvalid: `残す世代の数は ${String(BACKUP_GENERATIONS_RANGE.min)} 以上 ${String(BACKUP_GENERATIONS_RANGE.max)} 以下の整数で入力してください。最新の世代は現在のファイルと同じ内容のため、1 世代では前の状態に戻せません。`,
   /** いまの世代の数（V14 の入口）。 */
   generationCount: (sourceName: string, count: number): string =>
-    `${sourceName} の世代は現在 ${String(count)} 個あります（「ファイル」→「バックアップから開く」から戻せます）。`,
+    `${sourceName} の世代は現在 ${String(count)} 個あります（「ファイル」→「バックアップから開く」で戻せます）。`,
   generationNone: '戻せる世代はまだありません。保存するたびに 1 世代ずつ残ります。',
   /** どのファイルの世代を数えればよいか分からない。 */
   generationNoBasis:
@@ -113,7 +113,7 @@ export const BACKUP_SETTINGS_STRINGS = {
   writeFailed: '設定をファイルに書き込めませんでした。値は変更していません。',
   /** 自動保存がいつ動くか（静かに待機していることを先に言う。状態行の断り書きと同じ趣旨）。 */
   autoSaveNote:
-    '開いてから一度手動で保存できたファイルに変更があるときだけ、自動で保存します。',
+    '開いた後に手動での保存に一度成功し、変更があるときだけ自動で保存します。',
 } as const;
 
 /** アプリ全体設定の欄の名前。 */
@@ -136,7 +136,7 @@ export const SETTINGS_REJECTION_TEXT = {
   flatteningRange: `扁平率は ${String(FLATTENING_MIN)} 以上 ${String(FLATTENING_MAX)} 以下の値を入力してください。`,
   gridVisibleType: 'グリッド表示は ON / OFF のいずれかで指定してください。',
   opacityRange: (label: string): string => `${label}は 0 以上 1 以下の数値で入力してください。`,
-  occupancyRange: '面情報ラベル表示閾値は 0 以上 1 以下の数値で入力してください。',
+  occupancyRange: '面情報ラベルの表示閾値は 0 以上 1 以下の数値で入力してください。',
   snapDistanceRange: '頂点を移動するときの吸着の許容範囲は 0 以上の数値で入力してください。',
   vertexMarkerCapRange: '全頂点マーカー表示上限は 0 以上の整数で入力してください。',
   undoStackSizeRange: '「元に戻す」の履歴上限は 1 以上の整数で入力してください。',

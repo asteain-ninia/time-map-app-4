@@ -55,7 +55,7 @@ const ordinaryUnderResult = (root: ReturnType<typeof world>, year: number): stri
   existingFeaturesAt(root, Y(year)).filter((f) => f.parentId === fid('R') && !isDirectDomainLeaf(f)).map((f) => String(f.id)).sort();
 
 const expectedLines = [
-  '1200年: 「北州」が「丙国」の下へ移り、結合後の地物の下位領域から外れます。',
+  '1200年: 「北州」が「丙国」の下位領域へ移り、結合後の地物の下位領域から外れます。',
   '1250年: 「南州」が最上位の地物になり、結合後の地物の下位領域から外れます。',
   '1300年: 下位領域「終州」が終了します。',
   '1400年: 「東州」「西州」が結合後の地物の下位領域に加わります。',
@@ -152,8 +152,8 @@ describe('B559: 結合した国の州がより新しい年に外れる／加わ�
     expect(afterFeatures.filter((f) => isDirectDomainLeaf(f) && f.parentId === 'R')).toHaveLength(1);
     expect(notice.inheritedLines).toEqual([
       '1200年: 「甲国」の直轄領の形の変化を引き継ぎます。' +
-      '「北州」「南州」が「丙国」の下へ移り、結合後の地物の下位領域から外れます。' +
-      '「離州」が「丁国」の下へ移り、結合後の地物の下位領域から外れます。' +
+      '「北州」「南州」が「丙国」の下位領域へ移り、結合後の地物の下位領域から外れます。' +
+      '「離州」が「丁国」の下位領域へ移り、結合後の地物の下位領域から外れます。' +
       '「独州」が最上位の地物になり、結合後の地物の下位領域から外れます。' +
       '下位領域「終州」が終了します。' +
       '「新一州」「新二州」 ほか 1 件が結合後の地物の下位領域に加わります。',
@@ -193,7 +193,7 @@ describe('B559: 結合した国の州がより新しい年に外れる／加わ�
     }
     expect(existingFeaturesAt(after, Y(1400)).find((f) => f.id === 'Q')?.parentId).toBe('R');
     expect(notice.inheritedLines).toEqual([
-      '1300年: 「往復州」が「丙国」の下へ移り、結合後の地物の下位領域から外れます。',
+      '1300年: 「往復州」が「丙国」の下位領域へ移り、結合後の地物の下位領域から外れます。',
       '1400年: 「往復州」が結合後の地物の下位領域に加わります。',
     ]);
   });

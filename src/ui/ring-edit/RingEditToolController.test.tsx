@@ -386,7 +386,7 @@ describe('RingEditToolController — ring delete (FR-24)', () => {
     // where no containing ring is found; that branch must say why and must not confirm.
     clickInput(80, 80);
     expect(screen.getByTestId('ring-edit-message').textContent).toContain(
-      '対象のリングが見つかりませんでした',
+      '対象の穴・飛び地が見つかりませんでした',
     );
     expect(h.startProcess).not.toHaveBeenCalled();
   });

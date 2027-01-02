@@ -227,7 +227,7 @@ describe('B469: 所属変更の確認は、確定で実際に起きる存在・�
     const app = await open([leafRecords(X, '甲', [[1000, NONE]]), leafRecords(P, '国', [[1000, NONE]])], ['x']);
     await under(app);
     const lines = await preview();
-    expect(lines).toContain('「国」は形を持たない集約地物に変更されます。残りの領域は新しい直轄領になり、名前は「国 直轄領」になります。');
+    expect(lines).toContain('「国」は形を持たない集約地物に変更されます。残りの領域は新しい直轄領になり、名前は「国 直轄領」です。');
     expect(lines.join('')).not.toContain('生じる場合');
     expect(nameAndKind(await confirm(app), 1200)).toEqual(expect.arrayContaining(['国:aggregate', '国 直轄領:leaf']));
   });

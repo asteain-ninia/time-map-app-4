@@ -46,7 +46,7 @@ async function opened(selected: string, year: number): Promise<AppBench> {
 const linesOf = (prefix: string): readonly (string | null)[] =>
   Array.from(screen.queryByTestId(`${prefix}-promoted`)?.querySelectorAll('li') ?? [], (e) => e.textContent);
 const line = (name: string, range: string): string =>
-  `下位領域 1 件（${name}）は、${range}、この地物の下位領域から外れて最上位になります`;
+  `下位領域 1 件（${name}）は、${range}、この地物から外れて最上位になります`;
 const parentOf = (app: AppBench, id: string, year: number) => {
   const root = app.store.getState().domain;
   const at = timePointYear(year);
@@ -86,7 +86,7 @@ describe('上位領域の存続期間の編集で、下位領域が最上位に�
     });
     await app.click('save-button');
     expect(linesOf('interval-save-impact')).toEqual([
-      '下位領域 2 件（州 a・州 b）は、1500年以降、この地物の下位領域から外れて最上位になります',
+      '下位領域 2 件（州 a・州 b）は、1500年以降、この地物から外れて最上位になります',
     ]);
     await app.click('interval-save-impact-confirm');
     expect([parentOf(app, 'a', 1400), parentOf(app, 'a', 1500), parentOf(app, 'b', 1500)]).toEqual([fid('P'), undefined, undefined]);

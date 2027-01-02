@@ -27,8 +27,8 @@ export const CONTEXT_MENU_ITEM_MESSAGES = {
   endHere: 'この年で終了する',
   endOn: (at: string): string => `${at}で終了する`,
 
-  disabledEndHereNoSurvivingPeriod: 'この時点で終了すると、存在する期間が残りません。',
-  disabledEndHereAtRunStart: '終了できるのは、存続期間の開始より後の時点のみです。',
+  disabledEndHereNoSurvivingPeriod: 'この時点で終了すると、存続期間が残りません。',
+  disabledEndHereAtRunStart: '終了できるのは、存続期間の開始より新しい時点のみです。',
   disabledMergeNeedsMoreTargets:
     '結合には 2 つ以上の対象が必要です。結合する地物を追加してください。',
   disabledMergeTargetNotMarked:

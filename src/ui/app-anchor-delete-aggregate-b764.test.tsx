@@ -60,10 +60,10 @@ describe('歴史の錨の削除の確認で、集約地物の状態の言い方�
     expect([after.kind, after.attributes.name, after.kindLabel, after.parentId]).toEqual([FEATURE_KIND.Aggregate, '途中の国', '県', fid('U')]);
   });
 
-  it('1 枚の面のままの地物なら、今までどおり、1 つ前の記録の状態が継続すると言う', async () => {
+  it('1 枚の面のままの地物なら、今までどおり、1 つ古い記録の状態が継続すると言う', async () => {
     const app = await opened(1100);
     await app.click('anchor-interval-delete-anchor-L-1');
-    expect(lines()).toContain('この年からは、1 つ前の記録の状態が継続します（形・名前・種別・上位領域）');
+    expect(lines()).toContain('この年からは、1 つ古い記録の状態が継続します（形・名前・種別・上位領域）');
     await app.click('anchor-delete-impact-confirm');
     expect([at(app, 1100).kind, at(app, 1100).attributes.name]).toEqual([FEATURE_KIND.Leaf, '旧国']);
   });

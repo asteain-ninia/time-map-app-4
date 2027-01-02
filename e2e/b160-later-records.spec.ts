@@ -71,7 +71,7 @@ async function reparentMarked(page: Page, targets: readonly Target[], to: Destin
   }
   // 予告の試しが終わるまで待ち、その決定の差分を読む。
   await expect(page.getByTestId('reparent-options-confirm')).toBeEnabled();
-  await expect(page.getByTestId('reparent-preview')).not.toContainText('確定前後の記録の差分を確認しています。');
+  await expect(page.getByTestId('reparent-preview')).not.toContainText('この変更で変わる記録を確認しています。');
   const preview = (await page.getByTestId('reparent-preview').textContent()) ?? '';
   await page.getByTestId('reparent-options-confirm').click();
   await expect(dialog).toHaveCount(0);

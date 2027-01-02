@@ -220,8 +220,8 @@ describe('［存続期間を編集］', () => {
     await app.click('save-button');
     expect(checked('interval-save-impact-choice-keep')).toBe(true);
     expect(linesOf('interval-save-impact-promoted')).toEqual([
-      '下位領域 1 件（州 a）は、1500年以降、この地物の下位領域から外れて最上位になります',
-      '下位領域 1 件（州 c）は、1500年から1700年まで、この地物の下位領域から外れて最上位になります',
+      '下位領域 1 件（州 a）は、1500年以降、この地物から外れて最上位になります',
+      '下位領域 1 件（州 c）は、1500年から1700年まで、この地物から外れて最上位になります',
       '直轄領「国 直轄領」は、1500年から最上位の地物として残ります',
     ]);
     await app.click('interval-save-impact-choice-together');

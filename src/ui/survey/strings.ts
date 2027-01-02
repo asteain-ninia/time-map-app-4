@@ -26,15 +26,15 @@ export const SURVEY_STRINGS = {
   /** 端点まで同じ線（同じ 2 点を 2 回測った）に添える、測った順。 */
   endsWithOrder: (ends: string, order: number): string => `${ends}・測った順で ${String(order)} 本目`,
   /** 右クリックで線を消したあとの状態行。［戻す］を添える。 */
-  lineRemoved: '測量の線を削除しました',
+  lineRemoved: '測量線を削除しました',
   /** 状態行の［戻す］ボタンの文字。 */
   restoreLineAction: '戻す',
   /** 読むだけで Ctrl+Z が止まり、状態行のボタンでなら線を戻せるとき。 */
-  restoreLineViewOnly: '測量の線は、横の［戻す］で元に戻せます。',
-  restoreLineHiddenViewOnly: '編集ロックを解除しても、削除した測量の線は戻りません。',
-  restoreLineUnavailable: '削除した測量の線は、もう元に戻せません。',
+  restoreLineViewOnly: '測量線は、横の［戻す］で元に戻せます。',
+  restoreLineHiddenViewOnly: '編集ロックを解除しても、削除した測量線は元に戻りません。',
+  restoreLineUnavailable: '削除した測量線は、もう元に戻せません。',
   /** ［戻す］・消した直後の Ctrl+Z で線を戻したあとの状態行。 */
-  lineRestored: '測量の線を元に戻しました',
+  lineRestored: '測量線を元に戻しました',
   /** 線の見本の説明。 */
   legendEquirectangular: '地図上の直線（実線）',
   legendGreatCircle: '地球上の最短経路（破線）',

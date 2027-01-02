@@ -99,7 +99,7 @@ function mountBoth() {
 describe('HandleCapNotice × 測る — 測っている間の次の一手は測るの案内のまま（継ぎ目の検証 2-1）', () => {
   it('対照: 測っていないときは、上限の知らせが次の一手に出る', () => {
     const { optionBar, hasZoomAction } = mountBoth();
-    expect(optionBar.get().nextStep).toContain('上限 20');
+    expect(optionBar.get().nextStep).toContain('上限（20）');
     expect(hasZoomAction()).toBe(true);
   });
 
@@ -134,9 +134,9 @@ describe('HandleCapNotice × 測る — 測っている間の次の一手は測�
     act(() => store.getState().surveyDisable());
     // 測量で道具は外れている。「選択」と同じで印を描かないので、上限を言う場面ではない（B114）。
     expect(store.getState().activeTool).toBeNull();
-    expect(optionBar.get().nextStep ?? '').not.toContain('上限 20');
+    expect(optionBar.get().nextStep ?? '').not.toContain('上限（20）');
     act(() => store.getState().setActiveTool(TOOL_ID.EditVertex));
-    expect(optionBar.get().nextStep).toContain('上限 20');
+    expect(optionBar.get().nextStep).toContain('上限（20）');
     expect(hasZoomAction()).toBe(true);
   });
 });

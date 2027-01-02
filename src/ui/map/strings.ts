@@ -29,7 +29,7 @@ export const VERTEX_CANDIDATE_STRINGS = {
 
 export const HANDLE_CAP_STRINGS = {
   reason: (counted: string, cap: string): string =>
-    `頂点が ${counted} あり、上限 ${cap} のため頂点の印を表示していません。拡大すると表示されます。`,
+    `頂点が ${counted} あり、上限（${cap}）を超えているため頂点の印を表示していません。拡大すると表示されます。`,
   /** 上限が 0（ハンドルを表示しない設定）のときは、拡大しても表示されないので［拡大］を出さない。 */
   reasonCapZero: (counted: string): string =>
     `頂点が ${counted} あり、上限が 0 のため頂点の印を表示していません。`,
@@ -38,7 +38,7 @@ export const HANDLE_CAP_STRINGS = {
    * ［拡大］を勧めることになる。
    */
   reasonAtMaxZoom: (counted: string, cap: string): string =>
-    `頂点が ${counted} あり、上限 ${cap} のため頂点の印を表示していません。これ以上拡大できません。`,
+    `頂点が ${counted} あり、上限（${cap}）を超えているため頂点の印を表示していません。これ以上拡大できません。`,
   zoom: '拡大',
 } as const;
 
@@ -63,9 +63,9 @@ export const LONGITUDE_SHIFT_TEXT = {
   presetPrimeMeridianTitle: '中心経度を0°にする',
   presetPacificTitle: '中心経度を180°にする',
   shiftHint:
-    'スライダーは今の位置からの移動量です（離すと中央に戻ります）。現在の中心経度は上の数値を参照してください。',
+    'スライダーは今の位置からの移動量です（離すと中央に戻ります）。現在の中心経度は上の数値を確認してください。',
   absoluteHint:
-    '中心経度を度数で直接指定できます（東経が正・±180°の範囲外は折り返します）。Enter キーまたは［移動］で反映します。',
+    '中心経度を度で直接指定できます（東経が正・±180°の範囲外は折り返します）。Enter キーまたは［移動］で反映します。',
   sliderAriaLabel: '経度シフト',
   shiftLeftAriaLabel: '左へシフト',
   shiftRightAriaLabel: '右へシフト',
