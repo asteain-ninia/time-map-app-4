@@ -407,6 +407,30 @@ describe('useShortcuts: 文字を打っている最中でも保存は通す（D4
   });
 });
 
+// B1560 — 右サイドバーの入力欄に焦点があるときも Ctrl+L（編集ロックの切り替え）は通す。
+// 文字入力と衝突しないキーで、通した先はロックボタン・メニューと同じコマンドなので、
+// 入力が汚れていれば既存の捨てる確認を通る。欄で止めると無言で何も起きない。
+describe('useShortcuts: 入力欄でも Ctrl+L は通す（B1560）', () => {
+  afterEach(() => {
+    document.body.innerHTML = '';
+  });
+
+  it('名前欄に焦点があっても Ctrl+L は切り替えコマンドへ届く', () => {
+    const registry = new CommandRegistry();
+    const toggle = vi.fn();
+    registry.register(COMMAND_ID.ViewToggleViewMode, { run: toggle });
+    const input = document.createElement('input');
+    input.type = 'text';
+    document.body.appendChild(input);
+    input.focus();
+    renderHook(() =>
+      useShortcuts({ keymap: buildDefaultKeymap(), registry, mode: EDIT_MODE.Edit }),
+    );
+    fireEvent.keyDown(input, { key: 'l', ctrlKey: true, code: 'KeyL' });
+    expect(toggle).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('止めている間の断り（B141）', () => {
   afterEach(() => {
     document.body.innerHTML = '';

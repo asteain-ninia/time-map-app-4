@@ -53,6 +53,10 @@ const EDITABLE_PASSTHROUGH: ReadonlySet<CommandId> = new Set<CommandId>([
   COMMAND_ID.FileSaveAs,
   // F10 は文字を打たないキーで、文字の欄の編集とは重ならない。
   COMMAND_ID.ViewFocusMenuBar,
+  // Ctrl+L（編集ロックの切り替え）も文字入力と重ならない（B1560）。欄で止めると無言で
+  // 何も起きない。通した先はボタン・メニューと同じコマンドで、入力が汚れていれば
+  // 捨てる確認を通る。
+  COMMAND_ID.ViewToggleViewMode,
 ]);
 
 /**
