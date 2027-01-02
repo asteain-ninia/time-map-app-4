@@ -16,8 +16,9 @@ import {
   type PointLocation,
 } from './predicates';
 import { checkMultiPolygonInvariants } from './invariants';
+import { difference, differenceAndIntersection, intersection } from './boolean-ops';
 import { ringLiesWithinRing, sharesEdgeOnSameSide, toCellRing } from './ring-relation';
-import type { GeoRing } from './types';
+import type { GeoMultiPolygon, GeoRing } from './types';
 
 /** 向きの計算（`orient2d`）の回数。 */
 const orient = vi.hoisted(() => ({ calls: 0 }));
@@ -189,6 +190,25 @@ describe('B490: 離れた辺を飛ばしても、点の内外と、輪が輪の�
       return orient.calls;
     };
     expect(count(400)).toBeLessThan(count(200) * 2.5);
+  });
+});
+
+describe('differenceAndIntersection は別々の呼び出しと同じ答えを返す', () => {
+  const mpArb: fc.Arbitrary<GeoMultiPolygon> = fc.array(
+    fc.array(ringArb, { minLength: 1, maxLength: 2 }),
+    { minLength: 0, maxLength: 2 },
+  ) as fc.Arbitrary<GeoMultiPolygon>;
+
+  it('乱数の組で difference と intersection を別々に呼んだ結果と一致する', () => {
+    fc.assert(
+      fc.property(mpArb, mpArb, (subject, clip) => {
+        expect(differenceAndIntersection(subject, clip)).toEqual([
+          difference(subject, clip),
+          intersection(subject, clip),
+        ]);
+      }),
+      { numRuns: 300 },
+    );
   });
 });
 
