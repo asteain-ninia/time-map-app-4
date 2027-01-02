@@ -230,7 +230,17 @@ function landOf(root: DomainProject, leaves: readonly LeafFeature[], year: numbe
 const idsOf = (features: readonly Feature[]): ReadonlySet<string> => new Set(features.flatMap((f) => referencedVertexIds(f).map(String)));
 
 /** 例の中で実際に通った、より新しい年の形。 */
-type Seen = 'checked' | 'change' | 'later-remap' | 'return' | 'end' | 'no-land';
+type Seen = 'checked' | 'change' | 'later-remap' | 'return' | 'end' | 'no-land' | 'neighbour-vertex';
+
+/** 点 `p` が、辺 `a`→`b` の途中にちょうど乗るか（端点は含まない）。点は `経度,緯度` の文字列。 */
+function liesMidEdge(p: string, a: string, b: string): boolean {
+  const [px, py] = p.split(',').map(Number) as [number, number];
+  const [ax, ay] = a.split(',').map(Number) as [number, number];
+  const [bx, by] = b.split(',').map(Number) as [number, number];
+  const cross = (bx - ax) * (py - ay) - (by - ay) * (px - ax);
+  const dot = (px - ax) * (px - bx) + (py - ay) * (py - by);
+  return cross === 0 && dot < 0;
+}
 
 /** 1 つの例を確かめ、通った形を返す（合体まで進まなければ空）。 */
 function check(w: { readonly targets: readonly Id[]; readonly at: number; readonly before: DomainProject }): readonly Seen[] {
@@ -274,10 +284,31 @@ function check(w: { readonly targets: readonly Id[]; readonly at: number; readon
       if (now?.kind !== 'leaf') throw new Error(`${String(f.id)} が ${String(year)} 年に居なくなった`);
       const was = referencedVertexIds(f).map(String);
       const is = referencedVertexIds(now).map(String);
-      expect(is.map((v) => pointOf(isStore, v))).toEqual(was.map((v) => pointOf(wasStore, v)));
+      const wasPoints = was.map((v) => pointOf(wasStore, v));
+      // 足されてよいのは、もとの辺の途中にちょうど乗り、かつ結果地物が同じ番号で引いている
+      // 頂点だけ（直轄領と下位領域の境の途中にある既存の角は両方の面が参照する。
+      // docs/技術方針.md §6.24）。それを除いた並びが、もとの並びと等しいこと。
+      // 減る・動く・順が変わるものは、今までどおり落ちる。
+      const keptPoints: string[] = [];
+      const matchedIs: string[] = [];
+      let j = 0;
+      for (const v of is) {
+        const point = pointOf(isStore, v);
+        if (j < was.length && point === wasPoints[j]) {
+          keptPoints.push(point);
+          matchedIs.push(v);
+          j += 1;
+        } else {
+          const from = wasPoints[(j + was.length - 1) % was.length]!;
+          const to = wasPoints[j % was.length]!;
+          expect(resultIds.has(v) && liesMidEdge(point, from, to), `${String(f.id)} ${String(year)}年 ${v}`).toBe(true);
+          if (!seen.includes('neighbour-vertex')) seen.push('neighbour-vertex');
+        }
+      }
+      expect(keptPoints).toEqual(wasPoints);
       was.forEach((v, i) => {
         // 主体どうしの境の中の角は、合わせた形に残らない。
-        if (subjectIds.has(v) && resultPoints.has(pointOf(wasStore, v))) expect([...resultIds]).toContain(is[i]);
+        if (subjectIds.has(v) && resultPoints.has(pointOf(wasStore, v))) expect([...resultIds]).toContain(matchedIs[i]);
       });
     }
   }
@@ -310,7 +341,9 @@ function pointOf(store: ReturnType<typeof effectiveStateAt>['store'], id: string
 
 describe('合体の結果地物の、より新しい年の形（性質）', () => {
   it('どの時点でも主体の土地の和に等しく、隣と同じ番号を引き、ほかの記録を変えず、重ならない', () => {
-    const counts: Record<Seen, number> = { checked: 0, change: 0, 'later-remap': 0, return: 0, end: 0, 'no-land': 0 };
+    const counts: Record<Seen, number> = {
+      checked: 0, change: 0, 'later-remap': 0, return: 0, end: 0, 'no-land': 0, 'neighbour-vertex': 0,
+    };
     fc.assert(
       fc.property(worldArb, (w) => {
         const before = w.ops.reduce(apply, build(w));
@@ -319,7 +352,31 @@ describe('合体の結果地物の、より新しい年の形（性質）', () =
       { numRuns: 100, seed: fcSeed(20261224) },
     );
     // 捨てた例ばかりで通っていないこと。より新しい年の形が、どれも実際に通っていること。
-    const atLeast: Record<Seen, number> = { checked: 60, change: 30, 'later-remap': 5, return: 10, end: 8, 'no-land': 10 };
+    const atLeast: Record<Seen, number> = {
+      checked: 60, change: 30, 'later-remap': 5, return: 10, end: 8, 'no-land': 10, 'neighbour-vertex': 0,
+    };
     for (const seen of Object.keys(atLeast) as Seen[]) expect(counts[seen], seen).toBeGreaterThanOrEqual(atLeast[seen]);
   }, 60_000);
+
+  it('隣の辺の途中に乗る結果地物の角が、隣にも入る（種20261246の固定の例）', () => {
+    // B は西の辺を別の番号で持ち、100年に A の角と同じ点まで動く。Q の西の角も一緒に
+    // (10,1) へ動くので、A の角 p10_0 (10,0) は Q の辺 (10,1)–(10,-10) の途中に乗るが、
+    // Q はその頂点を持たない。500年に Q が A の下位領域になるため、50年に A・B を合体すると
+    // 結果地物は500年から直轄領を持ち、その角が Q の記録にも入る（形と面積は変わらない）。
+    const b = (n: string, lon: number, lat: number): Corner => [`b${n}`, lon, lat];
+    const drawn = {
+      A: box('A', 0),
+      B: area('B', [[b('p10_0', 12, 0), b('p20_0', 20, 0), b('p20_10', 20, 10), b('p10_10', 12, 10)]]),
+      C: box('C', 20),
+      P: box('P', 0, 10, -10),
+      Q: area('Q', [[['p10_-10', 10, -10], ['p20_-10', 20, -10], b('p20_0', 20, 0), b('p10_0', 12, 0)]]),
+      R: box('R', 20, 10, -10),
+      Z: box('Z', 60),
+    };
+    let before = project(Object.entries(drawn).map(([id, d]) => hist(id, [[0, d]])));
+    before = move(before, 'B', 100, [[[12, 0], [10, 0]], [[12, 10], [10, 10]]]);
+    before = reparent(before, 500, ['Q'], 'A');
+    before = move(before, 'Q', 100, [[[10, 0], [10, 1]]]);
+    expect(check({ targets: ['A', 'B'], at: 50, before })).toContain('neighbour-vertex');
+  });
 });
