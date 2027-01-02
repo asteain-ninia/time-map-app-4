@@ -68,14 +68,18 @@ function setup() {
   const currentPath = slot<string | undefined>(A);
   let commits = 0;
   const loadCommitCounter = { get: () => commits, bump: () => void (commits += 1) };
+  let backupChoices = 0;
+  const backupChoiceCounter = { get: () => backupChoices, bump: () => void (backupChoices += 1) };
   const deps = {
     saveEnv,
     currentPath,
     loadCommitCounter,
+    backupChoiceCounter,
     restoredSource: slot(undefined),
     sourceCandidate: slot(undefined),
     pendingLoadPath: slot(undefined),
     backupListing: slot(new Map()),
+    listedBackupSource: slot(undefined),
     dialog: { showSaveDialog: async () => B },
   } as unknown as IpcDeps;
 
