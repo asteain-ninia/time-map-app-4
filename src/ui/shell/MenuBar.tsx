@@ -274,8 +274,23 @@ export function MenuBar(props: MenuBarProps): JSX.Element {
                         tabIndex={-1}
                         onClick={() => {
                           if (!enabled) return;
-                          // 項目は選ぶと消えるので、先に上の段のボタンへフォーカスを戻す。
-                          focusTop(menu.key);
+                          const origin = originRef.current;
+                          if (origin !== null) {
+                            // F10 で来たときは、実行の前に F10 の前の所へ戻す（B1556）。上の段の
+                            // ボタンへ戻すと、項目から開いた画面がそのボタンを開き元として記録し、
+                            // 閉じた後にそこへ残って地図の単一キーが効かなくなる。先に戻しておけば、
+                            // 開いた画面は F10 の前の部品を開き元として記録する。どこにも無かった
+                            // ときは、同じくどこにも無い状態へ戻す。
+                            originRef.current = null;
+                            if (origin.el?.isConnected === true) origin.el.focus();
+                            const active = document.activeElement;
+                            if (active instanceof HTMLElement && rootRef.current?.contains(active) === true) {
+                              active.blur();
+                            }
+                          } else {
+                            // 項目は選ぶと消えるので、先に上の段のボタンへフォーカスを戻す。
+                            focusTop(menu.key);
+                          }
                           registry.dispatch(it.commandId);
                           setOpenKey(null);
                         }}

@@ -3,9 +3,11 @@
 // 外側クリックで閉じる, ContextMenu と同型の close契機). FR-111.
 
 
+import { useEffect, useRef, useState } from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { useModalKeydown } from '../a11y/focus-trap';
 import { EDIT_MODE } from '../state/session';
 import { COMMAND_ID, CommandRegistry } from './commands';
 import { MENU_KEY, STANDARD_MENUS } from './menu';
@@ -355,5 +357,62 @@ describe('MenuBar: F10 でメニューバーへ移る（B170）', () => {
     fireEvent.keyDown(file(), { key: 'Escape' });
     window.removeEventListener('keydown', behind);
     expect(behind).toHaveBeenCalledTimes(1);
+  });
+
+  // B1556: F10 で来て項目から開いた画面を閉じたら、F10 の前の所へ戻る（上段ボタンではない）。
+  it.each([
+    ['元の部品', true],
+    ['どこにも無い状態', false],
+  ])('項目から開いたダイアログを閉じたら%sへ戻る（B1556）', async (_label, fromOrigin) => {
+    function TestDialog(props: { readonly onClose: () => void }): JSX.Element {
+      const ref = useRef<HTMLDivElement | null>(null);
+      const onKeyDown = useModalKeydown(ref, props.onClose);
+      useEffect(() => {
+        ref.current?.focus();
+      }, []);
+      return (
+        <div data-testid="b1556-dialog" role="dialog" tabIndex={-1} ref={ref} onKeyDown={onKeyDown}>
+          <button type="button">中</button>
+        </div>
+      );
+    }
+    let hostRegistry: CommandRegistry | null = null;
+    function Host(): JSX.Element {
+      const [dialog, setDialog] = useState(false);
+      const [registry] = useState(() => new CommandRegistry());
+      hostRegistry = registry;
+      useEffect(() => {
+        registry.register(COMMAND_ID.FileNew, { run: () => setDialog(true) });
+      }, [registry]);
+      return (
+        <div>
+          <button type="button" data-testid="b1556-origin">
+            元
+          </button>
+          <MenuBar registry={registry} mode={EDIT_MODE.Edit} platform="other" />
+          {dialog ? <TestDialog onClose={() => setDialog(false)} /> : null}
+        </div>
+      );
+    }
+    render(<Host />);
+    const origin = screen.getByTestId('b1556-origin');
+    if (fromOrigin) origin.focus();
+    act(() => {
+      hostRegistry!.dispatch(COMMAND_ID.ViewFocusMenuBar);
+    });
+    expect(file()).toHaveFocus();
+    fireEvent.keyDown(file(), { key: 'ArrowDown' });
+    const item = screen
+      .getByTestId('menubar')
+      .querySelector<HTMLElement>(`[data-command="${COMMAND_ID.FileNew}"]`)!;
+    fireEvent.click(item);
+    const dialog = screen.getByTestId('b1556-dialog');
+    expect(dialog).toHaveFocus();
+    fireEvent.keyDown(dialog, { key: 'Escape' });
+    await act(async () => {
+      await Promise.resolve();
+    });
+    if (fromOrigin) expect(origin).toHaveFocus();
+    else expect(document.body).toHaveFocus();
   });
 });

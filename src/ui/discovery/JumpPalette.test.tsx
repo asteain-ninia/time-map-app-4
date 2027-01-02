@@ -3,12 +3,14 @@
 //
 //   npx vitest run src/ui/discovery/JumpPalette.test.tsx
 
-import { fireEvent, render, screen } from '@testing-library/react';
+import { useEffect, useRef, useState } from 'react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
 import { timePointYear } from '../../domain/time/time-point';
 import type { DomainRoot } from '../consistency-context';
 import { project } from '../fixtures-project';
+import { useModalKeydown } from '../a11y/focus-trap';
 import { CommandRegistry } from '../shell/commands';
 import { createSessionStore } from '../state/store';
 
@@ -89,5 +91,69 @@ describe('JumpPalette — Tab（B881）', () => {
     expect(close).toHaveFocus();
     expect(fireEvent.keyDown(close, { key: 'Tab' })).toBe(false);
     expect(input).toHaveFocus();
+  });
+});
+
+describe('JumpPalette — 年候補の先の確認画面（B1558）', () => {
+  it('年候補を選んだ先の確認画面を閉じたら、欄を開く前の部品へ戻る', async () => {
+    const store = createSessionStore<DomainRoot>({
+      initialDomain: project([]),
+      initial: { currentTime: timePointYear(1000) },
+    });
+    const registry = new CommandRegistry();
+    function Confirm(props: { readonly onClose: () => void }): JSX.Element {
+      const ref = useRef<HTMLDivElement | null>(null);
+      const onKeyDown = useModalKeydown(ref, props.onClose);
+      useEffect(() => {
+        ref.current?.focus();
+      }, []);
+      return (
+        <div data-testid="b1558-confirm" role="dialog" tabIndex={-1} ref={ref} onKeyDown={onKeyDown}>
+          <button type="button">中</button>
+        </div>
+      );
+    }
+    function Host(): JSX.Element {
+      const [palette, setPalette] = useState(false);
+      const [confirm, setConfirm] = useState(false);
+      return (
+        <div>
+          <button type="button" data-testid="b1558-origin" onClick={() => setPalette(true)}>
+            元
+          </button>
+          <JumpPalette
+            store={store}
+            registry={registry}
+            getRoot={() => store.getState().domain}
+            getTime={() => store.getState().currentTime}
+            open={palette}
+            onClose={() => {
+              setPalette(false);
+              // 未確定の入力があるときの確認画面の代わり。欄が閉じるのと同時に出る。
+              setConfirm(true);
+            }}
+          />
+          {confirm ? <Confirm onClose={() => setConfirm(false)} /> : null}
+        </div>
+      );
+    }
+    render(<Host />);
+    const origin = screen.getByTestId('b1558-origin');
+    origin.focus();
+    fireEvent.click(origin);
+    const input = screen.getByTestId('jump-palette-input');
+    fireEvent.change(input, { target: { value: '1500' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    const confirm = screen.getByTestId('b1558-confirm');
+    expect(confirm).toHaveFocus();
+    // 欄を閉じたときの戻し（マイクロタスク）を先に流す。確認画面に焦点があるので戻しは起きない。
+    await act(async () => {
+      await Promise.resolve();
+    });
+    fireEvent.keyDown(confirm, { key: 'Escape' });
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(origin).toHaveFocus();
   });
 });
