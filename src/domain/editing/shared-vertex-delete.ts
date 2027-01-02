@@ -74,15 +74,9 @@ function roleInFeature(feature: Feature, v: VertexId, store: VertexStore): RingR
   }
 }
 
-/** 地物の並びでの、頂点 `v` の役割を合わせたもの（1 つでも角なら角）。 */
-function roleInFeatures(features: readonly Feature[], v: VertexId, store: VertexStore): RingRole {
-  let role: RingRole = 'absent';
-  for (const f of features) {
-    const r = roleInFeature(f, v, store);
-    if (r === 'corner') return 'corner';
-    if (r === 'mid') role = 'mid';
-  }
-  return role;
+/** 地物の並びに、頂点 `v` を途中で引く地物があるか。角・端で引く地物が同居しても妨げない。 */
+function hasMidFeature(features: readonly Feature[], v: VertexId, store: VertexStore): boolean {
+  return features.some((f) => roleInFeature(f, v, store) === 'mid');
 }
 
 /** 地物から頂点 `v` を外す（引いていなければ同じ値）。途中で引く地物にだけ使う。 */
@@ -158,15 +152,14 @@ function dropFromSnapshot(snapshot: AnchorSnapshot, vertexIds: readonly VertexId
 }
 
 /**
- * 削除の前の記録 `before` の `at` の年に、頂点 `v` を参照する輪・線が 2 つ以上あり、その全部で
- * 両隣と一直線に並ぶか。
+ * 削除の前の記録 `before` の `at` の年に、頂点 `v` を両隣と一直線に並べて引く輪・線が
+ * 2 つ以上あるか。角・端で引く地物が同居しても、途中で引く地物からは消すので妨げない。
  */
 function sharedMidAt(before: readonly FeatureHistory[], v: VertexId, at: TimePoint, calendar: Calendar): boolean {
   const { features, store } = effectiveStateAt({ histories: before }, at, calendar);
   let citing = 0;
   for (const f of features) {
     const role = roleInFeature(f, v, store);
-    if (role === 'corner') return false;
     if (role === 'mid') {
       citing += f.kind === FEATURE_KIND.Leaf ? f.shape.rings.filter((r) => r.vertexIds.includes(v)).length : 1;
     }
@@ -204,17 +197,17 @@ function laterDropKeys(
       const { features, vertices } = entry.anchor.snapshot;
       const body = getVertex(vertices, v);
       if (body === undefined) return;
-      const role = roleInFeatures(features, v, vertices);
-      if (role === 'absent') return;
+      if (!features.some((f) => roleInFeature(f, v, vertices) !== 'absent')) return;
+      const mid = hasMidFeature(features, v, vertices);
       const end = effectiveEnd(series.entries, e, calendar);
       const span: Span = { key: entryKey(featureId, entry.start), start: entry.start, end };
       if (compare(entry.start, at, calendar) > 0) {
         if (!samePointAcrossSeam(body.coordinate, vertex.coordinate)) {
           if (stoppedAt === undefined || compare(entry.start, stoppedAt, calendar) < 0) stoppedAt = entry.start;
-        } else if (role === 'mid') {
+        } else if (mid) {
           waiting.push(span);
         }
-      } else if (role === 'mid' && (end === null || compare(at, end, calendar) < 0)) {
+      } else if (mid && (end === null || compare(at, end, calendar) < 0)) {
         dropped.push({ ...span, start: at });
       }
     });
