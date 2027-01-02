@@ -51,7 +51,7 @@ import { formatTimePoint } from '../timeline/time-display';
 import { type CommandRefusal, COMMAND_REFUSAL, COMMAND_ID, type CommandRegistry } from '../shell/commands';
 import { canEdit } from '../shell/permissions';
 import { compare as compareTimePoints } from '../../domain/time/normalized';
-import { deferredIntentStillCurrent, undoRedoIntentStillCurrent } from '../shell/deferred-intent';
+import { deferredIntentStillCurrent } from '../shell/deferred-intent';
 import { vanishesAt } from './draft-vanish-guard';
 import { activeHeldDrawingTarget, type HeldDrawingTarget } from '../shell/draft-selection';
 import { rejectionOfThrow } from '../rejection-of-throw';
@@ -141,6 +141,8 @@ export type HostIntervalCommitHandlers = IntervalCommitHandlers & {
 export interface HostAnchorIntervalDispatch extends AnchorIntervalEditDispatch {
   dispatchAnchorInterval(intent: ImmediateIntervalIntent, handlers: HostIntervalCommitHandlers): boolean;
   readonly intervalConfirmation?: Omit<ImpactConfirmDialogProps, 'onModalChange'> | null;
+  /** 出ている保存の確認を、答えずに閉じる。書類が差し替わったときに App が呼ぶ（B1548）。 */
+  closeIntervalConfirmation(): void;
 }
 
 export interface PropertyEditDispatchDeps {
@@ -690,6 +692,8 @@ export function useAnchorIntervalDispatch({
   const [intervalConfirmation, setIntervalConfirmation] = useState<Exclude<HostAnchorIntervalDispatch['intervalConfirmation'], undefined>>(null);
   // 確認を出しているか。答えた直後に次の確認を続けて出すので、描き直しを待つ state では持てない。
   const askingRef = useRef(false);
+  // 出ている確認を閉じる処理。書類の差し替えで外から閉じるときに使う（B1548）。
+  const closeAskingRef = useRef<(() => void) | null>(null);
   // 存続期間の編集を、確定の手続きに結び付ける。ほかの編集と同じく、より新しい年の重なりと、
   // 共有頂点の座標の食い違いを調べる。右サイドバーの存続期間の欄・「この年で終了する」・時間軸の
   // 右クリックが、全部ここを通る。
@@ -855,6 +859,7 @@ export function useAnchorIntervalDispatch({
   const anchorIntervalDispatch = useMemo<HostAnchorIntervalDispatch>(
     () => ({
       intervalConfirmation,
+      closeIntervalConfirmation: () => closeAskingRef.current?.(),
       dispatchAnchorInterval: (intent, handlers) => {
         // 歴史の錨を消すと入力に戻れなくなるなら、捨ててよいかを先に確認する。消す歴史の錨の
         // 存続期間に入力があるときと、見ている年に地物が存在しなくなるとき。影響の確認の後に行う。
@@ -908,15 +913,23 @@ export function useAnchorIntervalDispatch({
           view: Omit<ImpactConfirmDialogProps, 'onModalChange' | 'onConfirm' | 'onCancel'>,
           proceed: (choice?: string) => void,
         ): void => {
-          if (before.refuseEditDuringLoad() || !canEdit(before.mode) || askingRef.current) return;
+          // 読み込み中は確認を出さない。確認が要らない保存と同じく、断りの文を保存の列へ残す
+          // （B1547）。状態行の通知だけだと、読み込みの中止で消えてしまう。
+          if (before.refuseEditDuringLoad()) {
+            handlers.onRefused(refusalText(steps, APP_STRINGS.editRefusedDuringLoad));
+            return;
+          }
+          if (!canEdit(before.mode) || askingRef.current) return;
           const propertyDraft = propertyDraftStatus.readReplacementDraft();
           let answered = false;
           const close = (): void => {
             answered = true;
             askingRef.current = false;
+            closeAskingRef.current = null;
             setIntervalConfirmation(null);
           };
           askingRef.current = true;
+          closeAskingRef.current = close;
           setIntervalConfirmation({
             ...view,
             onCancel: close,
@@ -1050,7 +1063,9 @@ export function useAnchorIntervalDispatch({
       describeAnchorDelete: (intent, deletedStart) => {
         const before = store.getState();
         const root = before.domain;
-        const approvalStillCurrent = (): boolean => undoRedoIntentStillCurrent(
+        // 影響は開いたときに数えたもの。元に戻す・やり直しでなくても、記録・書類・年が
+        // 変わっていたら古い影響への承認では消さない（B1549）。
+        const approvalStillCurrent = (): boolean => deferredIntentStillCurrent(
           before, store.getState(), () => statusMessageStore.failure(PROPERTY_STRINGS.draftDiscardChangedContext), calendar,
         );
         const result = previewAnchorIntervalForRoot(root, intent);

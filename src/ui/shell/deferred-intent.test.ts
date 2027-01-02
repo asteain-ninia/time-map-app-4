@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear } from '../../domain/time/time-point';
-import { deferredIntentStillCurrent, undoRedoIntentStillCurrent } from './deferred-intent';
+import { deferredIntentStillCurrent } from './deferred-intent';
 
 const calendar = getCalendar('gregorian');
 const before = {
@@ -13,7 +13,7 @@ const before = {
   refuseEditDuringLoad: () => false,
 };
 
-describe('確認を開いた時点と確定直前の状況（B385）', () => {
+describe('確認を開いた時点と確定直前の状況（B385・B1549）', () => {
   it.each([
     { domain: {} },
     { projectLoadNonce: 2 },
@@ -50,28 +50,3 @@ describe('確認を開いた時点と確定直前の状況（B385）', () => {
   });
 });
 
-describe('B1324〜B1326: 履歴操作で古くなった影響確認', () => {
-  it('同じ履歴操作番号なら従来の入口の判断に任せる', () => {
-    const onChanged = vi.fn();
-    const refuseEditDuringLoad = vi.fn(() => false);
-    expect(undoRedoIntentStillCurrent(before, {
-      ...before, domain: {}, currentTime: timePointYear(1200), refuseEditDuringLoad,
-    }, onChanged, calendar)).toBe(true);
-    expect(onChanged).not.toHaveBeenCalled();
-    expect(refuseEditDuringLoad).not.toHaveBeenCalled();
-  });
-  it('UndoとRedoを続けて同じ根に戻っても、古い承認を断る', () => {
-    const onChanged = vi.fn();
-    expect(undoRedoIntentStillCurrent(before, { ...before, undoRedoNonce: 3 }, onChanged, calendar)).toBe(false);
-    expect(onChanged).toHaveBeenCalledOnce();
-  });
-  it('履歴操作後の読み込み中は既存の読み込み拒否を優先する', () => {
-    const onChanged = vi.fn();
-    const refuseEditDuringLoad = vi.fn(() => true);
-    expect(undoRedoIntentStillCurrent(before, {
-      ...before, undoRedoNonce: 2, refuseEditDuringLoad,
-    }, onChanged, calendar)).toBe(false);
-    expect(refuseEditDuringLoad).toHaveBeenCalledOnce();
-    expect(onChanged).not.toHaveBeenCalled();
-  });
-});

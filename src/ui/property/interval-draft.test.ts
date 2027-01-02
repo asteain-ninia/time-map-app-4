@@ -106,6 +106,33 @@ describe('readIntervalDraft', () => {
       .toBe(PROPERTY_TEXT.intervalStartNotBeforeEnd('800年'));
   });
 
+  it('B1546: 終了も一緒に変えたとき・終了だけのときも、隣の歴史の錨をまたぐ入力は欄の下で断る', () => {
+    const older = entryOf(200, 300, 'a0');
+    const entry = entryOf(500, 900);
+    const next = entryOf(900, 1500, 'a2');
+    const of = (patch: Partial<IntervalDraft>) =>
+      readIntervalDraft(fid, draftOf(entry, patch), entry, [older, entry, next], cal);
+    // 開始だけなら断る入力は、終了を一緒に変えても同じ文で断る。
+    for (const y of [900, 1000]) {
+      expect(of({ start: year(y), end: year(1200) })).toMatchObject({
+        startError: PROPERTY_TEXT.intervalStartCrossesNewer('900年'),
+        refusal: `${PROPERTY_STRINGS.intervalEditFailedPrefix}${PROPERTY_TEXT.intervalStartCrossesNewer('900年')}`,
+        intents: [],
+      });
+    }
+    expect(of({ start: year(200), end: year(800) }).startError)
+      .toBe(PROPERTY_TEXT.intervalStartCrossesOlder('200年'));
+    expect(of({ start: year(200), end: year(800) }).intents).toEqual([]);
+    // 終了だけ・両方とも、次の歴史の錨の開始を越える終了は終了の欄の下で断る。
+    for (const patch of [{ end: year(1000) }, { start: year(600), end: year(1000) }]) {
+      expect(of(patch)).toMatchObject({
+        endError: PROPERTY_TEXT.intervalEndBeyondNextEnd,
+        refusal: `${PROPERTY_STRINGS.intervalEditFailedPrefix}${PROPERTY_TEXT.intervalEndBeyondNextEnd}`,
+        intents: [],
+      });
+    }
+  });
+
   it('別の歴史の錨の下書きは読まない', () => {
     expect(readIntervalDraft(fid, draftOf(entryOf(1, 2, 'other')), entryOf(500, 900), [], cal).changed).toBe(false);
   });

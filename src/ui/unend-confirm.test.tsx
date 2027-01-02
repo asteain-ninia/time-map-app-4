@@ -9,6 +9,7 @@ import type { FeatureId } from '../domain/ids';
 import type { DomainProject } from '../domain/persistence/index';
 import { getCalendar } from '../domain/time/calendar';
 import { timePointYear } from '../domain/time/time-point';
+import type { LoadResponse } from '../shell/ipc/contract';
 
 import { previewAnchorIntervalForRoot } from './consistency-interval-binding';
 import { buildEmptyProject } from './file-ops/save-context';
@@ -18,6 +19,7 @@ import { featureByIdAt } from './live-lookup';
 import { ANCHOR_INTERVAL_OP, RESTORE_PARENT_CHOICE } from './property/contracts';
 import { PROPERTY_STRINGS } from './property/messages';
 import { buildUnendConfirmation } from './property/unend-confirm';
+import { APP_STRINGS } from './shell/strings';
 
 vi.mock('./state/store', async (load) =>
   (await import('./fixtures-store-capture')).captureStores(await load()),
@@ -175,6 +177,31 @@ describe('終わりを外す前の確認（復活裁定 3・4）', () => {
     const after = app.store.getState().domain;
     expect(featureByIdAt(after, timePointYear(1600), fid('a'))?.parentId).toBe(fid('p'));
     expect(featureByIdAt(after, timePointYear(1600), fid('p'))).toBeUndefined();
+  });
+
+  it('B1547: 読み込み中に確認が要る保存を押すと、右サイドバーに読み込み中の断りが残る', async () => {
+    const app = await mount(parentAbsentWorld());
+    await startEditing(app, 1100, 'a');
+    const before = app.store.getState().domain;
+    let finish: (response: LoadResponse) => void = () => {};
+    app.api.next = () => new Promise<LoadResponse>((resolve) => { finish = resolve; });
+    act(() => (document.activeElement as HTMLElement | null)?.blur());
+    await app.key('o', { ctrlKey: true, code: 'KeyO' });
+    await app.click('anchor-interval-end-anchor-a-0-clear');
+    await app.click('save-button');
+    expect(app.has('anchor-unend-impact')).toBe(false);
+    expect(app.text('save-message')).toContain(APP_STRINGS.editRefusedDuringLoad);
+    expect(app.store.getState().domain).toBe(before);
+    expect(app.has('anchor-interval-end-anchor-a-0-open')).toBe(true);
+
+    act(() => finish({ ok: false, reason: 'cancelled' }));
+    await app.flush();
+    // 読み込みが中止で終わっても、断りの文は右サイドバーに残る。
+    expect(app.text('save-message')).toContain(APP_STRINGS.editRefusedDuringLoad);
+    await app.click('save-button');
+    expect(app.has('anchor-unend-impact')).toBe(true);
+    await app.click('anchor-unend-impact-cancel');
+    expect(app.store.getState().domain).toBe(before);
   });
 
   it('後の記録の所属が違うと選択が出て、後の所属を選ぶと延ばした期間の所属が後の所属になる', async () => {

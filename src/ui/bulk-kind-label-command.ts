@@ -13,7 +13,7 @@ import type { TimePoint } from '../domain/time/time-point';
 import { type DomainRoot, calendar } from './consistency-context';
 
 /**
- * チェックを付けた地物へ、いま見ている年に同じ種別ラベルを付けるコマンド。何件でも
+ * チェックを付けた地物へ、指定した年に同じ種別ラベルを付けるコマンド。何件でも
  * 1 回の取り消しで戻る。
  *
  * 1 件ずつ、前の結果の根に重ねて適用する。集約地物の下位領域は親の系列に書かれるので、

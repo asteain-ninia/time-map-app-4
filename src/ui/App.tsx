@@ -1382,6 +1382,8 @@ export function App(): JSX.Element {
       setPendingVertexDelete(null);
       setPendingRailAnchorDelete(null);
       setPendingEndHere(null);
+      // 存続期間の保存確認も同じ。残すと前の書類の地物名と影響が出続ける（B1548）。
+      anchorIntervalDispatchRef.current?.closeIntervalConfirmation();
       closeBulkKindLabel();
     });
   }, [store, refreshUndoRedoEnabled, closeBulkKindLabel]);
