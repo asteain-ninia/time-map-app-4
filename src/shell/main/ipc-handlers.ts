@@ -71,7 +71,7 @@ export interface ReadFilePort {
   readFile: (path: string) => Promise<Uint8Array>;
   /** ファイルの大きさ。読む前に、大きすぎるものを断るために使う。 */
   statSize: (path: string) => Promise<number>;
-  /** 大きさと更新時刻。世代の地物の数を控えるときの鍵に使う。無ければ、大きさだけを使う。 */
+  /** 大きさと更新時刻。世代の地物の数を記録するときのキーに使う。無ければ、大きさだけを使う。 */
   statInfo?: ((path: string) => Promise<BackupFileStat>) | undefined;
 }
 
@@ -89,8 +89,8 @@ export interface PendingLoadEntry {
   readonly token: string;
   readonly path: string;
   /**
-   * 読み込みを頼んだ `webContents.id`。単体テストでは無いことがあり、そのときは `token` だけを
-   * 見る。
+   * 読み込みを要求した `webContents.id`。単体テストでは無いことがあり、そのときは `token` だけを
+   * 確認する。
    */
   readonly senderId?: number | undefined;
   /**
@@ -137,7 +137,7 @@ export interface BackupListingRef {
   set: (listing: ReadonlyMap<string, IssuedBackup>) => void;
 }
 
-/** 世代から開いた、元のファイル。保存できたときか、別のファイルを開いたときに消す。 */
+/** 世代から開いた元のファイル。保存できたときか、別のファイルを開いたときにクリアする。 */
 export interface RestoredSourceRef {
   get: () => string | undefined;
   set: (path: string | undefined) => void;
@@ -167,8 +167,8 @@ export interface IpcDeps {
    */
   readonly sourceCandidate: RestoredSourceRef;
   /** いま出している世代の一覧の基準ファイル。選び直しをキャンセルしたときに使う。 */
-  readonly listedBackupSource?: RestoredSourceRef | undefined;
-  /** 世代の地物数の覚え。キーは「パス・大きさ・更新時刻」。渡さなければ毎回読む。 */
+  readonly listedBackupSource: RestoredSourceRef;
+  /** 世代の地物数のメモ。キーは「パス・大きさ・更新時刻」。渡さなければ毎回読む。 */
   readonly backupFeatureMemo?: Map<string, number | null> | undefined;
   /** 自動保存の設定（間隔と世代数）をスケジューラへ適用する。 */
   readonly applyAutoSaveConfig: (config: AutoSaveConfig) => void;
@@ -180,11 +180,11 @@ export interface IpcDeps {
   readonly readAppPrefs: () => Promise<AppPrefs>;
   /** 書き込みの成否を返す。書き込めなかった設定値は有効にしない。 */
   readonly writeAppPrefs: (patch: Partial<AppPrefs>) => Promise<AppPrefsFileWriteResult>;
-  /** 閉じてよいかの答えを、終了の確認（`close-guard.ts`）へ渡す。形の検査は受け取る側で行う。 */
+  /** 閉じてよいかの判定を、終了の確認（`close-guard.ts`）へ渡す。形式の検査は受け取る側で行う。 */
   readonly acceptCloseVerdict: (payload: unknown, senderId: number) => void;
   /** ACK を、終了の確認へ渡す。`senderId` は送った `webContents.id`。 */
   readonly acceptCloseAck: (payload: unknown, senderId: number) => void;
-  /** このアプリのウィンドウからの呼び出しか。違えば、例外にせず、断る値を返す。 */
+  /** このアプリのウィンドウからの呼び出しか。違えば、例外にせず、拒否を示す値を返す。 */
   readonly isTrustedSender: (senderId: number) => boolean;
 }
 
@@ -222,7 +222,8 @@ export function validateSaveRequest(
     return refuse(SHELL_MAIN_STRINGS.baseMapTooLarge);
   }
   let totalBytes = req.baseMapImage.length;
-  // 書く文字列そのものの大きさを測る。JSON にできないもの（循環参照・`undefined`）は、ここで断る。
+  // 書き込む文字列そのもののサイズを測る。JSON にできないもの（循環参照・`undefined`）は、ここで
+  // 拒否する。
   let manifestJson: string;
   let manifestBytes: number;
   try {
@@ -240,7 +241,7 @@ export function validateSaveRequest(
   if (totalBytes > maxTotal) {
     return refuse(SHELL_MAIN_STRINGS.projectTooLarge);
   }
-  // 読み込み側と同じ Zod の検査を通す。二度と開けないファイルを書くより、ここで断る。
+  // 読み込み側と同じ Zod の検査を通す。二度と開けないファイルを書き込むより、ここで拒否する。
   if (!isParsed(parseManifest(req.manifest))) {
     return refuse(SHELL_MAIN_STRINGS.saveDataInvalid);
   }
@@ -335,7 +336,7 @@ async function runSave(
   const firstBackupFailed = firstBackup?.ok === false;
   if (firstBackupFailed) logBackupFailure(deps, SHELL_MAIN_STRINGS.logFirstBackupNotCreated, firstBackup.message);
   if (!result.ok) return saveWriteFailed(deps, result.error);
-  // 世代を作れなくても、保存は成功とする。理由は診断ログに残し、画面にも知らせる。
+  // 世代を作れなくても、保存は成功とする。理由は診断ログに残し、画面にも通知する。
   const { backup } = result;
   if (!backup.ok) {
     logBackupFailure(
@@ -436,8 +437,8 @@ function backupFromFileName(deps: IpcDeps, path: string): IssuedBackup | undefin
 }
 
 /**
- * どのファイルの世代を出すか。保存先、世代から開いた元のファイル、
- * {@link IpcDeps.sourceCandidate} の順に見る。
+ * どのファイルの世代を対象にするか。保存先、世代から開いた元のファイル、
+ * {@link IpcDeps.sourceCandidate} の順に確認する。
  */
 function backupBasisOf(deps: IpcDeps): string | undefined {
   return deps.currentPath.get() ?? deps.restoredSource.get() ?? deps.sourceCandidate.get();
@@ -493,13 +494,12 @@ export async function handleListBackups(
     } else {
       // キャンセルしたら変更しない（B1531）。いま出している一覧の基準ファイルがあれば、
       // 開いているファイルよりそちらを基準にする（世代が無いファイルの一覧でも同じ）。
-      const listed = deps.backupListing.get().values().next().value as IssuedBackup | undefined;
-      source = deps.listedBackupSource?.get() ?? listed?.sourcePath ?? source;
+      source = deps.listedBackupSource.get() ?? source;
     }
   }
   if (source === undefined) {
     deps.backupListing.set(new Map());
-    deps.listedBackupSource?.set(undefined);
+    deps.listedBackupSource.set(undefined);
     return { basis: 'none' };
   }
   const { dir, name } = deps.saveEnv.splitPath(source);
@@ -524,7 +524,7 @@ export async function handleListBackups(
     });
   }
   deps.backupListing.set(listing);
-  deps.listedBackupSource?.set(source);
+  deps.listedBackupSource.set(source);
   return { basis: 'file', sourceName: name, entries };
 }
 
@@ -542,10 +542,10 @@ export async function handleCountBackupFeatures(
   );
 }
 
-/** 「バックアップから開く」が終わった。表を空にし、世代をまた消せるようにする。 */
+/** 「バックアップから開く」が終わった。表を空にし、世代を再び削除できるようにする。 */
 export function handleEndBackupChoice(deps: IpcDeps): void {
   deps.backupListing.set(new Map());
-  deps.listedBackupSource?.set(undefined);
+  deps.listedBackupSource.set(undefined);
 }
 
 /** 世代の数だけを返す（設定の画面用）。ファイルの名前だけを見る。 */
@@ -677,7 +677,7 @@ export async function restoreAutoSaveConfig(deps: IpcDeps): Promise<AutoSaveConf
   return config;
 }
 
-/** 診断ログを 1 件書く。失敗しても無視する。記録の失敗で、新しいエラーを出さないため。 */
+/** 診断ログを 1 件書き込む。記録の失敗で新しいエラーを出さないため、失敗しても無視する。 */
 export async function handleAppendLog(
   deps: IpcDeps,
   record: DiagnosticLogRecord,
@@ -741,7 +741,7 @@ function touchesAutoSave(patch: unknown): boolean {
   );
 }
 
-/** 信用しない送信元からの書き込み要求に対する応答値である。何も書き込まない。 */
+/** 信頼できない送信元からの書き込み要求に対する応答値である。何も書き込まない。 */
 const REFUSED_PREFS_WRITE: AppPrefsWriteResult = {
   ok: false,
   prefs: DEFAULT_APP_PREFS,
@@ -758,7 +758,7 @@ export function registerIpcHandlers(deps: IpcDeps): void {
     trusted(event) ? handleSave(deps, req) : REFUSED) as (...args: never[]) => unknown);
   deps.registrar(IPC_CHANNEL.SaveAs, ((event: IpcSenderEvent, req: SaveRequest) =>
     trusted(event) ? handleSaveAs(deps, req) : REFUSED) as (...args: never[]) => unknown);
-  // 読み込みを頼んだウィンドウを控え、保存先にするときに同じかを調べる。
+  // 読み込みを要求したウィンドウを記録し、保存先にするときに同じウィンドウかを確認する。
   deps.registrar(IPC_CHANNEL.Load, ((event: IpcSenderEvent) =>
     trusted(event) ? handleLoad(deps, event.sender.id) : REFUSED) as (...args: never[]) => unknown);
   deps.registrar(IPC_CHANNEL.LoadDropped, ((event: IpcSenderEvent, p: unknown) =>
@@ -790,7 +790,7 @@ export function registerIpcHandlers(deps: IpcDeps): void {
     trusted(event) ? handleOpenBackup(deps, id, event.sender.id) : REFUSED) as (
     ...args: never[]
   ) => unknown);
-  // 地物数を後から数える、選ぶのを終える、件数を数える、新規作成で保存先を消す、の 4 つ。
+  // 地物数を後から数える、選択を終える、件数を数える、新規作成で保存先を消す、の 4 つ。
   deps.registrar(IPC_CHANNEL.CountBackupFeatures, ((event: IpcSenderEvent, id: unknown) =>
     trusted(event) ? handleCountBackupFeatures(deps, id) : null) as (...args: never[]) => unknown);
   deps.registrar(IPC_CHANNEL.EndBackupChoice, ((event: IpcSenderEvent) =>
