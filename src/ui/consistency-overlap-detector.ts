@@ -278,6 +278,12 @@ export function introducedOverlapsDetector(committedCache: TerminalShapeCache): 
         }
         previousTime = time;
         const involved = changedFeatureIdsAt(committed, resultState, time);
+        // 名前だけの編集など、形の変わった面が無い年では、全部の地物を組み立てない。
+        if (involved.size === 0) {
+          previous = { shapes: new Map(), involved, involvedBox: undefined, pairs: [], fresh: new Set() };
+          closeExcept(new Set(), time);
+          continue;
+        }
         yield { stage: 'detect', slice: sliceProgress, part: 'shapes' };
         const terminals = resultTerminals(time);
         yield { stage: 'detect', slice: sliceProgress, part: 'overlaps' };
@@ -407,7 +413,6 @@ function* overlapsAtSlice(
     for (const [id, shape] of shapes) if (previous.shapes.get(id) !== shape) changed.add(id);
     for (const id of previous.shapes.keys()) if (!shapes.has(id)) changed.add(id);
   }
-  if (involved.size === 0) return { shapes, involved, involvedBox: undefined, pairs: [], fresh: new Set() };
   let involvedBox: BBox | undefined;
   for (const id of involved) {
     const shape = shapes.get(id);
