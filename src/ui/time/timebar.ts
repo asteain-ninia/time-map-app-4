@@ -94,10 +94,11 @@ export function zoomView(
   const span = viewSpanDays(view);
   if (span <= 0) return view;
   const factor = Math.pow(ZOOM_STEP, notches);
-  const newSpan = Math.min(
-    MAX_VIEW_DAYS,
-    Math.max(MIN_VIEW_DAYS, Math.round(span * factor)),
-  );
+  const rounded = Math.round(span * factor);
+  // 幅が小さいと丸めても変わらない（1〜2日で縮小、3日で拡大）。そのときは1日だけ動かす。
+  const stepped =
+    rounded === span && notches !== 0 ? span + (notches > 0 ? 1 : -1) : rounded;
+  const newSpan = Math.min(MAX_VIEW_DAYS, Math.max(MIN_VIEW_DAYS, stepped));
 
   // 中心の時刻は、拡大しても同じ位置に残す。
   const focusTime = pixelToTime(focusPx, view, calendar);

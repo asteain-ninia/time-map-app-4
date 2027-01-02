@@ -396,6 +396,8 @@ export function createMountInput(options: MountInputOptions): MountInput {
 
   // ドラッグの間は、歴上点を変えさせない。設定の変更で範囲外になったときだけは止められないので、
   // 上の監視処理が取り消す。
+  // 引いている間に再生を始めさせないため、いま引いているかを調べる関数を渡す。
+  options.dragYearHostRef?.current?.registerEditPressProbe(() => dispatcher.holdsEditPress);
   const removeTimeGate = store.getState().addTimeChangeGate((time, source) => {
     if (source === TIME_CHANGE_SOURCE.RangeClamp || !dispatcher.holdsEditPress) return false;
     // 同じ歴上点への書き込みは変更とみなさない。
@@ -434,6 +436,7 @@ export function createMountInput(options: MountInputOptions): MountInput {
   }
 
   const dispose = (): void => {
+    options.dragYearHostRef?.current?.registerEditPressProbe(null);
     options.boardOpenedRef.current = null;
     if (options.loadStartedRef !== undefined) options.loadStartedRef.current = null;
     removeTimeGate();

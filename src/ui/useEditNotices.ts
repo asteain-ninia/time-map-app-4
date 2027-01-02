@@ -37,7 +37,7 @@ export function useDraftLossNotices(
       }),
     [store],
   );
-  const { dragYearHostRef, stopPlaybackRef } = useDragYearHost(
+  const { dragYearHostRef, stopPlaybackRef, refusePlaybackStartRef } = useDragYearHost(
     statusMessageStore, dragCancelledByLoadRef, rangeClampMovedToRef,
   );
   // 下書きを捨てたときの文。続けて選択を解除したときは、同じ文の後ろへ続ける。
@@ -179,6 +179,7 @@ export function useDraftLossNotices(
   return {
     dragYearHostRef,
     stopPlaybackRef,
+    refusePlaybackStartRef,
     operationResultRef,
     deleteResultRef,
     onToolDraftDiscarded,

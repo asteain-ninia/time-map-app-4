@@ -509,6 +509,7 @@ export function App(): JSX.Element {
   const {
     dragYearHostRef,
     stopPlaybackRef,
+    refusePlaybackStartRef,
     operationResultRef,
     deleteResultRef,
     onToolDraftDiscarded,
@@ -1801,6 +1802,7 @@ export function App(): JSX.Element {
                変わる。閉じても自動では再開しない。 */
             modalOpen={modalOwnsKeyboard}
             stopPlaybackRef={stopPlaybackRef}
+            refusePlaybackStartRef={refusePlaybackStartRef}
             moveTimeRef={moveTimeRef}
             // レールの右クリックメニュー。開閉はキーボードの制御へ伝え、中身は既存の経路へ渡す。
             onMenuOpenChange={setRailMenuOpen}

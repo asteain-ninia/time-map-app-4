@@ -14,11 +14,24 @@ export function useDragYearHost(
 ): {
   readonly dragYearHostRef: MutableRefObject<DragYearHost | null>;
   readonly stopPlaybackRef: MutableRefObject<(() => boolean) | null>;
+  /** 引いている間なら知らせを出して真を返す。再生を始める前に時間軸が呼ぶ。 */
+  readonly refusePlaybackStartRef: MutableRefObject<(() => boolean) | null>;
 } {
   const dragYearHostRef = useRef<DragYearHost | null>(null);
   const stopPlaybackRef = useRef<(() => boolean) | null>(null);
+  const refusePlaybackStartRef = useRef<(() => boolean) | null>(null);
+  const editPressProbeRef = useRef<(() => boolean) | null>(null);
+
+  refusePlaybackStartRef.current = () => {
+    if (editPressProbeRef.current?.() !== true) return false;
+    statusMessageStore.notice(APP_STRINGS.dragStoppedPlayback);
+    return true;
+  };
 
   dragYearHostRef.current = {
+    registerEditPressProbe: (probe) => {
+      editPressProbeRef.current = probe;
+    },
     pressBegan: () => {
       if (stopPlaybackRef.current?.() === true) {
         statusMessageStore.notice(APP_STRINGS.dragStoppedPlayback);
@@ -76,5 +89,5 @@ export function useDragYearHost(
       }
     },
   };
-  return { dragYearHostRef, stopPlaybackRef };
+  return { dragYearHostRef, stopPlaybackRef, refusePlaybackStartRef };
 }

@@ -100,6 +100,20 @@ describe('zoomView (FR-60: ホイールでズーム)', () => {
     expect(v.max as number).toBeGreaterThan(v.min as number);
   });
 
+  it('B1538: 表示幅が1〜2日のときも縮小でき、3日から拡大して下限へ届く', () => {
+    const spanView = (days: number) => ({
+      min: 0 as never,
+      max: days as never,
+      pixelLength: 1000,
+    });
+    expect(viewSpanDays(zoomView(spanView(1), 1, 500, cal))).toBe(2);
+    expect(viewSpanDays(zoomView(spanView(2), 1, 500, cal))).toBe(3);
+    expect(viewSpanDays(zoomView(spanView(3), -1, 500, cal))).toBe(2);
+    expect(viewSpanDays(zoomView(spanView(2), -1, 500, cal))).toBe(1);
+    // 下限ではそれ以上拡大しない。
+    expect(viewSpanDays(zoomView(spanView(1), -1, 500, cal))).toBe(1);
+  });
+
   it('leaves an in-range zoom-out unchanged by the clamp (normal operation)', () => {
     const v = view(2000, 2010, 1000);
     const outView = zoomView(v, 1, 500, cal);

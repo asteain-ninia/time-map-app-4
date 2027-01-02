@@ -28,6 +28,20 @@ it('地図と時間軸が同じ参照を保ち、ドラッグ中に再生を始�
   expect(status.get()?.text).toBe(APP_STRINGS.dragStoppedPlayback);
 });
 
+it('B1540: 引いている間は再生の開始を断って知らせ、引いていなければ断らない', () => {
+  const status = new StatusMessageStore();
+  const { result } = renderHook(() => useDragYearHost(status, { current: false }, { current: null }));
+  const { dragYearHostRef, refusePlaybackStartRef } = result.current;
+  expect(refusePlaybackStartRef.current?.()).toBe(false);
+  dragYearHostRef.current?.registerEditPressProbe(() => true);
+  expect(refusePlaybackStartRef.current?.()).toBe(true);
+  expect(status.get()?.text).toBe(APP_STRINGS.dragStoppedPlayback);
+  dragYearHostRef.current?.registerEditPressProbe(() => false);
+  expect(refusePlaybackStartRef.current?.()).toBe(false);
+  dragYearHostRef.current?.registerEditPressProbe(null);
+  expect(refusePlaybackStartRef.current?.()).toBe(false);
+});
+
 it('記録の変更では結果に続けて中止を知らせ、読み込みでは反映用の印を残す', async () => {
   const status = new StatusMessageStore();
   const cancelled = { current: false };

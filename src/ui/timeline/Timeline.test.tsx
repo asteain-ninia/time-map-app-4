@@ -712,3 +712,26 @@ it('B1297: レールの「月日」で全角の月と日を共通の読み方へ
   fireEvent.click(screen.getByRole('button',{name:RAIL_STRINGS.jumpLabel}));
   expect(s.getState().currentTime).toEqual(timePointYearMonthDay(1200,2,29));
 });
+
+describe('B1540: 頂点や面を引いている間は再生を始めない', () => {
+  it('ボタンでも Space（コマンド）でも始めず、引いていなければ始める', () => {
+    const s = store();
+    const registry = new CommandRegistry();
+    let dragging = true;
+    const refusePlaybackStartRef = { current: () => dragging };
+    render(
+      <Timeline store={s} registry={registry} refusePlaybackStartRef={refusePlaybackStartRef} />,
+    );
+    const playButton = () => screen.getByRole('button', { name: RAIL_STRINGS.playLabel });
+    fireEvent.click(playButton());
+    expect(playButton()).toHaveAttribute('aria-pressed', 'false');
+    act(() => registry.dispatch(COMMAND_ID.TimeTogglePlay));
+    expect(playButton()).toHaveAttribute('aria-pressed', 'false');
+    dragging = false;
+    fireEvent.click(playButton());
+    expect(screen.getByRole('button', { name: RAIL_STRINGS.pauseLabel })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+  });
+});

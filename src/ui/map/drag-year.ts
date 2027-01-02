@@ -31,6 +31,11 @@ export type DragCancelCause = (typeof DRAG_CANCEL_CAUSE)[keyof typeof DRAG_CANCE
 export interface DragYearHost {
   /** 頂点・辺・面情報を掴んだ。再生中なら再生を停止する。 */
   pressBegan(): void;
+  /**
+   * いま頂点や面を引いているかを調べる関数を登録する（地図の入力が登録し、後始末で外す）。
+   * 引いている間に再生を始めようとしたら、始めずに知らせるために使う。
+   */
+  registerEditPressProbe(probe: (() => boolean) | null): void;
   /** ドラッグ中に表示年を動かす操作が来たため、変更を停止した。 */
   timeMoveRefused(source: TimeChangeSource): void;
   /** ドラッグ中の操作を記録せずに取り消した。`time` は現在の表示年。 */
