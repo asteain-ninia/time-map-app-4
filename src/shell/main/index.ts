@@ -209,7 +209,7 @@ function logCloseGuard(message: string): void {
   });
 }
 
-/** メインプロセス側の記録を診断ログに書く。書けなくても、ほかの動作に影響させない。 */
+/** メインプロセスの側の記録を、診断ログに書く。書けなくても、ほかの動きに影響させない。 */
 function writeMainDiagnostic(record: DiagnosticLogRecord): void {
   const env = diagnosticLogEnv;
   if (env === undefined) return;
@@ -378,11 +378,13 @@ let issuedBackups: ReadonlyMap<string, IssuedBackup> = new Map();
 let restoredSourcePath: string | undefined;
 /** 世代一覧の対象候補となるファイル（開けなかったもの、または画面で選んだもの）と、数えた地物数の控え。 */
 let backupSourceCandidate: string | undefined;
+/** いま出している世代の一覧の基準ファイル。 */
+let listedBackupSourcePath: string | undefined;
 const backupFeatureMemo = new Map<string, number | null>();
 
-/** 診断ログの書き込み先。`wireIpc` が起動時に設定する。設定されるまでは、ファイルに書かない。 */
+/** 診断ログの書き込み先。`wireIpc` が起動のときに入れる。入るまでは、ファイルに書かない。 */
 let diagnosticLogEnv: DiagnosticLogEnv | undefined;
-// IPC の設定書き込みの単一のキュー。ウィンドウが消えた後も、実際のアプリ終了まで主が保持する。
+// IPCの設定書き込みの唯一の列。ウィンドウが消えた後も、実際のアプリ終了まで主が保持する。
 let appPrefsWriter: SerialAppPrefsWriter | undefined;
 let prefsQuitPhase: 'idle' | 'waiting' | 'released' = 'idle';
 
@@ -423,7 +425,7 @@ function buildDiagnosticLogEnv(): DiagnosticLogEnv {
   };
 }
 
-/** 起動途中では IPC やログの接続が済んでいないこともある。記録と通知を試みたあと終了する。 */
+/** 起動途中では IPC やログの接続が済んでいないこともある。記録と知らせを試みたあと終了する。 */
 async function finishFailedStartup(error: unknown): Promise<void> {
   try {
     const cause = (error instanceof Error ? error.stack : undefined) ?? errorText(error);
@@ -461,8 +463,8 @@ function wireIpc(): void {
     },
   };
 
-  // トークンは推測できない値にする。`LoadResponse.commitToken` を受け取った画面だけが、保存先を
-  // 変えられる。
+  // 印は推測できない値にする。`LoadResponse.commitToken` を受け取った画面だけが、
+  // 保存先を変えられる。
   const pendingLoadPath: PendingLoadPathRef = {
     get: () => pendingLoadPathEntry,
     set: (entry) => {
@@ -488,7 +490,7 @@ function wireIpc(): void {
   appPrefsWriter = writeAppPrefsInOrder;
   const logEnv = diagnosticLogEnv;
   installProcessErrorLog(process, writeMainDiagnostic, Date.now);
-  // 画面を出さない実行（E2E）では、通知ウィンドウも出さず、標準エラー出力に書く。
+  // 画面を出さない実行（E2E）では、知らせのウィンドウも出さず、標準エラー出力に書く。
   if (isHeadlessRun(HEADLESS_FLAGS)) {
     process.on('uncaughtException', (error) => console.error(error));
   } else {
@@ -496,7 +498,7 @@ function wireIpc(): void {
   }
   void pruneDiagnosticLogs(logEnv);
 
-  // 自動保存の時刻が来たら、画面側に保存を依頼する。中身は画面側が保持している。
+  // 自動保存の時刻が来たら、画面に保存を頼む。中身は画面の側が持っている。
   const scheduler = createAutoSaveScheduler(() => {
     const target = BrowserWindow.getAllWindows()[0];
     if (target !== undefined) {
@@ -540,7 +542,7 @@ function wireIpc(): void {
 
   const deps: IpcDeps = {
     registrar: (channel, handler) => {
-      // 契約の関数の型と Electron の型は一致しないが、呼び出し方は同じなので、ここで型変換する。
+      // 契約の関数の型と Electron の型は合わないが、呼び方は同じなので、ここで変換する。
       ipcMain.handle(channel, handler as Parameters<typeof ipcMain.handle>[1]);
     },
     // 親のウィンドウを渡し、閉じるまで地図を操作できないようにする。
@@ -589,6 +591,12 @@ function wireIpc(): void {
       get: () => backupSourceCandidate,
       set: (path) => {
         backupSourceCandidate = path;
+      },
+    },
+    listedBackupSource: {
+      get: () => listedBackupSourcePath,
+      set: (path) => {
+        listedBackupSourcePath = path;
       },
     },
     backupFeatureMemo,
@@ -686,7 +694,7 @@ app.on('will-quit', (event) => {
 });
 
 app.on('window-all-closed', () => {
-  // ウィンドウは、確認で許可されない限り閉じない。ここで終了しても、確認は省かない。
+  // ウィンドウは、確認で許されないと閉じない。ここで終了しても、確認は飛ばさない。
   if (process.platform !== 'darwin') {
     app.quit();
   }
