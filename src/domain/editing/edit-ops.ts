@@ -170,7 +170,7 @@ function leafReshaped(feature: LeafFeature, shape: Shape): FeatureEditResult {
 }
 
 /**
- * `before` にあって `after` に無い輪の全部。1 つの頂点の削除で、穴と中の飛び地が一緒に
+ * `before` にあって `after` に無いすべての輪。1 つの頂点の削除で、穴と中の飛び地が一緒に
  * 消えることがある。
  */
 function ringsDroppedFrom(before: Shape, after: Shape): RingId[] {

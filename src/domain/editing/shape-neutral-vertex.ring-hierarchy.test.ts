@@ -105,7 +105,7 @@ describe('領土リングを壊す錨には頂点を入れない（B383）', () 
           f.kind === FEATURE_KIND.Leaf &&
           f.shape.rings.some((ring) => ring.vertexIds.includes(asVertexId('m'))),
       );
-    // 操作した年と前の年は縫い、壊れる 1500 年の穴には入れない（その年は T 字が残る）。
+    // 操作した年とより古い年は縫い、壊れる 1500 年の穴には入れない（その年は T 字が残る）。
     expect(cites(r.histories[0]!, 0)).toBe(true);
     expect(cites(r.histories[0]!, 1)).toBe(false);
     expect(cites(r.histories[1]!, 0)).toBe(true);

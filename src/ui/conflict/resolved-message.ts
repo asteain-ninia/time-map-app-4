@@ -1,4 +1,4 @@
-// 重なりを解消した後に、状態行へ出す文。どの重なりを片付けたかを言う。
+// 重なりを解消した後に、状態行へ表示する文。どの重なりを解消したかを示す。
 
 import type { Conflict } from '../../domain/consistency/index';
 import type { FeatureId } from '../../domain/ids';

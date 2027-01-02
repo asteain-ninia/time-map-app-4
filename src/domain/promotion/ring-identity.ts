@@ -48,8 +48,8 @@ export interface PriorRing {
   /** 使っている頂点の座標のキー。世界の全部を囲む外周なら {@link WHOLE_WORLD_KEY} だけ。 */
   readonly keys: ReadonlySet<string>;
   /**
-   * ほかの年の輪なら、その輪が囲む所（読めなければ undefined）。囲む所が重なる輪だけが、
-   * id を引き継ぐ。
+   * ほかの年の輪なら、その輪が囲む範囲（読めなければ undefined）。囲む範囲が重なる輪だけが、id を
+   * 引き継ぐ。
    */
   readonly otherYear?: { readonly circling: boolean; readonly inside: () => Land | undefined };
   /** 先に当てる順（小さいほうが先。無ければ 0）。{@link ringsInOrder} が書く。 */
@@ -75,7 +75,7 @@ export interface RingsAt {
 }
 
 /**
- * 記録の輪 `ring` が囲む所。穴なら、その中。一周の輪は、内側の極までを含む。読めなければ
+ * 記録の輪 `ring` が囲む範囲。穴なら、その中。一周の輪は、内側の極までを含む。読めなければ
  * undefined。
  */
 export const insideOfRing = ({ id, vertexIds, circlingSide }: Ring, vertices: ReadonlyMap<VertexId, Vertex>): Land | undefined =>
@@ -140,8 +140,8 @@ const enclosesSameLand = (ring: RawRing, other: Land | undefined): boolean =>
   other !== undefined && landsShareLand(insideOf(ring), other);
 
 /**
- * 組み直した輪 `raws` に、組み直す前の輪 `prior` の id を引き継ぐ。親子に組む前に呼ぶ。
- * 並び順は変えない。
+ * 組み直した輪 `raws` に、組み直す前の輪 `prior` の id を引き継ぐ。親子関係を組む前に呼ぶ。並び順は
+ * 変えない。
  */
 export function keepRingIds(raws: readonly RawRing[], prior: readonly PriorRing[]): readonly RawRing[] {
   const priorAt = new Map<string, number[]>();

@@ -37,7 +37,7 @@ function scrollNeed(area: ScrollBox, box: ScrollBox, visibility: ScrollVisibilit
     if (visibility === 'whole') throw new Error('見せる物が巻く欄より高いため、全体を一度には見せられない');
     const middle = box.y + box.height / 2;
     const inset = Math.min(margin, area.height / 4);
-    // 欄の中心に来る方向へ巻く。中心が内側なら、見切れた上下を無理に追いかけない。
+    // 欄の中心に来る方向へスクロールする。中心が内側なら、見切れた上下は無理に追わない。
     if (middle >= area.y + inset && middle <= bottom - inset) return 0;
     return middle - (area.y + area.height / 2);
   }

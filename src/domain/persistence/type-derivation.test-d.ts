@@ -1,4 +1,4 @@
-// 保存する値の型が、地物を作る関数の値と合うことを確かめる。実行はせず、`tsc` の誤りで分かる。
+// 保存する値の型が、地物を作る関数の値と合うことを確かめる。実行はせず、`tsc` のエラーで検出する。
 
 import { createBasicAttributes, createColorInfo, pointLineColorOf } from '../attributes';
 import { createCoordinate } from '../coordinate';

@@ -24,7 +24,7 @@ import { citedVertices, createOwnerSelectionCorrespondence } from './selection-b
 export function createLiveExistenceResolver(
   getRoot: () => DomainProject,
 ): ExistenceResolver {
-  // 根ごとにキャッシュを分ける。取り消しの履歴から外れた根の分は、回収される。
+  // ルートごとにキャッシュを分ける。取り消しの履歴から外れたルート分は回収される。
   type RootMemo = {
     readonly markedOwners: ReadonlySet<FeatureId>;
     readonly byOwner: Map<FeatureId, ReturnType<typeof createOwnerSelectionCorrespondence>>;

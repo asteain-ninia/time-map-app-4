@@ -59,7 +59,7 @@ export function edgeHit(
 
 export const EMPTY_HIT: HitResult = { kind: HIT_KIND.Empty };
 
-/** 頂点を持つ地物を引く口。引けなければ `null` を返し、選択の分類は「不明」になる。 */
+/** 頂点を持つ地物を引くインタフェース。引けなければ `null` を返し、選択の分類は「不明」になる。 */
 export interface VertexOwnerLookup {
   ownerOf(vertexId: VertexId): FeatureId | null;
   /** 共有頂点も含め、全頂点を持つ地物がちょうど1件なら返す。無いか複数なら null。 */

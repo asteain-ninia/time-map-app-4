@@ -110,7 +110,8 @@ export function withCrossingsOnEdges(
     const rings = f.shape.rings.map((ring) => {
       let next = ring;
       for (const v of crossings) {
-        // 1〜2 点で世界を一周する輪へ入れるには割る点の採番が要る。ここでは入れず、確定が入れる。
+        // 1〜2 点で世界を一周する輪へ入れるには分割点の採番が必要になる。ここでは入れず、確定処理で
+        // 入れる。
         const i = wayOfShortRingEdge(next, 0, store) === undefined ? midEdgeIndexOnRing(v.coordinate, next, store) : -1;
         if (i >= 0) next = { ...next, vertexIds: [...next.vertexIds.slice(0, i + 1), v.id, ...next.vertexIds.slice(i + 1)] };
       }
@@ -241,7 +242,7 @@ function findCrossing(
   }
   const elsewhere = [...minted].filter((id) => !ddCited.has(id));
   if (dd.parentId !== undefined && (elsewhere.length > 0 || (released !== undefined && released.vertices.length > 0))) {
-    // 下位領域が引いている頂点の集合を 1 度だけ作る（頂点ごとに全部の輪を探さない）。
+    // 下位領域が参照している頂点の集合を 1 度だけ作る（頂点ごとにすべての輪を探さない）。
     const siblings = new Set(descendantIds(buildForest(features), dd.parentId));
     const citedBySiblings = (except: FeatureId | undefined): ReadonlySet<VertexId> => {
       const out = new Set<VertexId>();
@@ -351,7 +352,7 @@ export function shareCornersOnBorder<P extends Pick<DomainProject, 'histories' |
 
 const NONE_TRIED: ReadonlySet<string> = new Set();
 
-/** `history` の持ち主が面情報として載っている歴史の錨と、その実際に効く区間。 */
+/** `history` の持ち主が面情報として載っている歴史の錨と、その実際に有効な区間。 */
 function leafRecordsOf(history: FeatureHistory, calendar: Calendar): readonly (StoredFace & { readonly span: TimeInterval })[] {
   const { entries } = history.series;
   return entries.flatMap((entry, i) => {

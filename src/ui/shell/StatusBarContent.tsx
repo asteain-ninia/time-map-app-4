@@ -30,7 +30,7 @@ export interface StatusBarContentProps<S> {
   readonly undo: UndoStatus;
   /** 最後に保存できた時刻（ミリ秒）。null はまだ保存していない。 */
   readonly lastSavedAtMs: number | null;
-  /** 自動保存がファイルへ書ける状態か。false は、保存先が未確定か、開いてからまだ保存できていない。 */
+  /** 自動保存がファイルへ書き込める状態か。false の場合は、保存先が未確定か、開いてからまだ保存できていない。 */
   readonly autoSaveArmed?: boolean;
   /** 直前の自動保存で書けなかった理由。null または省略は成功。 */
   readonly autoSaveFailure?: string | null;
@@ -111,7 +111,7 @@ function lastSavedText(lastSavedAtMs: number | null): string {
     : `${STATUS_STRINGS.lastSavedPrefix}${formatClock(lastSavedAtMs)}`;
 }
 
-/** 自動保存が待機中・書けなかったときに、同じ枠に続ける断り書き。無ければ空文字。 */
+/** 自動保存が待機中、または書き込めなかったときに、同じ枠に続けて表示する注記。無ければ空文字。 */
 function autoSaveNote(autoSaveArmed: boolean, autoSaveFailed: boolean): string {
   const hold = autoSaveArmed ? '' : STATUS_STRINGS.autoSaveHold;
   const failed = autoSaveFailed ? STATUS_STRINGS.autoSaveFailed : '';

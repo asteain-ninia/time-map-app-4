@@ -21,14 +21,14 @@ export const VERTEX_CANDIDATE_MAX_HEIGHT = 240;
 /** クリックした位置からのずらし（px）。 */
 export const VERTEX_CANDIDATE_OFFSET = 8;
 
-/** 閉じる契機の鍵。一覧の中身が変わっただけでは閉じないよう、固定値にする。 */
+/** 閉じる判定に使うキー。一覧の中身が変わっただけでは閉じないよう、固定値にする。 */
 const CLOSE_KEY = 'vertex-candidates';
 
 export interface VertexCandidateListProps {
   readonly store: VertexCandidateStore;
   /**
-   * 候補を 1 つ選択したときに呼ばれ、その頂点を選択状態にする。`shiftBase` は、Shift を押して出した
-   * 一覧のときの、押す前の頂点の選択。
+   * 候補を 1 つ選択したときに呼ばれ、その頂点を選択状態にする。`shiftBase` は、Shift を押して一覧を
+   * 出したときの、押す前の頂点の選択状態。
    */
   readonly onPick: (featureId: FeatureId, vertexId: VertexId, shiftBase?: VertexSelectionView) => void;
   /** 開閉の通知。閉じたときとアンマウントのときは、必ず false が届く。 */

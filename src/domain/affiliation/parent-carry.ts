@@ -208,7 +208,7 @@ interface ParentTimeline {
   readonly parent: readonly (FeatureId | undefined)[];
 }
 
-/** 区間の索引 1 式ごとの親の移り変わりの覚え（同じ記録で判定を繰り返す側が作り直さない）。 */
+/** 区間の索引 1 式ごとの親の移り変わりのキャッシュ（同じ記録で判定を繰り返す側が作り直さないためのもの）。 */
 const timelinesByIndex = new WeakMap<ExistenceIndex, Map<FeatureId, ParentTimeline>>();
 
 function parentTimelineOf(index: ExistenceIndex, featureId: FeatureId): ParentTimeline {
@@ -299,7 +299,7 @@ function recordedParentAt(timeline: ParentTimeline, at: Normalized): FeatureId |
   return lo === 0 ? undefined : timeline.parent[lo - 1];
 }
 
-/** 所属の輪の検査は記録をたどる。輪を作った結果、集約地物が存在しなくなる場合も断る。 */
+/** 所属の循環の検査では記録をたどる。循環を作った結果、集約地物が存在しなくなる場合も拒否する。 */
 function isUnderAt(
   timelines: ReadonlyMap<FeatureId, ParentTimeline>,
   featureId: FeatureId,
@@ -316,7 +316,7 @@ function isUnderAt(
   return false;
 }
 
-/** 全部の系列の記録の始まり（古い順で、同じ日は最初の 1 つにまとめる）と、その暦の日。 */
+/** すべての系列の記録の始まり（古い順で、同じ日は最初の 1 つにまとめる）と、その暦の日。 */
 interface SortedStarts {
   readonly points: readonly TimePoint[];
   readonly days: readonly Normalized[];
@@ -387,7 +387,7 @@ export function firstTimeUnder(
       }
     }
   }
-  // たどる地物の上位領域が変わる日。隣り合う 2 つの日の間では、下にあるかも変わらない。
+  // たどる地物の上位領域が変わる日。隣り合う 2 つの日の間では、下にあるかどうかも変わらない。
   const boundaries = [...new Set([...timelines.values()].flatMap((t) => t.from))]
     .sort(compareNormalized);
   /** `day` 以前の、変わる日の数。同じ数なら答えも同じ。 */
@@ -520,7 +520,8 @@ export function planParentCarry(
       const unchanged =
         !choseTopLevel &&
         (parentId === oldParentId ||
-          // 移す前の上位領域がその年に存在しないので最上位の記録は、所属の続きとみなす。
+          // 移す前の上位領域がその年に存在しないために最上位となっている記録は、所属の
+          // 続きとみなす。
           (parentId === undefined &&
             oldParentId !== undefined &&
             !insideAny(entry.start, existenceIntervals(existence, oldParentId), calendar)));
@@ -654,7 +655,7 @@ export function createdAggregateEndsAt(
 
 /** 上位領域が存在しなくなる年と、また現れる年（{@link upcomingParentAbsence}）。 */
 export interface ParentAbsence {
-  /** 上位領域が存在しなくなる最初の年。その年も指している地物は、最上位と読む。 */
+  /** 上位領域が存在しなくなる最初の年。その年も指している地物は、最上位と解釈する。 */
   readonly from: TimePoint;
   /**
    * 上位領域がまた現れる年。その年もこの上位領域を指す地物は、下位領域とみなす。現れなければ null。

@@ -61,9 +61,9 @@ import type {
 /** 確定が重なりで止まっている間に持つ状態。 */
 interface PausedConflict {
   readonly pending: ConflictsPendingResult<DomainRoot>;
-  /** ［適用］を区切って進める口。進んでいる間も［キャンセル］と Esc で取りやめられる。 */
+  /** ［適用］を区切って進める関数。処理中も［キャンセル］と Esc で取りやめられる。 */
   readonly applyResolutionsWithProgress: ApplyResolutionsWithProgress<DomainRoot>;
-  /** 適用を押した時点で基準を捕捉し、その後の変化だけを古い扱いにする口。 */
+  /** 適用を押した時点で基準を捕捉し、それ以降の変化だけを古い扱いにする関数。 */
   readonly captureCurrent: () => () => boolean;
   /**
    * いま使っているツールの確定で止まっているか。ツールなら、パネルが閉じたら選び直して、止まった
@@ -85,7 +85,7 @@ interface PausedConflict {
    * 数えない。
    */
   readonly mergedAwayIds?: readonly FeatureId[];
-  /** 存続期間の編集で編集した地物。どの年にも存在しなくなったときの文で、理由を言わない。 */
+  /** 存続期間の編集で編集した地物。どの年にも存在しなくなったときのメッセージでは、理由を表示しない。 */
   readonly editedFeatureId?: FeatureId;
   /**
    * 解決して確定したときに、解決の文の前に付ける文。省略すると `done`（「分割を
@@ -130,7 +130,7 @@ interface PausedConflict {
   /** その追加で両極を結ぶ広い側の輪をつないだか。 */
   readonly poleSpanJoined?: true;
   readonly croppedIn?: FeatureId;
-  /** 追加・分割・穴あけ・結合で新しくできる地物。解決した後、どの年にも無ければ結果の文で言う。 */
+  /** 追加・分割・穴あけ・結合で新しくできる地物。解決した後、どの年にも無ければ結果のメッセージに含める。 */
   readonly createdIds?: readonly FeatureId[];
 }
 
@@ -262,7 +262,7 @@ export interface ConflictHandlers {
   /** `answered` は、確定までに残す地物を選んだ全部の組（2 回目からの質問で答えた組も入る）。 */
   readonly onConflictCommitted: (result: ProcessResult<DomainRoot>, answered: readonly Conflict[]) => void;
   readonly onConflictCancel: () => void;
-  /** 選んだ結果で、どの年にも存在しなくなる上位領域の文（記録する前の確認に出す）。 */
+  /** 選んだ結果、どの年にも存在しなくなる上位領域のメッセージ（記録する前の確認に出す）。 */
   readonly goneByResolution: (result: ProcessResult<DomainRoot>) => readonly string[];
 }
 
@@ -451,7 +451,7 @@ export function useConflictHandlers({
           ? {
               preference: { featureId: fid },
               ...(endsJoined ? { endsJoinedIn: fid } : {}),
-              // より新しい年の歴史の錨へは反映しないことを、直接の確定と同じ文で言う。
+              // より新しい年の歴史の錨へは反映しないことを、直接の確定と同じ文で表示する。
               resolvedNote: (after: DomainRoot, done: string) =>
                 done + ringEditNotInNewerText(before, after, fid, proposal.anchorTime),
             }
@@ -508,7 +508,7 @@ export function useConflictHandlers({
       const conflictAt = conflictState?.anchorTime ?? store.getState().currentTime;
       // 追加なら、上位領域を整えられなかったかを確かめる。
       const addedId = conflictState?.addedFeatureId;
-      // 共有解除の吸着の抑えも新しい番号へ付け替える（直接の確定と同じ順で、記録の前に）。
+      // 共有解除時の吸着の抑止も新しい番号へ付け替える（直接の確定と同じ順で、記録の前に）。
       const movedRenames = conflictState?.movedVertexRenames;
       if (result.status === PROCESS_STATUS.Committed && movedRenames !== undefined && movedRenames.size > 0) {
         const s = store.getState();

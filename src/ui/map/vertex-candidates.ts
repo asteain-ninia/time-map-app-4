@@ -56,8 +56,8 @@ export interface VertexCandidateState {
    */
   readonly rows: readonly VertexCandidateRow[];
   /**
-   * Shift を押しながら押して出した一覧なら、押す前の頂点の選択。一覧から選んだ頂点は、この選択に対して
-   * 足すか外す（{@link selectionAfterListPick}）。
+   * Shift を押した状態で開いた一覧なら、押す前の頂点の選択。一覧から選んだ頂点は、この選択に追加するか
+   * 外す（{@link selectionAfterListPick}）。
    */
   readonly shiftBase?: VertexSelectionView;
 }
@@ -436,12 +436,12 @@ export interface VertexCandidateGestureOptions {
  */
 export interface VertexCandidateGesture {
   /**
-   * 押すたびに、まず一覧を閉じる。左ボタンのときだけ候補を保留する。`shiftBase` は、Shift を押しながら
-   * 押したときの、押す前の頂点の選択。
+   * 押すたびに、まず一覧を閉じる。左ボタンのときだけ候補を保留する。`shiftBase` は、Shift キーを押した
+   * 状態で操作した場合の、押す前の頂点の選択。
    */
   press(point: ScreenPoint, leftButton: boolean, pointerId: number, shiftBase?: VertexSelectionView): void;
   move(point: ScreenPoint, pointerId: number): void;
-  /** 解放を処理する。移動せずに離したときだけ、候補が 2 つ以上あれば一覧を表示する。 */
+  /** ポインターを離したときの処理。移動せずに離したときだけ、候補が 2 つ以上あれば一覧を表示する。 */
   release(point: ScreenPoint, pointerId: number): void;
   /**
    * 取り消す。`pointerId` があれば（pointercancel）、そのポインターの保留だけを捨てる。無ければ（状態の変化・Escape・地図の

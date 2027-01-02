@@ -164,7 +164,7 @@ export function adjacencyBeforeFromDelta(
   return current;
 }
 
-/** 変更前のグラフを実際に持っているときだけ、影響する節点の辺を組み直す。 */
+/** 変更前のグラフを保持しているときだけ、影響する節点の辺を組み直す。 */
 function adjacencyAfterFromKnown(
   before: readonly Feature[], after: readonly Feature[], previous: AdjacencyGraph,
 ): AdjacencyGraph | undefined {
@@ -217,7 +217,7 @@ function adjacencyAfterFromKnown(
     return old.length === neighbors.size && old.every(n => neighbors.has(n));
   })) return previous;
 
-  // 正規化済みのまま変わらない隣接一覧を使い、変更節点とその隣だけ正規化し直す。
+  // 正規化済みのまま変わらない隣接一覧を使い、変更された節点とその隣接節点だけ正規化し直す。
   return patchAdjacencyGraph(previous, b.keys(), adjacent);
 }
 

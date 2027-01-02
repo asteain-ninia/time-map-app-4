@@ -54,7 +54,7 @@ export interface ConflictResolutionState<S> {
   readonly phase: ModalPhase;
   /** 今の重なりの一覧。 */
   readonly conflicts: readonly Conflict[];
-  /** 今の重なりを見つけた時点の、途中の状態。小さい地図はここから形を引く。 */
+  /** 現在の重なりを見つけた時点の、途中の状態。小さい地図はここから形を取り出す。 */
   readonly trialState: S;
   readonly drafts: ResolutionDrafts;
   /** 一覧の中身。 */
@@ -65,7 +65,7 @@ export interface ConflictResolutionState<S> {
   readonly progress: ProcessProgress | null;
   /** 断られた理由（`phase === Rejected` のとき）。 */
   readonly rejectionMessage: string | null;
-  /** 断られた後の次の手。断られた選び方を覚えない場面（修復・行が変わった後など）は null。 */
+  /** 断られた後に次に試す案。断られた選び方を記録しない場面（修復・行が変わった後など）は null。 */
   readonly retrySuggestion: RetrySuggestion | null;
   /** ［まだ試していない選び方を表示］で、利用者の選び方から変わった行（重なりの id）。 */
   readonly suggestedChanges: ReadonlySet<string>;
@@ -115,7 +115,7 @@ export interface UseConflictResolutionOptions<S> {
   readonly allowRetryAlternatives?: boolean | undefined;
   /** 選んだ残し方を使い、もう一度調べる関数。 */
   readonly applyResolutionsWithProgress: ApplyResolutionsWithProgress<S>;
-  /** 適用を押した時点で基準を捕捉する口。返った判定が偽なら結果を渡さない。 */
+  /** 適用を押した時点で基準を捕捉する関数。返された判定が偽なら結果を渡さない。 */
   readonly captureCurrent?: (() => () => boolean) | undefined;
   /** 記録する前に見せる文（無ければ空）。あれば、`acceptCommit` まで `onCommitted` を呼ばない。 */
   readonly noticeBeforeCommit?: ((result: ProcessResult<S>) => readonly string[]) | undefined;
@@ -192,7 +192,7 @@ export function useConflictResolution<S>(
     /** 案を置いてから、利用者が選び直していないか。そのまま［適用］されたら、`own` は変えない。 */
     suggestionPlaced: boolean;
   } | null>(null);
-  // 残す地物を選んで［適用］した組（id ごとに最初に出た行。同じ止まった確定の間だけ持つ）。
+  // 残す地物を選んで［適用］した組（id ごとに最初に出た行。同じ一時停止中の確定の間だけ保持する）。
   const answered = useRef<{ readonly pending: ConflictsPendingResult<S>; readonly rows: Map<string, Conflict> } | null>(null);
   // 置いた案。行の印は、案のとおりに選ばれている間だけ出す。
   const [placedSuggestion, setPlacedSuggestion] = useState<RetrySuggestion | null>(null);
@@ -265,7 +265,7 @@ export function useConflictResolution<S>(
     setPhase(MODAL_PHASE.Resolving);
   }, [retrySuggestion, pending, run]);
 
-  /** 計算している間・確認に答える間に、止まっていた編集の前提が変わった。 */
+  /** 計算している間や確認に答える間に、一時停止していた編集の前提が変わった。 */
   const rejectAsStale = useCallback((): void => {
     setRetrySuggestion(null);
     setRejectionMessage(PROCESS_PROGRESS_STRINGS.staleResolve);
@@ -309,7 +309,7 @@ export function useConflictResolution<S>(
     };
     const isCurrent = (): boolean => pendingRef.current === pending && (capturedCurrent?.() ?? true);
     const accept = (result: ProcessResult<S>): void => {
-      // 結果が出たら、案が変えた行の印は役目を終える（断られたら、次の案が変える行を言い直す）。
+      // 結果が出たら、案が変えた行の印を消す（断られたら、次の案が変える行を示し直す）。
       setPlacedSuggestion(null);
       switch (result.status) {
         case PROCESS_STATUS.Committed: {

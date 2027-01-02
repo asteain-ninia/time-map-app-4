@@ -43,7 +43,7 @@ export function closeVerdictWithoutGuard(dirty: boolean): boolean {
 export function wireWindowCloseBridge(
   host: unknown,
   getGuard: () => QuitGuardRunner | null,
-  /** 未保存確認が許可した直後、終了の判定を返す前に受け取った設定を主へ送る同期口。 */
+  /** 未保存確認で許可された直後、終了の判定を返す前に、受け取った設定を主へ送る同期用の関数。 */
   flushPrefs?: () => void,
 ): Unsubscribe | undefined {
   const api = resolveCloseRequestApi(host);

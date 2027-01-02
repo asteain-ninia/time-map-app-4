@@ -189,7 +189,7 @@ recordScenario(SAMPLE_ID, {
     expect(childIdsAtTime(saved, timePointYearMonthDay(1949, 3, 30), CANADA)).toEqual([NOVA_SCOTIA]);
     expect(childIdsAtTime(saved, JOINED, CANADA)).toEqual([NEWFOUNDLAND, NOVA_SCOTIA].sort());
     expect(childIdsAtTime(saved, RENAMED, CANADA)).toEqual([NEWFOUNDLAND, NOVA_SCOTIA].sort());
-    // 1927 年は始まりのファイルと同じ姿。形はどの年も変わっていない（43 本の輪を持つ 1 つの面のまま）。
+    // 1927 年は初期ファイルと同じ状態。形はどの年も変わっていない（43 本の輪を持つ 1 つの面のまま）。
     expect(timeDigest(saved, Y1927), `${whenText(Y1927)}の姿が始まりのファイルと同じ`).toBe(timeDigest(pristine, Y1927));
     for (const at of [COMMISSION_FROM, JOINED, RENAMED]) {
       expect(shapeDigest(saved, at), `${whenText(at)}の形が始まりのファイルと同じ`).toBe(shapeDigest(pristine, Y1927));

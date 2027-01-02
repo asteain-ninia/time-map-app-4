@@ -63,7 +63,8 @@ function projectWithNestedParent(): DomainProject {
   const g = createAggregateFeature(asFeatureId('G'), createBasicAttributes('G', 0, 9999), color);
   const snapshot = (tag: string) =>
     createAnchor(asAnchorId(`G-anc-${tag}`), createAnchorSnapshot([g, p, c.feature], createVertexStore(c.vertices)));
-  // G の錨に P・C を並べて書き、どの地物も自分の歴史の錨を持つ形（ファイルを開いた後の形。B58）へ写す。
+  // G の錨に P・C を並べて書き、どの地物も自分の歴史の錨を持つ形（ファイルを開いた後の形。B58）へ
+  // 変換する。
   return projectOf(eachInOwnSeries(
     [
       history('A', [a.feature], a.vertices, 3000, null),
@@ -95,7 +96,7 @@ function parentAt(root: DomainProject, id: FeatureId, year: number): FeatureId |
   return f === undefined ? 'absent' : effectiveParentId(f, new Set(slice.map((x) => x.id)));
 }
 
-/** 地物の自分の歴史の錨の始まりの年（所属を外す錨が増えていないかを見る）。 */
+/** 地物自身の歴史の錨の開始年（所属を外す錨が増えていないかを確認する）。 */
 function startsOf(root: DomainProject, id: FeatureId): readonly number[] {
   return root.histories.find((h) => h.featureId === id)?.series.entries.map((e) => e.start.year) ?? [];
 }
@@ -115,7 +116,7 @@ describe('親が後の年に終わる相手への所属変更・結ぶ', () => {
 
     expect(parentAt(next, asFeatureId('A'), AT)).toBe(asFeatureId('P'));
     expect(parentAt(next, asFeatureId('A'), PARENT_END - 1)).toBe(asFeatureId('P'));
-    // 親が終わった年から、A は最上位（居なくなった親を指したままにしない）。
+    // 親が終わった年から、A は最上位になる（存在しなくなった親を指したままにしない）。
     expect(parentAt(next, asFeatureId('A'), PARENT_END)).toBeUndefined();
     expect(parentAt(next, asFeatureId('A'), 3700)).toBeUndefined();
     // 3000〜3500 年の所属（最上位）は変わらない。
@@ -313,7 +314,7 @@ describe('親が後の年に居なくなる予告（B146）', () => {
     const histories = root.histories.map((h) =>
       h.featureId === asFeatureId('A') ? { featureId: h.featureId, series: { entries: [first, later] } } : h,
     );
-    // 3500 年の変更は 3550 年の記録までしか効かない。P が居なくなる 3600 年には届かない。
+    // 3500 年の変更は 3550 年の記録までしか効かない。P が存在しなくなる 3600 年には届かない。
     expect(
       upcomingParentAbsence(histories, asFeatureId('P'), timePointYear(AT), [asFeatureId('A')], calendar),
     ).toBeNull();
@@ -446,7 +447,7 @@ describe('親が後の年に居なくなる予告（B146）', () => {
 // 下位領域が 1 つも存在しない年の集約地物（歴史の錨は続いている）へ移すとき、移した地物が支えて存在するようになる年を
 // 「居なくなる」と誤って予告してしまう。確定後の記録を地図と同じ読み取り方で確認し、突き合わせる。
 describe('親が後の年に居なくなる予告は、移した後の親の存在で数える（問 2 の段 Q2-2）', () => {
-  /** 地図と同じ読み取り（存在する地物の断面）で、その年の実効の上位領域を読む。 */
+  /** 地図と同じ読み取り（存在する地物のその年の状態）で、その年の実効の上位領域を読む。 */
   function shownParentAt(root: DomainProject, id: FeatureId, year: number): FeatureId | undefined | 'absent' {
     const slice = existingSliceAt(root.histories, timePointYear(year), calendar).features;
     const f = slice.find((x) => x.id === id);

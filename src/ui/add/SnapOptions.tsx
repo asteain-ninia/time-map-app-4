@@ -48,7 +48,7 @@ export function SnapOptions(props: SnapOptionsProps): JSX.Element {
     [onChange],
   );
 
-  // 欄を離れたら、範囲の中に丸める。数として読めなければ、いまの値に戻す。
+  // 入力欄から離れたら、範囲内に丸める。数値として読めなければ、現在の値に戻す。
   const onToleranceBlur = useCallback((): void => {
     const text = toleranceDraft;
     setToleranceDraft(null);
@@ -71,7 +71,7 @@ export function SnapOptions(props: SnapOptionsProps): JSX.Element {
       panelClassName="snap-options__panel"
       ariaLabel={ADD_STRINGS.snapMenuLabel}
       closeKey={closeKey}
-      // 行が 1 本増減する（グリッドの行）ので、置き場所を測り直す契機に入れる。
+      // 行が 1 本増減する（グリッドの行）ので、配置を測り直すきっかけに含める。
       measureKey={gridSnap === undefined}
       {...(onOpenChange ? { onOpenChange } : {})}
     >

@@ -26,7 +26,7 @@ export {
   cameraForFit,
 } from './fit';
 
-// 描画方式に依存しない描画契約と、描画バッチおよび当たり判定の型。
+// 描画方式に依存しない描画インターフェースと、描画バッチおよび当たり判定の型。
 export { type DrawPrimitive } from './map-renderer';
 
 // 既定の Canvas 2D 実装。R1 に基づいて差し替え可能な具象実装である。

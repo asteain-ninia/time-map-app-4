@@ -71,7 +71,7 @@ export async function resolveEveryRow(page: Page): Promise<void> {
 }
 
 /**
- * 1 つの spec の異常の記録と、異常をそこへ記録する手順を作る。撮った画像は
+ * 1 つの spec の異常記録と、そこへ記録するための処理を作成する。撮った画像は
  * `screenshots/__bughunt__/<shotPrefix>-<通し番号>-<名前>.png` に置く。
  */
 export function createExploration(shotPrefix: string) {
@@ -126,7 +126,7 @@ export function createExploration(shotPrefix: string) {
     });
   }
 
-  /** 地図の位置と倍率が有限の数か。`clamp` を渡すと、倍率がその範囲にあるかも見る。 */
+  /** 地図の位置と倍率が有限の数かを確認する。`clamp` を渡すと、倍率がその範囲内にあるかも確認する。 */
   async function checkCamera(
     page: Page,
     where: string,
@@ -364,7 +364,8 @@ export function createExploration(shotPrefix: string) {
       return 'rejected';
     }
     await page.getByTestId('add-save').click();
-    // 保存は 1 コマ遅れて走り、板も遅れて出る（教訓 §5.88）。時間切れつきで待ち、出なければ先へ。
+    // 保存は 1 フレーム遅れて実行され、ダイアログも遅れて表示される（教訓 §5.88）。タイムアウト
+    // 付きで待ち、表示されなければ先へ進む。
     const paused = await page
       .getByTestId('conflict-modal-root')
       .waitFor({ state: 'visible', timeout: 1500 })
@@ -485,8 +486,9 @@ export function createExploration(shotPrefix: string) {
   }
 
   /**
-   * いちばん速い速度で再生し、250ms ごとに `sampleCount` 回（偶数）、年を読む。年が壊れない・戻らない・
-   * 進むかと、一時停止が効くかを記録する。`changeSpeed` なら、半分の所で速度をいちばん遅くしてから戻す。
+   * 最高速度で再生し、250ms ごとに `sampleCount` 回（偶数）、年を読み取る。年が壊れていないか、
+   * 戻っていないか、進んでいるかと、一時停止が効くかを記録する。`changeSpeed` が真のときは、半分の所で
+   * 速度をいちばん遅くしてから戻す。
    */
   async function probePlayback(page: Page, sampleCount: number, { changeSpeed = false } = {}): Promise<void> {
     const playback = page.getByTestId('timeline-playback');

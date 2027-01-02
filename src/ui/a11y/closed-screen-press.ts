@@ -17,7 +17,7 @@
  */
 const SCREEN_SELECTOR = '[aria-modal="true"], [role="dialog"], [role="menu"], [data-press-screen]';
 
-/** 押された所が属する画面。背面の覆いは画面の中ではなく隣に居るので、隣も見る。 */
+/** 押された要素が属する画面。背面の覆いは画面の中ではなく隣にあるので、隣も確認する。 */
 function screenOf(target: EventTarget | null): Element | null {
   if (!(target instanceof Element)) return null;
   return (

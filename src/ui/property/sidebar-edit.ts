@@ -38,7 +38,7 @@ export interface SidebarEdit<Snapshot> {
   readonly done: string;
   /** 重なりの解決を通って確定したとき、解決の文の前に置く文。 */
   readonly doneSentence: string;
-  /** 入力を破棄してよいと答えたときに渡る。記録した後に呼ぶ（右サイドバーの入力を捨てる）。 */
+  /** 入力を破棄してよいと答えたときに渡される。記録した後に呼ぶ（右サイドバーの入力を捨てる）。 */
   readonly discard?: (() => void) | undefined;
 }
 

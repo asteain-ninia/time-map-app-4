@@ -149,7 +149,7 @@ describe('A1: 年をまたいで共有した頂点が後の年で元に戻らな
     expect(sharedCoordIn(moved, 'f-a', 0)).toEqual(NEW);
     // ここが欠陥だった箇所: 1500 年へ進むと B が移動前の座標を復活させていた。
     expect(sharedCoordIn(moved, 'f-b', 1500)).toEqual(NEW);
-    // 同じ id が年によって別の場所を指していない（保存し直しても咎められない）。
+    // 同じ id が年によって別の場所を指していないこと（保存し直しても指摘されない）。
     const divergence = checkConsistency(moved, calendar).inconsistencies.filter(
       (i) => i.kind === INCONSISTENCY.VertexCoordinateDivergence,
     );
@@ -247,7 +247,7 @@ describe('A1: 年をまたいで共有した頂点が後の年で元に戻らな
 
 describe('B354: 後ろの錨の体が旧座標と同じ点なら、末尾の桁や経度の表記が違っても引き継ぐ', () => {
   const T = timePointYear(1000);
-  /** 共有の角を `at` に持つ錨を `year` 年に 1 本ずつ並べた系列（最後の錨は終わりが無い）。 */
+  /** 共有の角を `at` に持つ歴史の錨を `year` 年に 1 本ずつ並べた系列（最後の歴史の錨は終了年が無い）。 */
   function seriesHolding(idRaw: string, bodies: ReadonlyArray<readonly [number, { lon: number; lat: number }]>): AnchorSeries {
     const leaf = sharedTriangle(idRaw, `${idRaw}-1`, `${idRaw}-2`, 0);
     return {
@@ -296,7 +296,8 @@ describe('B354: 後ろの錨の体が旧座標と同じ点なら、末尾の桁�
   });
 
   it('データ整合性チェックが同じ座標と読む体は、引き継ぎも動いていないと読む（同じ id の体の比べの決まり）', () => {
-    // 検査は `quantizedEqual` で比べる。検査が通す記録を引き継ぎが「動いた」と読むと、移動の後に検査が落ちる。
+    // 検査は `quantizedEqual` で比べる。検査を通る記録を引き継ぎ処理が「動いた」と判定すると、移動の後に検査が
+    // 失敗する。
     expect(quantizedEqual(ON_GRID, OFF_GRID)).toBe(true);
     const b = seriesHolding('f-b', [
       [1000, ON_GRID],
@@ -333,7 +334,8 @@ describe('B354: 後ろの錨の体が旧座標と同じ点なら、末尾の桁�
 
     expect(carries.map((c) => c.until)).toEqual([timePointYear(1500)]);
     expect(heldAt(applyVertexCarryForward(b, T, carries, calendar), 1500)).toEqual(oneStep);
-    // 止まる年は全部の履歴で 1 つ。a の 2000 年の錨は旧座標のままだが、1500 年より後なので書き換えない。
+    // 止まる年は全部の履歴で 1 つ。a の 2000 年の歴史の錨は旧座標のままだが、1500 年より後なので書き
+    // 換えない。
     expect(heldAt(applyVertexCarryForward(a, T, carries, calendar), 2000)).toEqual(ON_GRID);
   });
 

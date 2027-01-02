@@ -45,9 +45,9 @@ export function RailTicks(props: RailTicksProps): JSX.Element {
     onArrowStep,
   } = props;
 
-  // 確認で年が止まっている間も、押したまま引くつまみの値は受け取る。
-  // 現在の割合へ毎回書き戻すと、元の位置へ引き戻したときに同じ値だとみなされ、最後の変更が届かない。
-  // 年が実際に動けば確定した割合を表示し、手を離したら打ちかけの割合を捨てる。
+  // 確認で年が止まっている間も、ドラッグ中のつまみの値は受け取る。現在の割合へ毎回書き戻すと、元の
+  // 位置へ引き戻したときに同じ値だとみなされ、最後の変更が反映されない。年が実際に動けば確定した
+  // 割合を表示し、手を離したら未確定の割合を破棄する。
   const dragging = useRef(false);
   const [requested, setRequested] = useState<{ readonly from: number; readonly to: number } | null>(null);
   useEffect(() => {
@@ -55,7 +55,8 @@ export function RailTicks(props: RailTicksProps): JSX.Element {
     const end = (): void => {
       if (!dragging.current) return;
       dragging.current = false;
-      // ブラウザは pointerup の後に、つまみの確定の change を出す。先に表示を戻すと、戻した値が最後の要求になる。
+      // ブラウザは pointerup の後に、つまみの確定の change イベントを発火する。先に表示を戻すと、戻した値が最後の
+      // 要求になる。
       timer = window.setTimeout(() => { if (!dragging.current) setRequested(null); }, 0);
     };
     window.addEventListener('pointerup', end);

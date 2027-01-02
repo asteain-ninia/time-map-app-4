@@ -164,7 +164,7 @@ function pairsIn(slice: CornerSlice, after: readonly FeatureHistory[], calendar:
   return pairs;
 }
 
-/** 頂点 id ごとに、編集の前の記録で面情報がその頂点を引いていた期間と、その座標の鍵。 */
+/** 頂点 id ごとに、編集前の記録で面情報がその頂点を参照していた期間と、その座標の鍵。 */
 interface Life {
   readonly spans: {
     readonly featureId: FeatureId;
@@ -241,7 +241,7 @@ function weldable(pairs: readonly CornerPair[], before: readonly FeatureHistory[
 }
 
 /**
- * 2 つの面が、位置 `key` の角を別々の頂点で引く年があるか。番号が年で変わっていても
+ * 2 つの面が、位置 `key` の角を別々の頂点で参照する年があるか。番号が年で変わっていても
  * 見分けられる。
  */
 function drawnApart(
@@ -292,10 +292,10 @@ export function copiedCornerTargets(
   const ownCorners = target?.kind === 'present' ? cornersOf(target.entry, featureId) : new Map<string, Map<VertexId, Vertex>>();
   const sourceCorners = cornersOf(source);
   const preserved = new Map<VertexId, Vertex>();
-  // 写し元の番号を隣も引いていても、写す先では共有を解除してある角がある（B1338）。
-  // 隣の記録を替えず、写す先のその地物が同じ点で引いている自分の頂点を残す。
-  // 同じ位置に複数の自分の頂点があるとき、または写し元がその番号を別の角に使うときは
-  // 1 つに決められないので付け替えない。移動して位置が違う角はここに入らない。
+  // 写し元の番号を隣も参照していても、写す先では共有を解除してある角がある（B1338）。隣の記録を
+  // 替えず、写す先のその地物が同じ点で参照している自分の頂点を残す。同じ位置に複数の自分の
+  // 頂点があるとき、または写し元がその番号を別の角に使うときは 1 つに決められないので付け替えない。
+  // 移動して位置が違う角はここに入らない。
   for (const { from, to } of candidates) {
     const key = samePointKey(to.coordinate);
     const bodies = ownCorners.get(key);
@@ -369,8 +369,8 @@ export function shareCornersInExtendedSpans(
   const pairs = weldable(found, before, calendar).sort((p, q) => compareTime(p.at, q.at, calendar));
   let histories = after;
   let snapMarks = marks;
-  // 隣が入れ替わると、同じ角に A→B と A→C が並ぶ。付け替えた番号を両側でたどり、次は
-  // B→C にする。
+  // 隣が入れ替わると、同じ角に A→B と A→C が並ぶ。付け替えた番号を両側でたどり、次は B→C
+  // にする。
   const replaced = new Map<VertexId, Vertex>();
   const current = (id: VertexId): Vertex | undefined => {
     let body = replaced.get(id);

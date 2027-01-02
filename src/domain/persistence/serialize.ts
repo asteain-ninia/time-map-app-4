@@ -180,7 +180,7 @@ function serializeShape(shape: Shape): PersistedShape {
   return { rings: shape.rings.map(serializeRing) };
 }
 
-/** 地物の種類によらない欄。`color` は、種類で境界色の有無が違うので呼び手が作る。 */
+/** 地物の種類によらない欄。`color` は、種類によって境界色の有無が違うため呼び出し側が作る。 */
 function serializeCommon<C>(feature: Feature, color: C): {
   id: string;
   attributes: PersistedBasicAttributes;
@@ -390,7 +390,7 @@ function deserializeShape(shape: PersistedShape): Shape {
   return createShape(shape.rings.map(deserializeRing));
 }
 
-/** 地物の種類によらない、省略できる欄を読む。空の文字列は、地物を作る関数が「無し」に直す。 */
+/** 地物の種類によらない、省略できる欄を読み込む。空文字列は、地物を作る関数が「無し」に直す。 */
 function deserializeOptional(feature: PersistedFeature): OptionalCommonFields {
   return {
     ...(feature.kindLabel !== undefined ? { kindLabel: feature.kindLabel } : {}),
@@ -399,7 +399,7 @@ function deserializeOptional(feature: PersistedFeature): OptionalCommonFields {
   };
 }
 
-/** 面情報の、省略できる欄を読む。組み合わせの正しくない印は、地物を作る関数が落とす。 */
+/** 面情報の、省略できる欄を読み込む。組み合わせの正しくない印は、地物を作る関数が除外する。 */
 function deserializeAreaOptional(feature: Extract<PersistedFeature, { kind: 'leaf' | 'aggregate' }>): OptionalAreaFields {
   return {
     ...deserializeOptional(feature),
@@ -456,7 +456,7 @@ function deserializeEntry(entry: PersistedAnchorEntry): AnchorEntry {
 }
 
 function deserializeHistory(history: PersistedFeatureHistory): FeatureHistory {
-  // 並べ直さず、保存されたとおりに戻す。誤りを直すのは修復の仕事である。
+  // 並べ直さず、保存されたとおりに戻す。誤りの修正は修復処理で行う。
   return {
     featureId: asFeatureId(history.featureId),
     series: { entries: history.entries.map(deserializeEntry) },
@@ -560,7 +560,7 @@ export function featuresEqual(a: Feature, b: Feature): boolean {
   if (a.parentId !== b.parentId) return false;
   if (a.detailDocument !== b.detailDocument) return false;
   if (a.referenceName !== b.referenceName) return false;
-  // 分け残しの印も往復の同一性に入れる（落としても気づけない形にしない）。
+  // 分け残しの印も保存・復元の同一性確認に含める（欠落しても気づけない状態にしない）。
   if (a.directDomain !== b.directDomain) return false;
   if (a.directDomainNamedByUser !== b.directDomainNamedByUser) return false;
   if (a.directDomainColorByUser !== b.directDomainColorByUser) return false;

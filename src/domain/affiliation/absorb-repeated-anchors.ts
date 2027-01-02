@@ -90,7 +90,7 @@ function follows(prev: AnchorEntry, entry: AnchorEntry, calendar: Calendar): boo
   return prev.end === null || compare(prev.end, entry.start, calendar) === 0;
 }
 
-/** 編集の前の歴史の錨の、中身のキーと、途切れずに続くすぐ前と同じ中身だったか。 */
+/** 編集前の歴史の錨の内容を表すキーと、直前から途切れずに同じ内容だったかを示す値。 */
 interface AnchorBefore {
   readonly key: string | undefined;
   readonly repeated: boolean;

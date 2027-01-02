@@ -78,7 +78,7 @@ export class NameSprites {
     private readonly now: () => number = () => performance.now(),
   ) {}
 
-  /** 1 コマの始まり。倍率が前のコマと同じときだけ、大きさの合わない絵を描き直す。 */
+  /** 1 フレームの始まり。倍率が前のフレームと同じときだけ、大きさの合わない絵を描き直す。 */
   beginFrame(zoom: number): void {
     this.frame += 1;
     this.settled = zoom === this.zoom;

@@ -265,8 +265,8 @@ async function knifeFlow(page: Page): Promise<string> {
 }
 
 /**
- * ツールバーを触る前に、開いているツールチップを閉じる。ボタンはクリックのあとも焦点を持ち、ツールチップは
- * 焦点でも開くので、隣のボタンを覆ってクリックを受け取ってしまう。
+ * ツールバーを操作する前に、開いているツールチップを閉じる。ボタンはクリック後もフォーカスを保持し、
+ * ツールチップはフォーカス時にも開くため、隣のボタンを覆ってクリックを遮ってしまう。
  */
 async function dismissTooltips(page: Page): Promise<void> {
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
@@ -316,8 +316,8 @@ async function assertCancelReArms(
     await expect(button).toHaveAttribute('aria-pressed', 'true');
   }
 
-  // Escape は 1 回で 1 段だけ戻るので、何回でツールが外れるかは、そのときの選択で変わる。上限を決めて、その中で
-  // 外れることを見る（上限が無いと、同じ段をくり返していても気づけない）。
+  // Escape は 1 回で 1 段だけ戻るので、何回でツールが外れるかは、そのときの選択によって変わる。上限を決めて、
+  // その回数以内に外れることを確認する（上限が無いと、同じ段を繰り返していても気づけない）。
   const escapesUsed = await pressEscapeUntilDisarmed(page, button);
   record(`${tool}-cancel-escape`, `Escape ${escapesUsed} 回で降りた`);
   expect(await chrome.count(), `Escape で ${tool} の器が残った`).toBe(0);
@@ -469,7 +469,7 @@ test.describe('VISUAL-A — FR-22 / FR-24 穴・飛び地', () => {
       expect(await textOf(page, 'ring-edit-message')).toBe('');
       await shot(page, 'a-03-hole-after');
 
-      // 当たり判定は穴を通り抜けるので、穴の中では面が見つからず、その旨の文が出る。
+      // 当たり判定は穴を通り抜けるため、穴の中では面が見つからず、その旨のメッセージが表示される。
       await clickAt(holeIn);
       const holeVoidMessage = await textOf(page, 'ring-edit-message');
       record('hole-void-is-a-miss', `message="${holeVoidMessage}" flow=${await flowOf()}`);
@@ -710,7 +710,7 @@ test.describe('VISUAL-A — FR-22 / FR-24 穴・飛び地', () => {
       record('knife-face-committed', `faceId="${faceId}"`);
       const listBefore = await featureListCount(page);
 
-      // 縦にまっすぐ切ると片が 2 つでき、新しい境界の頂点は両方の片が参照する共有頂点になる。
+      // 縦にまっすぐ切ると断片が 2 つでき、新しい境界の頂点は両方の断片が参照する共有頂点になる。
       const cutX = cx - 30;
       const armed = await armEditTool(page, 'knife');
       record('knife-armed', `tool-edit.knife pressed=${armed}`);
@@ -861,7 +861,7 @@ test.describe('VISUAL-A — FR-22 / FR-24 穴・飛び地', () => {
   });
 
   // 集約表示のままナイフで下位領域の位置をクリックしたとき、対象と強調がクリックした場所の末端地物になることを、id と
-  // 画素の両方で見る。対象と強調の決め方が食い違うと、別の場所が光るか、どこも光らない。
+  // 画素の両方で確認する。対象と強調の決め方が食い違うと、別の場所が強調されるか、どこも強調されない。
   test('A7 集約表示(N=0)でナイフが子をクリック → クリックした場所の形が強調される', async () => {
     test.setTimeout(300_000);
     const { app, page } = await launchApp();
@@ -972,7 +972,7 @@ test.describe('VISUAL-A — FR-22 / FR-24 穴・飛び地', () => {
   });
 
   // 強調の形を選んだ時点で固定すると、時刻を動かしたときに、強調されている形と実際に切られる形が食い違う。0 年に
-  // 四角、3000 年に左へ突き出した形を作り、3000 年でだけ内側になる点に強調が付くことを画素で見る。
+  // 四角、3000 年に左へ突き出した形を作り、3000 年でだけ内側になる点が強調されることを画素で確認する。
   test('A8 ナイフ対象取得後にタイムラインをスクラブすると強調が現在時刻の形へ追随する', async () => {
     test.setTimeout(300_000);
     const { app, page } = await launchApp();
@@ -1279,7 +1279,7 @@ test.describe('VISUAL-A — FR-22 / FR-24 穴・飛び地', () => {
         '対象が消えたら琥珀の強調も消える',
       ).toBeGreaterThan(20);
 
-      // 描かれるようになっても対象は自動では戻らず、クリックで選び直す。
+      // 再び表示されるようになっても対象は自動では戻らず、クリックで選び直す。
       await openDisplayFilter(page);
       await areaToggle.check();
       await page.waitForTimeout(500);

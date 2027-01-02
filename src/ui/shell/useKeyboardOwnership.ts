@@ -69,7 +69,10 @@ const BLOCKED_WHILE_TOOL_HOLDS_UNDO_POINT: ReadonlySet<CommandId> = new Set<Comm
   COMMAND_ID.EditRedo,
 ]);
 
-/** 鍵盤を持ちうる板・浮いた部品・描きかけの道具の状態と、それぞれを報せる口。 */
+/**
+ * キーボード入力を受け取る可能性があるダイアログ・浮いた UI 要素・描画途中のツールの状態と、
+ * それぞれを通知するコールバック。
+ */
 export interface KeyboardHolders {
   readonly popoverOpenChange: (id: string) => (open: boolean) => void;
   readonly helpModalOpen: boolean;
@@ -211,7 +214,7 @@ export interface KeyboardOwnershipDeps extends Pick<
 > {
   readonly conflictState: ConflictPending | null;
   readonly jumpOpen: boolean;
-  /** 道具の点戻しが登録されているか（メニューの「元に戻す」が点を戻す間だけ真）。 */
+  /** ツールの点を戻す処理が登録されているか（メニューの「元に戻す」が点を戻す間だけ真）。 */
   readonly toolPointUndoAvailable: boolean;
   readonly mapReady: boolean;
   readonly focusOwnerRef: MutableRefObject<FocusOwner>;
@@ -330,7 +333,7 @@ export function useKeyboardOwnership({
     : toolOwnsKeyboard
       ? BLOCKED_WHILE_TOOL_OWNS_KEYBOARD
       : undefined;
-  /** 止めている間に押したショートカットの理由を出す。出すかどうかは `shortcutRefusalOf` が決める。 */
+  /** 操作を止めている間に押されたショートカットの理由を表示する。表示するかどうかは `shortcutRefusalOf` が決める。 */
   const onSuspendedShortcut = useCallback(
     (id: CommandId, stroke: ToolKeyStroke): void => {
       // 操作を止めているものによって、表示する文を変える（確認は「答える」、パネルは「閉じる」、

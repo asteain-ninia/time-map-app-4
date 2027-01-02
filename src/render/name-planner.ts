@@ -182,7 +182,7 @@ export class NamePlanner {
     return last.placed;
   }
 
-  /** 1 コマの終わり。頼まれた計算を、大きく見える名前から進める。`paused` なら次のコマまで待つ。 */
+  /** 1 フレームの終わり。頼まれた計算を、大きく見える名前から進める。`paused` なら次のフレームまで待つ。 */
   endFrame(paused: boolean): void {
     if (this.current !== null && !this.wanted.has(this.current.item.key)) this.current = null;
     const running = this.current?.item.key;

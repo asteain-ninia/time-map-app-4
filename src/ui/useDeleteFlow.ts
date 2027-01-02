@@ -1,4 +1,4 @@
-// 地物・頂点の削除確認から確定まで。履歴と重なり解決の共有処理は App の口を使う。
+// 地物・頂点の削除確認から確定まで。履歴と重なり解決の共有処理は App 側の処理を使う。
 import { useCallback, useRef, useState, type MutableRefObject } from 'react';
 import type { Command } from '../domain/command/index';
 import { PROCESS_STATUS, type ProcessResult, type RejectedResult } from '../domain/consistency/index';
@@ -110,7 +110,8 @@ export function useFeatureDelete(
       const before = store.getState();
       if (before.refuseEditDuringLoad()) return;
       const name = featureNameOf(featureId);
-      // 壊れた記録では構築が投げることがある。形を無くす確定と同じ断りを状態行に出す。
+      // 壊れた記録では構築時に例外が発生することがある。形を無くす確定と同じエラー文を状態行に
+      // 表示する。
       const built = tryCreateDeleteFeatureCommandForRoot(before.domain, featureId);
       if (built.kind === 'absent') return;
       if (built.kind === 'refused') {
@@ -123,7 +124,7 @@ export function useFeatureDelete(
           statusMessageStore.success(RESULT_STRINGS.deleted(name));
         });
       };
-      // 削除する地物を対象にしているツールだけに聞く。承認後も下書きは確定まで残す。
+      // 削除する地物を対象にしているツールだけに確認する。承認後も下書きは確定まで残す。
       if (deleteWouldLoseHeldDrawing(before, featureId, command, endHereDrawingTarget.current, readProjectDrawing(store))) {
         before.runAfterDraftSettled(() => {
           // コマンドは頼まれた時点の記録に対するもの。ツールの確認を待つ間に記録が変わっていたら
@@ -194,7 +195,7 @@ export function useDeleteFunnel(
         startProcess: (proposal, onFinished) => startEditProcess(vertexDeleteBinding, proposal, onFinished),
         recordCommit: (result, preference) => {
           const commit = () => { recordCommit(result, preference, store.getState().currentTime); };
-          // 形として成り立たず地物が居なくなる削除は、その地物に入力があれば記録の前に聞く。
+          // 形として成り立たず地物がなくなる削除は、その地物に入力があれば記録の前に確認する。
           if (!askBeforeToolCommit(result, commit)) commit();
         },
         openConflict: (result, proposal, preference, clearVertexOwner, carriedIn) => {
@@ -264,7 +265,8 @@ export function useDeleteRequest(
    */
   const requestDelete = useCallback(
     (selection: EditDeleteSelection): void => {
-      // 確認の板を出してから読み込みが終わると、新しい書類へ効く。板を出す前に断る。
+      // 確認ダイアログを出してから読み込みが終わると、新しいデータに適用される。ダイアログを出す
+      // 前に拒否する。
       if (store.getState().refuseEditDuringLoad()) return;
       // 年を動かしても選択は保つので、この年に存在しない地物を選んでいることがある。
       // そのときは理由を言って止める。頂点の選択は年を動かすと外れるので、頂点の削除は通す。
@@ -285,7 +287,8 @@ export function useDeleteRequest(
         );
         if (plan === null) return;
         if (plan.kind === 'refused') {
-          // 3 つ以上の面情報が集まる点は消さない（仮決定 28）。確認の板を出す前に理由を言う。
+          // 3 つ以上の面情報が集まる点は消さない（仮決定 28）。確認ダイアログを出す前に理由を
+          // 表示する。
           statusMessageStore.failure(plan.message);
           return;
         }

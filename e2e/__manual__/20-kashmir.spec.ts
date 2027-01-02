@@ -73,7 +73,7 @@ const ALONG_THE_LINE = [
 const ALL_IDS = ['india', 'pakistan', 'china', 'jammu-kashmir', 'azad-kashmir', 'gilgit-baltistan', 'aksai-chin', 'shaksgam', 'siachen'] as const;
 const START = timePointYearMonthDay(1963, 3, 2);
 const SIMLA = timePointYearMonthDay(1972, 7, 2);
-/** 年だけを受ける形の補助関数で、開始日の素材と同じ形が存在する年を使う。 */
+/** 年だけを受け取る補助関数で、開始日の素材と同じ形が存在する年を使う。 */
 const SHAPE_YEAR = 1964;
 const SIACHEN_CHANGE = timePointYearMonthDay(1984, 4, 13);
 /** 作業メモの末尾に書き足す文（`scenario.md`）。 */
@@ -160,7 +160,7 @@ recordScenario(SAMPLE_ID, {
     await expect(parentValue).toHaveText(PROPERTY_STRINGS.parentNone);
     await ctx.pause(2000);
 
-    // 選んだ地物は表示の条件から外れても描かれるので、見え方を変える前に選びを外す。
+    // 選んだ地物は表示条件から外れても描かれるので、見え方を変える前に選択を解除する。
     await ctx.press('Escape', { label: '選びを外す' });
     await expect(active).toHaveText('');
     await ctx.pause(600);

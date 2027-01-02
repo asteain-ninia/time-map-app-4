@@ -542,7 +542,7 @@ function carrySplitIntoLaterAnchors(
     let features: readonly Feature[] = repointed.features;
     let store: VertexStore = repointed.store;
     let touched = repointed.touched;
-    // 切り口を入れる前の記録。輪を新しく壊すなら、(b) だけをやめてここへ戻す。
+    // 切り口を入れる前の記録。輪が新たに壊れるなら、(b) だけを取り消してこの状態に戻す。
     const beforeSeams = createAnchorSnapshot(features, store);
     // (b) 切り口。元の地物には入れない。
     for (const { group, edgeFrom, seamIds } of seamEdges) {
@@ -552,7 +552,7 @@ function carrySplitIntoLaterAnchors(
       );
       if (!takes) continue;
       const before = store;
-      // その錨の辺に乗る切り口だけを選ぶ。より新しい錨では端が動いていることがある。
+      // その歴史の錨の辺に乗る切り口だけを選ぶ。より新しい歴史の錨では端が動いていることがある。
       const pick = (a: VertexId, b: VertexId): readonly SeamInsertion[] =>
         seamsOnEdge(group.seams, before, a, b, edge);
       let inserted = false;
@@ -1020,7 +1020,8 @@ function groupSharedEdgeCuts(
       ? cut.edgeStartVertexId
       : cut.edgeEndVertexId;
     const hi = lo === cut.edgeStartVertexId ? cut.edgeEndVertexId : cut.edgeStartVertexId;
-    // 2 点の一周の輪は、同じ両端の辺を 2 本持つ。半周以上の辺は、始まりから東へ進むかで分ける。
+    // 2 点で一周する輪は、同じ両端の辺を 2 本持つ。半周以上の辺は、始点から東へ進むかどうかで
+    // 区別する。
     const way = wayOf(cut);
     const long = way?.long === true ? [String(way.eastward === (lo === cut.edgeStartVertexId))] : [];
     const key = stringTupleKey([idToString(cut.featureId), idToString(lo), idToString(hi), ...long]);

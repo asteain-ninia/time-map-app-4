@@ -134,7 +134,7 @@ export interface DrillToolControllerProps<S> {
   readonly onDraftDiscarded?: ((count: number) => void) | undefined;
   /** 年の移動・設定の補正・読み込みで捨てたものを報せる口。 */
   readonly onDraftLost?: DraftLostHandler | undefined;
-  /** 一覧で別の地物を選んで下書きを片付けたあとに視点を合わせる口。 */
+  /** 一覧で別の地物を選んで下書きを片付けたあとに、視点を合わせるためのコールバック。 */
   readonly onFocusSelection?: (() => void) | undefined;
   /** 選択を動かすと確認が要る下書きがあるかを伝える。確認の画面が出ている間、地図を動かさないため。 */
   readonly onDraftHeldChange?: ((held: boolean) => void) | undefined;
@@ -241,7 +241,8 @@ export function DrillToolController<S>(props: DrillToolControllerProps<S>): JSX.
       drill.releaseTarget();
       unpromoteOwnTarget();
     },
-    // 年の移動の［破棄する］は下書きだけ。対象を掴んだまま（居ない年なら下の見張りが手放す）。
+    // 年の移動の［破棄する］は下書きだけを破棄する。対象は選択したままにする（存在しない年なら下の
+    // 監視処理が解除する）。
     onDiscardForTimeMove: drill.discardForTimeMove,
     describeDraft: () => {
       if (drillHoldsProperties) {
@@ -281,7 +282,8 @@ export function DrillToolController<S>(props: DrillToolControllerProps<S>): JSX.
   // 名前を入れている間に地図を押したか。押したら、押せない理由を案内に出す。
   const [mapLockedHint, setMapLockedHint] = useState(false);
 
-  // キーを受けるのは、穴あけの途中だけ。重なりの解決の画面が出ている間は、そちらが Esc を受ける。
+  // キー入力を処理するのは穴あけの途中だけ。重なりの解決の画面が出ている間は、そちらが Esc を
+  // 処理する。
   const onDrawingChange = props.onDrawingChange;
   useToolKeydown({
     active: drill.flow !== DRILL_FLOW.Idle && drill.flow !== DRILL_FLOW.ConflictPaused,
@@ -341,7 +343,7 @@ export function DrillToolController<S>(props: DrillToolControllerProps<S>): JSX.
       }
     },
     onOtherKey: (e) => {
-      // ここから下は作図中の打鍵だけ。文字の欄の中は上の確認で既に抜けている。
+      // ここから下は作図中のキー操作だけを扱う。文字入力欄の中は上の判定で既に抜けている。
       if (drill.flow !== DRILL_FLOW.DrawingRegion) return;
       // Enter は、点が足りなくても止める。止めないと、フォーカスの残ったツールのボタンが押され、
       // 形が消える。
@@ -584,7 +586,7 @@ export function DrillToolController<S>(props: DrillToolControllerProps<S>): JSX.
     optionBar,
     active: drillArmedHoldsBar,
     slotId: 'drill',
-    // 名前を入れる段では、どこで入れるかまで言う。断られた理由があれば、それを先に出す。
+    // 名前を入力する段階では、どこで入力するかまで案内する。断られた理由があれば、それを先に出す。
     nextStep:
       drill.message ??
       (drillEntering

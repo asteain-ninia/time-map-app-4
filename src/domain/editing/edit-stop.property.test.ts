@@ -185,7 +185,8 @@ function withExtraSecondaries(
         entries = sorted([...entries, added]);
         continue;
       }
-      // 見ている年か、それより古い年には、その年に効いている記録と同じ中身で足す。居ない年には足さない。
+      // 対象の年か、それより古い年には、その年に有効な記録と同じ内容で追加する。存在しない年には
+      // 追加しない。
       const source = recordAt(entries, start);
       if (source === undefined) continue;
       const anchor = createAnchor(asAnchorId(`x-${String((serial += 1))}`), source.anchor.snapshot);
@@ -195,7 +196,7 @@ function withExtraSecondaries(
   });
 }
 
-/** 見ている年より新しい二次錨を全部消す。記録が残らない系列は、系列ごと消す。 */
+/** 対象の年より新しい二次錨をすべて削除する。記録が残らない系列は、系列ごと削除する。 */
 function withoutLaterSecondaries(histories: readonly FeatureHistory[], time: TimePoint): FeatureHistory[] {
   return histories
     .map((history) => ({

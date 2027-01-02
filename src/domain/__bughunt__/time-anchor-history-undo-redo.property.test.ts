@@ -176,8 +176,8 @@ describe('time-anchor + history undo/redo — invariants under random edit strea
   });
 
   it('op ∘ inverse-op == identity: setEnd(end) then setEnd(null) round-trips through normalize', () => {
-    // 終端を付けると、より新しい錨に合わせて短くされることがある。付けた終端を外せば、
-    // 元の開いた形に戻ることを見る。
+    // 終端を付けると、より新しい錨に合わせて短くされることがある。付けた終端を外せば、元の開いた
+    // 形に戻ることを確認する。
     fc.assert(
       fc.property(
         anchorSeriesArb(cal),
@@ -254,11 +254,10 @@ describe('time-anchor + history undo/redo — seed 4002 expansion', () => {
               older = entry;
             }
           }
-          // 動かす前は 1 つ古い錨との間に途切れがあり、動かした先がその錨の終わり
-          // ちょうどだった回。動かした後の記録は途切れずに続く形になり、途切れが
-          // あったことは残らない。元の開始へ戻すと、決まりどおり 1 つ古い錨が元の
-          // 開始まで続くので、元とは等しくならない（種 4018）。この形は種をずらしても
-          // 滅多に起きないため、次の固定の例でも毎回見る。
+          // 動かす前は 1 つ古い錨との間に途切れがあり、動かした先がその錨の終わりちょうどだった
+          // 場合。動かした後の記録は途切れずに続く形になり、途切れがあったことは残らない。元の
+          // 開始へ戻すと、決まりどおり 1 つ古い錨が元の開始まで続くので、元とは等しくならない（種
+          // 4018）。この形は種をずらしても滅多に起きないため、次の固定の例でも毎回確認する。
           const gapClosedExactly =
             older !== undefined &&
             older.end !== null &&
@@ -276,11 +275,11 @@ describe('time-anchor + history undo/redo — seed 4002 expansion', () => {
 
           // changeStart で隣の錨を越えて動かすと、その錨の終端が短くなったり記録が落ちたりして、
           // 戻しても元に戻らない。そのため、対象以外が全て同じ場合にだけ、戻した結果が元と
-          // 等しいことを見る。数だけでは、数が同じまま隣が短くなる場合を見逃す。
+          // 等しいことを確認する。数だけでは、数が同じまま隣が短くなる場合を見逃す。
           const othersUnchanged = nonTargetEntriesEqual(initial, moved.series, id);
           if (othersUnchanged && gapClosedExactly) {
-            // 代わりに、1 つ古い錨が元の開始まで途切れずに続くことと、それ以外が
-            // 元と同じことを見る。
+            // 代わりに、1 つ古い錨が元の開始まで途切れずに続くことと、それ以外が元と同じことを
+            // 確認する。
             const backOlderIndex = back.series.entries.findIndex(
               (entry) => entry.anchor.id === olderId,
             );
@@ -472,7 +471,7 @@ describe('time-anchor + history undo/redo — seed 24002 bounded-limit + model',
 
   it('FR-74: after overflowing the limit, undoing the WHOLE retained stack lands on the oldest retained pre-state', () => {
     // 上限を越えると、より古い取り消し単位から落ちる。残った分を全て取り消しても元には戻らず、
-    // 残った中で最も古い編集の直前の状態に戻る。モデルと比べ、落とす側や数のずれを見る。
+    // 残った中で最も古い編集の直前の状態に戻る。モデルと比べ、落とす側や数のずれを確認する。
     fc.assert(
       fc.property(
         anchorSeriesArb(cal),
@@ -756,8 +755,8 @@ describe('time-anchor + history undo/redo — seed 24001 mixed-granularity expan
           expect(viewSeries(history.state)).toEqual(viewSeries(initial));
           expect(history.redoStack.length).toBe(1);
 
-          // 取り消したあと別の編集をすると、やり直しの分は捨てられ、取り消した編集を
-          // 新しい側へ再生できない。
+          // 取り消したあと別の編集をすると、やり直しの分は捨てられ、取り消した編集を新しい側へ
+          // 再適用できない。
           const afterB = applyMixedEdit(history.state, opB);
           if (afterB === undefined) {
             const redoneA = redo(history).history;
@@ -1137,12 +1136,11 @@ describe('time-anchor + history undo/redo — seed 24004 multi-feature + inverse
           expect(inserted.entries.length).toBe(initial.entries.length + 1);
           assertStepInvariants(inserted);
 
-          // より古い錨の終端が at より新しい場合、at へ入れるとその終端が at まで短くなる。
-          // 入れた錨を消しても短くなった終端は戻らない。また、入れる年が既にある錨の
-          // 終わりちょうどの場合、入れた錨を消すと前の錨がその先まで延びる（錨の削除は
-          // 前の記録を続ける決まり）。どちらの場合も往復は元に戻らないため、既にある
-          // 記録が全て同じで、入れる年が既存錨の終わりと一致しない場合にだけ、
-          // 入れて消す往復が元に戻ることを見る。
+          // より古い錨の終端が at より新しい場合、at へ入れるとその終端が at まで短くなる。入れた
+          // 錨を消しても短くなった終端は戻らない。また、入れる年が既にある錨の終わりちょうどの
+          // 場合、入れた錨を消すと前の錨がその先まで延びる（錨の削除は前の記録を続ける決まり）。
+          // どちらの場合も元には戻らないため、既にある記録が全て同じで、入れる年が既存の錨の
+          // 終わりと一致しない場合にだけ、入れて消す操作で元に戻ることを確認する。
           const originalKey = JSON.stringify(
             initial.entries.map((e) => ({ id: e.anchor.id, start: e.start, end: e.end })),
           );

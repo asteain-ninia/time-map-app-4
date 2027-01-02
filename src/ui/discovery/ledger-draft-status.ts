@@ -33,7 +33,7 @@ export class LedgerDraftStatusStore {
     for (const listener of this.openListeners) listener();
   }
 
-  /** 文書を入れ替える前に比べる同一性。入力値自体は呼び出し側に渡さない。 */
+  /** 文書を入れ替える前に同一性を比較するための値。入力値自体は呼び出し側に渡さない。 */
   readReplacementDraft(): object | null {
     return this.replacementDraft;
   }

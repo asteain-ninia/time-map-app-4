@@ -8,7 +8,7 @@ import type { FeatureId } from '../ids';
 export interface ParentCandidate {
   readonly featureId: FeatureId;
   readonly displayName: string;
-  /** 記録はあるが下位領域が居なくてその年に存在しない集約地物。選ぶと子を得て存在する。 */
+  /** 記録はあるが下位領域がないため、その年に存在しない集約地物。選ぶと下位領域を持つようになり、存在する。 */
   readonly absent?: boolean;
 }
 

@@ -124,7 +124,7 @@ export function resetDraft(): null {
 }
 
 /**
- * 1 点目で決まること: 穴か飛び地かと、描く輪を入れる輪の、一周の内側の極の側（`commands.ts` の
+ * 1 点目で決まること: 穴か飛び地かと、描く輪を入れる輪における一周の内側の極の側（`commands.ts` の
  * `ringPlacementAt`）。
  */
 export interface RingPlacement {
@@ -205,8 +205,7 @@ export const besideFirst = (draft: RingAddDraft): RingAddDraft =>
   ({ ...draft, firstPresses: placedBesideFirst(draft.firstPresses, draft.vertices.length) });
 
 /**
- * カーソルの位置を更新する。`previewSnap` は、その位置で置くと吸着する既存の頂点（無ければ
- * null）。
+ * カーソルの位置を更新する。`previewSnap` は、その位置で置くと吸着する既存の頂点（無ければ null）。
  */
 export function updatePreview(
   draft: RingAddDraft,

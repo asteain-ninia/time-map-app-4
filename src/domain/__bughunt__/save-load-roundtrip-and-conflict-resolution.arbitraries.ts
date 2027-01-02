@@ -496,9 +496,9 @@ export function applyCmd(project: DomainProject, cmd: EditCmd): DomainProject {
         lon: cur.coordinate.lon + cmd.dLon,
         lat: cur.coordinate.lat + cmd.dLat,
       });
-      // 1つの番号は1つの座標を指す。同じ番号を動かす前と同じ座標で持つほかの記録
-      // （ほかの地物の歴史と、同じ歴史のほかの歴史の錨）にも同じ新しい座標を書く。
-      // 片方の記録だけ書き換えると、共有する頂点の座標が食い違う形になる（第277）。
+      // 1つの番号は1つの座標を指す。同じ番号を移動前と同じ座標で持つほかの記録（ほかの地物の
+      // 歴史と、同じ歴史のほかの歴史の錨）にも、同じ新しい座標を書き込む。片方の記録だけ書き
+      // 換えると、共有頂点の座標が食い違う状態になる（第277）。
       let targetRingBroke = false;
       let otherRingBroke = false;
       const newHistories = histories.map((h, hIdx) => {
@@ -517,8 +517,8 @@ export function applyCmd(project: DomainProject, cmd: EditCmd): DomainProject {
             e.anchor.snapshot.vertices,
             withVertexCoordinate(existing, movedCoordinate),
           );
-          // 輪が崩れる手の扱いは今までどおり（対象の側が崩れても進む）。ただし
-          // 共有相手の側だけが新たに崩れる場合は、その手を何もしない手にする。
+          // 輪が崩れる操作の扱いは従来どおり（対象の側が崩れても進める）。ただし共有相手の側だけが
+          // 新たに崩れる場合は、その操作を何もしない操作にする。
           const broke = e.anchor.snapshot.features.some(
             (f) =>
               f.kind === 'leaf' &&
@@ -807,9 +807,9 @@ function duplicateCount(issue: Inconsistency): number | undefined {
   return match === null ? undefined : Number(match[1]);
 }
 
-// 表示名の変更は別の問題と数えない。時刻・対象・欠けの違いは別の行として数える。
-// 重複した歴史の行だけは本数を同一性に入れない（ほかの行の修復で本数が減っても同じ行）。
-// 本数が増えた場合は addedInconsistencies の側で新しい行として数える。
+// 表示名の変更は別の問題として数えない。時刻・対象・欠落の違いは別の行として数える。重複した歴史の
+// 行だけは、本数を同一性の判定に含めない（ほかの行の修復で本数が減っても同じ行とみなす）。本数が
+// 増えた場合は addedInconsistencies の側で新しい行として数える。
 function issueKey(issue: Inconsistency): string {
   return JSON.stringify([
     issue.kind,
@@ -1626,13 +1626,12 @@ export function corruptThenRepairStep(
   tag: CorruptionTag,
   pick: number,
 ): DomainProject | null {
-  // 前提は、壊す前が読み込み可能な形であること。構造編集が輪の入れ子を崩した形
-  // （穴が外周からはみ出す等）は画面の編集では確定前に止められるが、ここの操作列は
-  // その止め方を通らない。そんな形をさらに壊すと、壊した行が輪の行を隠し、直す途中で
-  // 輪の行が再び出て収束しない（種36019）。読み込みを妨げている行に輪の行があり、
-  // ほかの行が頂点の食い違いだけなら、その回を飛ばす。食い違いだけの形と、
-  // それ以外の行が妨げている形は前提の崩れ方が別なので、飛ばさずに例外にして、
-  // 種と行の種類が分かる形で知らせる。
+  // 前提として、壊す前は読み込み可能な状態であること。構造編集で輪の入れ子が崩れた状態（穴が
+  // 外周からはみ出すなど）は画面の編集では確定前に止められるが、ここの操作列はその検証を通らない。
+  // そうした状態をさらに壊すと、壊した行が輪の行を隠し、修復の途中で輪の行が再び現れて収束しない
+  // （種36019）。読み込みを妨げている行に輪の行があり、ほかの行が頂点の食い違いだけなら、その回を
+  // 飛ばす。食い違いだけの場合と、それ以外の行が妨げている場合とでは前提の崩れ方が異なるため、
+  // 後者は飛ばさずに例外を投げ、種と行の種類が分かる形で知らせる。
   const beforeReport = checkConsistency(project, CAL);
   if (!loadReadyReport(beforeReport)) {
     const blocking = beforeReport.inconsistencies.filter((i) => !keepableEmptyAggregate(i));

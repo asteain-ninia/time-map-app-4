@@ -172,7 +172,7 @@ describe('buildDisplayDecisions — global depth only (FR-42)', () => {
   });
 
   it('子を持つ末端地物 (FR-35 中間状態) は展開されても自身の実形状を描く', () => {
-    // 集約と違い、末端地物は子が担わない自前のリングを持つので描き続ける。
+    // 集約地物と違い、末端地物は子が担わない自前のリングを持つため描き続ける。
     const forest = buildForest([leaf('host'), leaf('kid', 'host')]);
     const d = buildDisplayDecisions({ forest, globalThreshold: 1 });
     expect(d.get(fid('host'))?.verdict).toBe(DISPLAY_VERDICT.Real);

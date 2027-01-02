@@ -67,8 +67,8 @@ export const CIRCLING_SPLIT_TEXT = {
 } as const;
 
 /**
- * いまの状態の案内の文。線を描いている間は、確定できる 2 点からは確定の仕方を、閉じられる
- * 3 点からは閉じ方も言う。
+ * いまの状態の案内文。線を描いている間は、確定できる 2 点からは確定の仕方を、閉じられる 3 点からは
+ * 閉じ方も表示する。
  */
 export function knifeGuideText(state: KnifeState): string {
   switch (state.phase) {

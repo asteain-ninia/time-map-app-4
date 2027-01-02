@@ -116,7 +116,7 @@ export function enabledItem(kind: MenuItemKind): ContextMenuItem {
   };
 }
 
-/** 年の途中の時点を見ているときの項目の名前。時点を言わない項目は、いつもの名前のまま。 */
+/** 年の途中の時点を見ているときの項目の名前。時点を含めない項目は、通常のままにする。 */
 export function itemOnMonthDay(item: ContextMenuItem, at: string): ContextMenuItem {
   switch (item.kind) {
     case MENU_ITEM_KIND.CreateAnchorHere:

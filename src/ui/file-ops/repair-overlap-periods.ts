@@ -1,4 +1,4 @@
-// 読み込みの断面検査が同じ組に返す2種類の重なりを、連続する期間ごとにまとめる。
+// 読み込み時の各時点の検査が同じ組に返す2種類の重なりを、連続する期間ごとにまとめる。
 import { INCONSISTENCY, type Inconsistency } from '../../domain/persistence/index';
 import { distinctAnchorTimes } from '../../domain/persistence/consistency';
 import type { DomainProject } from '../../domain/persistence/index';

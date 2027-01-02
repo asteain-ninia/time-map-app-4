@@ -201,7 +201,8 @@ test.describe('BUGHUNT R2 — conflict flow / zoom-limit / save-load / undo連�
 
       // 2. SETTINGS / ZOOM-LIMIT round-trip — tighten the FR-10 clamp.
       let clamp = { min: 0.1, max: 10000 };
-      // 鍵を開けてから設定を開く。読むだけのままだと欄が無効で、入れたつもりの値が入らない（B115）。
+      // 鍵を開けてから設定を開く。読み取り専用のままだと入力欄が無効で、入力しても値が入らない
+      // （B115）。
       if (await clickMenuCommand(page, 'tools', 'tools.settings', { unlocked: true })) {
         await expect(page.getByTestId('settings-modal-root')).toBeVisible();
         await shot(page, 'settings-open');
@@ -216,7 +217,8 @@ test.describe('BUGHUNT R2 — conflict flow / zoom-limit / save-load / undo連�
         const TIGHT_MIN = 0.5;
         const TIGHT_MAX = 4;
         if ((await useMin.count()) > 0 && (await useMax.count()) > 0) {
-          // 鍵は開けてあるので欄は有効のはず。有効でなければ、入れずに所見へ残す（§5.100）。
+          // 鍵は開けてあるので入力欄は有効のはず。有効でなければ、入力せずに所見として記録する（§
+          // 5.100）。
           const filled =
             (await useMin.isEnabled().catch(() => false)) && (await useMax.isEnabled().catch(() => false));
           if (filled) {

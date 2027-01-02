@@ -180,7 +180,8 @@ it('上位領域が丸ごと無くなるとき、直轄領の記録だけを落�
       { year: 0, end: 10, features: [m.feature], vertices: m.vertices },
       { year: 10, end: 20, features: [o.feature], vertices: o.vertices },
     ]),
-    // 持ち主の載らない系列（ほかの地物だけが書かれた壊れた記録）も、切るものが無ければ残す。
+    // 持ち主が記載されていない系列（ほかの地物だけが書かれた壊れた記録）も、切るものがなければ
+    // 残す。
     history('g', [{ year: 0, features: [x.feature], vertices: x.vertices }]),
   ];
   const result = dropDirectDomainRecordsOf([], histories, parent, calendar);

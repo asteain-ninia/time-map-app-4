@@ -206,7 +206,8 @@ describe('checkDrillable — 穴形成 + 新領域 (受け入れ1 / 5)', () => {
     // 新領域の面積 == くり抜いた穴の面積 ([3,7]² = 16).
     expect(area(res.newRegion)).toBeCloseTo(16, 6);
 
-    // 元末端の元形状 == 穴付き原末端 + 新地物 (くり抜いた分が過不足なく新地物).
+    // 元の末端地物の元の形状 == 穴あけ後の元の末端地物 + 新しい地物（くり抜いた分が過不足なく新しい
+    // 地物になっている）。
     const recombined = union(res.holedOriginal, res.newRegion);
     expect(isOk(recombined)).toBe(true);
     if (isOk(recombined)) {
@@ -329,7 +330,7 @@ function wideLeaf() {
   ]);
 }
 
-/** 穴あけの提案を組み、穴をあけた元の面と新しい地物が引く頂点の id を全部集める。 */
+/** 穴あけの提案を作成し、穴をあけた元の面と新しい地物が参照する頂点の ID をすべて集める。 */
 function drillProposalVertexIds(
   feature: ReturnType<typeof squareLeaf>['feature'],
   store: ReturnType<typeof squareLeaf>['store'],

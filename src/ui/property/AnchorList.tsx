@@ -85,7 +85,7 @@ export function visibleRange(
   return { start: Math.min(first, Math.max(0, end - (visibleRows + overscan * 2))), end };
 }
 
-/** 選んでいる歴史の錨の存続期間の編集。入力は右サイドバーの下書きが持ち、［保存］で確定する。 */
+/** 選んでいる歴史の錨の存続期間の編集。入力値は右サイドバーの下書きに保持し、［保存］で確定する。 */
 export interface IntervalEditing {
   readonly featureId: FeatureId;
   readonly draft: IntervalDraft;
@@ -102,7 +102,7 @@ export interface IntervalEditing {
    * キーとは別。
    */
   readonly textHistoryKey: string;
-  /** この錨にほかの錨の項目を写す確認の画面を開く。未配線ならボタンを出さない。 */
+  /** この錨にほかの錨の項目を写す確認の画面を開く。未設定ならボタンを出さない。 */
   readonly onEditItems?: (featureId: FeatureId, anchorId: AnchorId) => void;
 }
 
@@ -110,7 +110,7 @@ export interface AnchorListProps {
   /** 出す行（歴史の錨と、その 1 つ前の歴史の錨の組）。組は `anchorRowsOf` が決める。 */
   readonly rows: readonly AnchorRow[];
   /**
-   * 差分の文を作る相手（選んでいる地物の id。行はその地物の系列から来る）。
+   * 差分の文を作る対象（選んでいる地物の id。行はその地物の系列から来る）。
    */
   readonly featureIdForDiff: FeatureId;
   /** 既定の母数（現在時刻の前後）を決めるための現在時刻。 */
@@ -155,7 +155,8 @@ export function AnchorList(props: AnchorListProps): JSX.Element {
   // 自動スクロールが割り込む。
   const scrollTopRef = useRef(0);
   scrollTopRef.current = scrollTop;
-  // 差分の文は錨 ID を鍵にして、見えた行だけを覚える。子自身の行が同じでも親の名前は変わりうる。
+  // 差分の文は錨 ID をキーにして、表示された行だけをキャッシュする。子自身の行が同じでも親の名前は
+  // 変わりうる。
   const diffCache = useMemo(() => new Map<AnchorId, string>(), [rows, featureIdForDiff, resolveParentName]);
 
   const all = rows;
@@ -541,7 +542,7 @@ function anchorDeleteOutcomeLines(start: TimePoint, outcome: AnchorDeleteOutcome
         outcome.staysAggregate === true
           ? PROPERTY_STRINGS.anchorDeleteLineStaysAggregate(formatThisTime(start))
           : PROPERTY_STRINGS.anchorDeleteLineFallback(formatThisTime(start)),
-        // 消す記録の終わりは 1 つ前の記録が引き継ぐ。終わりの年が変わるときだけ前後を言う。
+        // 消す記録の終わりは 1 つ前の記録が引き継ぐ。終わりの年が変わるときだけ前後を示す。
         ...(outcome.keptEnd !== null ? [PROPERTY_STRINGS.anchorDeleteLineEndKept(formatTimePoint(outcome.keptEnd))] : []),
         ...(outcome.endChange !== null
           ? [PROPERTY_STRINGS.anchorDeleteLineEndChanged(label(outcome.endChange.before), label(outcome.endChange.after))]
@@ -615,7 +616,7 @@ function AnchorIntervalEditor(props: {
     // 子の effect は親より先に動く。外側の節を `AnchorSection` の effect で開くようにすると、この
     // 時点ではまだ折りたたまれていてフォーカスを置けない。
     openWithAncestors(details);
-    // 錨 id は CSS の選択子に使えない文字を含みうるので、属性の値で突き合わせる。
+    // 錨 id は CSS セレクタに使えない文字を含みうるので、属性値で照合する。
     const head = `anchor-interval-${signalField}-${String(anchorId)}`;
     const byTestId = (id: string): HTMLElement | undefined =>
       [...details.querySelectorAll<HTMLElement>('input, button')].find((el) => el.getAttribute('data-testid') === id);

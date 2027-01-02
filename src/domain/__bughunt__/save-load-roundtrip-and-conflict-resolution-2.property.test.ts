@@ -261,11 +261,10 @@ describe('bug hunt #3 / undo-redo over mixed-granularity (seed 36002)', () => {
   });
 });
 
-// 種36019の最小の形（第274）。地物aの穴の角(20,20)が外周の三角形の辺x+y=30の外にあり、
-// 壊す前から輪の行が出ていて読み込み可能でない。ここへ頂点の食い違いを加えると輪の行が
-// 隠れ、直す途中で再び出て収束しなかった。壊す前に輪の行があれば、その回は飛ばす
-// （食い違いの行が一緒に出ていても飛ばす）。食い違いの行だけの形と、
-// それ以外の行が妨げている形は例外になる。
+// シード36019の最小構成（第274）。地物aの穴の角(20,20)が外周の三角形の辺x+y=30の外にあり、壊す
+// 前から輪の行が出ていて読み込めない。ここへ頂点の食い違いを加えると輪の行が隠れ、修復の途中で再び
+// 出て収束しなかった。壊す前に輪の行があれば、その回はスキップする（食い違いの行が一緒に出ていても
+// スキップする）。食い違いの行だけのケースと、それ以外の行が妨げているケースは例外になる。
 describe('bug hunt #3 / corrupt→repair precondition (seed 36019 minimal form)', () => {
   it('skips when a ring row blocks loading, throws on divergence only and otherwise', () => {
     const aVerts = [
@@ -328,8 +327,8 @@ describe('bug hunt #3 / corrupt→repair precondition (seed 36019 minimal form)'
     // pick=1 は a-o1 を対象にする（写しは(55,25)になる）壊し方で、種36019と同じ対象。
     expect(corruptThenRepairStep(project, 'vertex-divergence', 1)).toBeNull();
 
-    // 輪の行と食い違いの行が一緒に出ている形も飛ばす。食い違いは輪と無関係な
-    // b-v の写しで作る（輪の頂点 a-o1 の写しだと輪の行そのものが隠れてしまう）。
+    // 輪の行と食い違いの行が一緒に出ているケースもスキップする。食い違いは輪と無関係な b-v の写しで
+    // 作る（輪の頂点 a-o1 の写しだと輪の行そのものが隠れてしまう）。
     const divergentCopy = createVertex(asVertexId('a-o1'), createCoordinate(55, 25));
     const unrelatedDivergentCopy = createVertex(asVertexId('b-v'), createCoordinate(125, 25));
     const ringAndDivergent: DomainProject = {
@@ -367,7 +366,7 @@ describe('bug hunt #3 / corrupt→repair precondition (seed 36019 minimal form)'
       /not load-ready before corruption.*vertex-coordinate-divergence/,
     );
 
-    // それ以外の行（同じ地物の歴史が2本）が妨げている形は、飛ばさず例外になる。
+    // それ以外の行（同じ地物の歴史が2本）が妨げているケースは、スキップせず例外になる。
     const duplicated: DomainProject = {
       ...project,
       histories: [
@@ -382,9 +381,8 @@ describe('bug hunt #3 / corrupt→repair precondition (seed 36019 minimal form)'
   });
 });
 
-// 共有する頂点を動かす手（第277・第279）。同じ番号を同じ座標で持つほかの記録
-// （ほかの地物の歴史と、同じ歴史のほかの歴史の錨）にも同じ新しい座標を書くので、
-// 食い違いの行は出ない。
+// 共有頂点を動かす処理（第277・第279）。同じ番号を同じ座標で持つほかの記録（ほかの地物の歴史と、
+// 同じ歴史のほかの歴史の錨）にも同じ新しい座標を書き込むため、食い違いの行は出ない。
 describe('bug hunt #3 / moveVertex writes every record holding the vertex', () => {
   it('moves the shared vertex in the other history and the other anchor too', () => {
     const shared = createVertex(asVertexId('s'), createCoordinate(10, 0));
@@ -814,12 +812,11 @@ describe('bug hunt #3 / SIXTH exploration (seed 36004) — corrupt a RELOADED gr
             }
           }
           const editedReport = checkConsistency(edited, CAL);
-          // 期間編集は集約地物と子のどちらか一方の歴史だけに当たるため、集約が
-          // 子を持つ年が無くなり shape-preservation / aggregate-never-exists の
-          // 行が新規に出ることがある。この行は「そのまま残す」だけが許され
-          // 読み込みを完了できるので、新規のこの種類の行だけは許す
-          // （onlyNewKeepRows は aggregate-never-exists の行だけを許し、
-          // 他の種類の新規行や同じ行の水増しは許さない）。
+          // 期間編集は集約地物と子のどちらか一方の歴史にだけ適用されるため、集約地物が子を持つ年が
+          // 無くなり shape-preservation / aggregate-never-exists の行が新規に出ることがある。この
+          // 行は「そのまま残す」だけが許可されて読み込みを完了できるため、新規のこの種類の行だけは
+          // 許容する（onlyNewKeepRows は aggregate-never-exists の行だけを許容し、他の種類の
+          // 新規行や同じ行の水増しは許容しない）。
           const addedByEdit = addedInconsistencies(healedReport.inconsistencies, editedReport.inconsistencies);
           if (!loadReadyReport(editedReport) ||
               (addedByEdit.length > 0 &&
@@ -838,8 +835,8 @@ describe('bug hunt #3 / SIXTH exploration (seed 36004) — corrupt a RELOADED gr
           const inj2 = corrupt(edited, tag2, pick2);
           if (inj2 === null) return; // second corruption inapplicable to this edited shape — skip.
           const report2 = checkConsistency(inj2.project, CAL);
-          // 編集後に「そのまま残す」行が残っていると報告全体では検出確認が
-          // その行で通ってしまうため、壊したことで増えた行で見る。
+          // 編集後に「そのまま残す」行が残っていると、報告全体で見たときにその行だけで検出確認が
+          // 通ってしまうため、壊したことで増えた行を対象に確認する。
           if (addedInconsistencies(editedReport.inconsistencies, report2.inconsistencies).length === 0) {
             throw new Error(`second corruption "${tag2}" on a healed-then-edited project was NOT detected`);
           }

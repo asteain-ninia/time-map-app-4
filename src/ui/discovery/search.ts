@@ -19,7 +19,7 @@ export function ledgerSearch(query: string): LedgerSearch {
   const trimmed = query.trim();
   return {
     empty: trimmed === '',
-    // 名前・種別は語の途中の空白を畳まない。不可視文字は双方から取り除く。
+    // 名前・種別は語の途中の空白をまとめない。不可視文字は双方から取り除く。
     label: foldForFilter(stripInvisibleThenTrim(trimmed)),
     memo: foldForFilter(toSearchableText(trimmed)),
   };
@@ -28,8 +28,8 @@ export function ledgerSearch(query: string): LedgerSearch {
 export const LEDGER_MATCH = { Label: 'label', Memo: 'memo', None: 'none' } as const;
 export type LedgerMatch = (typeof LEDGER_MATCH)[keyof typeof LEDGER_MATCH];
 
-// 一覧の材料または錨の地物を覚えに使う。入力を 1 文字変えるたびに長い作業メモを整えない。
-// 地物の材料が無くなればこの覚えも捨てられる。文そのものが変わった場合は新しく整える。
+// 一覧の元データまたは錨の地物をキャッシュのキーにする。入力を 1 文字変えるたびに長い作業メモを整え
+// 直さない。元データが無くなればキャッシュも破棄される。文そのものが変わった場合は新しく整える。
 const searchableMemos = new WeakMap<object, { readonly raw: string; readonly folded: string }>();
 function searchableMemo(raw: string, source?: object): string {
   if (raw === '') return '';
@@ -42,8 +42,8 @@ function searchableMemo(raw: string, source?: object): string {
 }
 
 /**
- * 名前・種別（通史だけは年付き見出し）に当たれば通常の表示。作業メモだけに当たればその理由を出す。
- * 年など他の記録の属性値を検索対象に足さない。
+ * 名前・種別（通史だけは年付き見出し）に一致すれば通常の表示。作業メモだけに一致すればその理由を
+ * 出す。年など他の記録の属性値を検索対象に足さない。
  */
 export function matchLedgerSearch(
   query: LedgerSearch, label: string, kindLabel: string, workingMemo: string, memoSource?: object,

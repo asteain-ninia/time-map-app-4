@@ -57,8 +57,8 @@ function square(
 }
 
 /**
- * 大きい末端 L の中へ小さい末端 S を入れる所属変更を行い、FR-37 で直轄領を発生させる。外に普通の
- * 末端 O（あとで「親にできるか」を試す相手）を置く。
+ * 大きい末端地物 L の中へ小さい末端地物 S を入れる所属変更を行い、FR-37 で直轄領を発生させる。外に
+ * 普通の末端地物 O（あとで「親にできるか」を試す対象）を置く。
  */
 function bornDirectDomain(): {
   readonly features: readonly Feature[];

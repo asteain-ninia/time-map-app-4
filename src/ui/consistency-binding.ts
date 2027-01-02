@@ -309,7 +309,7 @@ export function bindPortsToProposal<Snapshot>(
       const connected = trial === undefined || trial === finalState
         ? joined
         : yield* connectAfterResolution(baseline, trial, joined, proposal.anchorTime, withheld);
-      // 隣とつなぐ操作では、試し当てで隣の頂点に替えたときに分けた歴史の錨も見る。
+      // 隣とつなぐ操作では、仮適用で隣の頂点に替えたときに分けた歴史の錨も対象に含める。
       const since = base.connectBorders === undefined ? finalState : baseline;
       const entries = absorbAddedAnchors(since.histories, connected.histories, proposal.anchorTime, calendar);
       const tidied = entries === connected.histories ? connected : { ...connected, histories: entries };
@@ -459,7 +459,7 @@ export function createAccumulatingApplyWithProgress<Snapshot>(
         }
         request.onFinished(result);
       },
-    // 重なりの解決の画面で断られたときも、どの面のどの年の形かを言う。
+    // 重なりの解決画面で断られたときも、どの面のどの年の形かを表示する。
     }, (result) => format(result.status === PROCESS_STATUS.Rejected
       ? { ...result, message: editRejectionMessage(result) }
       : result));
@@ -619,7 +619,7 @@ export const createLiveAddBinding: CreateLiveAddBinding = (access) => {
     },
     makeCommand: labelledMakeCommand(UI_COMMAND_LABEL.Add),
   };
-  // 足した面の重なりを、その面が効く後の年まで見る。形を変える編集と同じ検出。
+  // 足した面の重なりを、その面が有効なより新しい年まで確認する。形を変える編集と同じ検出。
   return assembleLiveBinding(access, ports, {
     createRefusal: true,
     portsFor: (proposal) => ({
@@ -660,7 +660,7 @@ function withRefusalMessage(result: ProcessResult<DomainRoot>, operation?: EditO
 }
 
 /**
- * 編集の確定のポート。編集する地物は、その時点に存在しなければならない
+ * 編集確定用のポート。編集する地物は、その時点に存在しなければならない
  * （{@link checkTimeOverExisting}）。
  */
 function editPorts(
@@ -702,7 +702,7 @@ function editPorts(
     // 多い。解決の画面の前に断ると、利用者は解決を選べない。
     checkBeforeCommit: (finalState) => editedShapeViolationsIntroduced(access.getRoot(), finalState),
     detectSpatial: () => [],
-    // 操作名は、呼び手が渡す。右サイドバーの保存は、上書きか新設かで、何が起きたかが違う。
+    // 操作名は呼び出し元が渡す。右サイドバーの保存は、上書きか新設かで操作の内容が異なる。
     makeCommand: labelledMakeCommand(label ?? UI_COMMAND_LABEL.Edit),
   };
 }
@@ -802,7 +802,8 @@ function* connectMovedFaces(
   withheld: WithheldByFace,
 ): Generator<void, DomainRoot, void> {
   const after = joinPlacedCorners(before, resolved, new Set(placedVertexIdsOf(snapshot)), anchorTime, calendar);
-  // 隣の角とちょうど同じ位置に置いた頂点は、隣の頂点に替わっている（`joinPlacedCorners`）ので、位置でも探す。
+  // 隣の角とちょうど同じ位置に置いた頂点は、隣の頂点に置き換わっている（`joinPlacedCorners`）ので、位置でも
+  // 探す。
   const was = new Map(before.histories.map((h) => [h.featureId, h] as const));
   const changed = after.histories.filter((h) => was.get(h.featureId) !== h);
   const spots = [...snapshot.vertices, ...(snapshot.reusedVertices ?? [])];
@@ -864,7 +865,7 @@ export const createLiveEditBinding: CreateLiveEditBinding = (access, label) =>
     portsFor: editPortsFor(access, label), stopsWhereEditedStays: editStay,
   });
 
-/** 形を変える編集の確定の口（輪郭のツール、頂点のドラッグ、面の移動、辺への頂点の追加）。 */
+/** 形を変える編集の確定処理（輪郭ツール、頂点のドラッグ、面の移動、辺への頂点の追加）。 */
 export const createLiveShapeEditBinding: CreateLiveShapeEditBinding = (access, label, createRefusal = false, sharesOnBorders = true) =>
   assembleLiveBinding(access, editPorts(access, label), {
     portsFor: editPortsFor(access, label, sharesOnBorders), stopsWhereEditedStays: editStay, ...(createRefusal ? { createRefusal } : {}),
@@ -1019,8 +1020,7 @@ export const createLiveDrillBinding: CreateLiveDrillBinding = (access) => {
 };
 
 /**
- * 結合の確定の口。対象の数や存在の条件は、案を組み立てるとき（`buildMergeProposal`）に
- * 調べてある。
+ * 結合の確定処理。対象の数や存在の条件は、案を組み立てるとき（`buildMergeProposal`）に調べてある。
  */
 export const createLiveMergeBinding: CreateLiveMergeBinding = (access) => {
   const ports: UnboundConsistencyPorts<MergeProposal> = {
@@ -1053,7 +1053,7 @@ export const createLiveAffiliationBinding: CreateLiveAffiliationBinding = (acces
     },
     checkTime: checkTimeOver,
     checkConstraints,
-    // 同じ頂点の重複だけを調べ、元の面の自己交差を新しい直轄領の傷に数えない。
+    // 同じ頂点の重複だけを調べ、元の面の自己交差を新しい直轄領の違反として数えない。
     checkBeforeCommit: (finalState) => vertexRevisitViolationsIntroduced(access.getRoot(), finalState),
     detectSpatial: () => [],
     makeCommand: labelledMakeCommand(UI_COMMAND_LABEL.Affiliation),

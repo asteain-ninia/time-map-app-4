@@ -409,7 +409,7 @@ function writeEditProposal(
     ));
   }
 
-  // 保存した属性を、より新しい錨へ引き継ぐ（`carry-forward.ts`）。頂点だけの編集では何も
+  // 保存した属性を、より新しい歴史の錨へ引き継ぐ（`carry-forward.ts`）。頂点だけの編集では何も
   // 変わらない。
   const carriedSeries =
     featureBefore === null || snapshot.feature === undefined
@@ -448,7 +448,8 @@ function writeEditProposal(
     index,
     anchorTime,
     calendar,
-    // 編集した地物の記録は上で書いた。ここで書くのは、動かした共有頂点を引く隣。
+    // 編集した地物の記録は上で書き込んだ。ここで書き込むのは、動かした共有頂点を参照している隣の
+    // 地物。
     () => 'sharedVertexMoved',
     movedRenames,
   );
@@ -486,7 +487,7 @@ function writeEditProposal(
       },
     );
   }
-  // 境の途中で一直線に並ぶ頂点は、この年から、その頂点を引く隣の面からも消す。
+  // 境の途中で一直線に並ぶ頂点は、この年から、その頂点を参照している隣の面情報からも削除する。
   if (snapshot.vertexDelete !== undefined) {
     const collinear = planCollinearDelete(
       root.histories,
@@ -684,8 +685,8 @@ function applyAggregateMove(
     ),
     calendar,
   );
-  // 集約地物の形は下位領域そのものなので、下位の末端地物の記録は、ユーザーが編集した記録。
-  // 同じ頂点を引く外の面情報の記録は、隣との境のために足す。
+  // 集約地物の形は下位領域そのものなので、下位の末端地物の記録はユーザーが編集した記録である。同じ
+  // 頂点を参照している外の面情報の記録は、隣との境のために追加する。
   const under = new Set(recordsUnderAt(root, aggregateId, anchorTime, calendar).map(([f]) => f.id));
   const histories = applyMovedVerticesToHistories(
     root.histories,
@@ -700,8 +701,8 @@ function applyAggregateMove(
 }
 
 /**
- * 動かした頂点の付け替えの記録を残した根を返す（{@link withVertexRenameMarks}）。
- * 付け替えが無ければそのまま返す。
+ * 動かした頂点の付け替えの記録を残したルートを返す（{@link withVertexRenameMarks}）。付け替えが
+ * 無ければそのまま返す。
  */
 function withMovedRenameMarks(
   root: DomainProject,
@@ -751,7 +752,7 @@ function carryVertexForwardIn(
   return series === history.series ? history : { featureId: history.featureId, series };
 }
 
-/** 動かす前の座標を、頂点の表から引く。元の番号をキーにする。見つからない番号は含めない。 */
+/** 動かす前の座標を、頂点の表から取得する。元の番号をキーにする。見つからない番号は含めない。 */
 function beforeBodiesOf(
   store: VertexStore | null,
   movedVertices: readonly Vertex[],
@@ -808,7 +809,7 @@ export function reportVertexCarryForward(
   const found = findHistoryIn(root.histories, featureId);
   if (found === undefined) return NO_VERTEX_CARRY_FORWARD;
   const effectiveBefore = resolveAt(found.history.series, anchorTime, calendar);
-  // 使える付け替えだけを入力にする。集約地物では、前の座標を全部の系列から引く。
+  // 使える付け替えだけを入力にする。集約地物では、前の座標をすべての系列から取得する。
   const aggregate = isAggregateMove(snapshot);
   const landing = aggregate ? undefined : resolveShareLanding(root, snapshot, anchorTime, calendar);
   const { renames, movedVertices } = effectiveMovedRenames(

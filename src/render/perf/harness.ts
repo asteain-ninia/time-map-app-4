@@ -67,7 +67,7 @@ export function defaultHarnessOptions(): HarnessOptions {
 export function runPerfHarness(options: Partial<HarnessOptions> = {}): PerfReport {
   const o: HarnessOptions = { ...defaultHarnessOptions(), ...options };
 
-  // 歴史の錨のあるプロジェクトを作り、ある年の状態にして描画の入力へ直す。
+  // 歴史の錨のあるプロジェクトを作り、ある年の状態にして描画用の入力に変換する。
   const project = generateSyntheticProject({ objectCount: o.objectCount, seed: o.seed });
   const scene = evaluateProjectForMeasurement(
     project,

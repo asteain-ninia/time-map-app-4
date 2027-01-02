@@ -27,7 +27,7 @@ export interface E2eMainState {
 
 export interface E2eMainProbe {
   readonly read: () => E2eMainState;
-  /** 自動保存のタイマーを現在時刻から数え直し、再起動した直後と同じ位相にする。 */
+  /** 自動保存のタイマーを現在時刻から数え直し、再起動した直後と同じタイミングにする。 */
   readonly rearmAutoSaveTimer: () => void;
 }
 

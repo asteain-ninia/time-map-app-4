@@ -11,7 +11,7 @@
 
 import { validateImageDescriptor, MAX_BASE_MAP_IMAGE_BYTES, fitsBaseMapPixelLimit } from '../../domain/basemap/index';
 
-/** 検査がバイト列を拒否した理由（テスト可能な判定結果。UI 上には表示しない）。 */
+/** 検査でバイト列を拒否した理由（テスト可能な判定結果。UI 上には表示しない）。 */
 export const BASE_MAP_IMAGE_REJECTION = {
   TooManyBytes: 'tooManyBytes',
   /** PNG でも JPEG でもない（空のデータ・SVG・GIF も）。 */

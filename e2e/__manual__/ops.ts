@@ -126,7 +126,7 @@ export async function drawShape(
   return ((await active.textContent()) ?? '').trim();
 }
 
-/** 検査（録画の後）: その年の頂点のうち、`at` から `tol` 度の内にある物の id（1 つに決まること）。 */
+/** 検査（録画の後）: その年の頂点のうち、`at` から `tol` 度以内にある頂点の id（1 つに決まること）。 */
 export function vertexIdNear(project: DomainProject, year: number, at: WorldPos, tol = 0.005): string {
   const hits = [...verticesAt(project, timePointYear(year)).byId.values()].filter(
     (v) => Math.abs(v.coordinate.lon - at.lon) <= tol && Math.abs(v.coordinate.lat - at.lat) <= tol,
@@ -135,7 +135,7 @@ export function vertexIdNear(project: DomainProject, year: number, at: WorldPos,
   return String(hits[0]!.id);
 }
 
-/** 検査（録画の後）: その年のその地物の頂点の id（面は輪の順、線は道の順、点は 1 つ）。 */
+/** 検査（録画の後）: その年の対象地物の頂点 id 一覧（面は輪の順、線は経路の順、点は 1 つ）。 */
 export function featureVertexIds(project: DomainProject, year: number, id: string): string[] {
   const f = featureByIdAt(project, timePointYear(year), asFeatureId(id));
   return f === undefined ? [] : referencedVertexIds(f).map(String);

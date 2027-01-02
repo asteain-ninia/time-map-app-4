@@ -348,7 +348,7 @@ export function vertexRevisitViolationsIntroduced(
   return out;
 }
 
-/** 編集の前の、その年のその面と、面が引く頂点。編集の前に無かった面は undefined。 */
+/** 編集前の、その年のその面と、面が参照する頂点。編集前に無かった面は undefined。 */
 function priorLeafAt(
   history: FeatureHistory | undefined,
   featureId: FeatureId,
@@ -391,7 +391,7 @@ function* collapsedLineEdges(line: LineFeature, store: VertexStore): Iterable<re
   }
 }
 
-/** 頂点だけを消した線なら、残る点の間にあった辺がすべて長さ 0 のときだけ、同じ傷と読む。 */
+/** 頂点だけを消した線なら、残る点の間にあった辺がすべて長さ 0 のときだけ、同じ問題とみなす。 */
 function collapsedEdgesAfterRemovingVertices(
   old: LineFeature, oldStore: VertexStore, line: LineFeature, store: VertexStore,
 ): (readonly [VertexId, VertexId])[] | undefined {
@@ -422,7 +422,7 @@ function collapsedEdgesAfterRemovingVertices(
   return edges;
 }
 
-/** 共有化で頂点の id が替わっても、同じ順に同じ点を引く線には新しい傷がない。 */
+/** 共有化で頂点の id が替わっても、同じ順に同じ点を参照する線には新しい問題はない。 */
 function sameLineCoordinates(a: LineFeature, aStore: VertexStore, b: LineFeature, bStore: VertexStore): boolean {
   return a.vertexIds.length === b.vertexIds.length && a.vertexIds.every((id, i) => {
     const av = getVertex(aStore, id);
@@ -540,7 +540,7 @@ function shapeViolationsIntroduced(
         if (trial !== undefined && isCarriedShape(priorHistory, trial) &&
             (sameRecordedShape(trial.leaf, trial.store, feature, vertices, true) ||
               sameOutline(trial.leaf, trial.store, feature, vertices, 'strictAddition'))) {
-          // 傷の数が同じでも別の交差ができる。形が変わっていない場合だけ持ち越しを許す。
+          // 問題の数が同じでも別の交差ができる。形が変わっていない場合だけ持ち越しを許す。
           breaks = introducedRingFlaw(feature, vertices, trial);
         }
       }
@@ -594,7 +594,7 @@ function bornRunUnstorable(
   };
   return vertexRunsOf(feature).some(({ key, ids, closed, circling }) => {
     // 一周の輪は、閉じる辺が 1 周先へ渡るのが正しい。一周しなくなった輪は
-    // {@link introducedRingFlaw} が見る。
+    // {@link introducedRingFlaw} が判定する。
     if (circling) return false;
     if (onlyKeys !== undefined && !onlyKeys.has(key)) return false;
     if (!unstorable(ids, entry.anchor.snapshot.vertices, closed)) return false;
@@ -704,7 +704,7 @@ export function longEdgeViolationsIntroduced(
         const coordinates = ringCoordinates(ids, vertices);
         const oldCoordinates = ringCoordinates(oldIds, prior.vertices);
         if (coordinates === undefined || oldCoordinates === undefined) return false;
-        // 形の変わらない輪は測らない（名前の変更や、隣の輪だけが変わった錨）。
+        // 形の変わらない輪は検査しない（名前の変更や、隣の輪だけが変わった錨）。
         if (sameCoordinates(coordinates, oldCoordinates)) return false;
         // 世界を一周する輪が普通の輪に（またはその逆に）替わると、辺ごとの対応が無いので、
         // 結果だけを測る。北極から南極まで届く面の、土地の側を入れ替えた輪も同じ。
@@ -738,8 +738,8 @@ export function unalignedPoleViolations(before: DomainProject, after: DomainProj
 }
 
 /**
- * 閉じない輪は、形の確定（`confirmShape`・`addRing`）と辺の長さの検査が先に断るので、
- * ここでは種類を分けない。
+ * 閉じない輪は、形の確定（`confirmShape`・`addRing`）と辺の長さの検査が先に拒否するので、ここでは
+ * 種類を分けない。
  */
 const BREAK_OF_POLE_PROBLEM = {
   [POLE_CORNER_PROBLEM.PolesAdjacent]: RING_BREAK.PolesAdjacent,
@@ -748,7 +748,7 @@ const BREAK_OF_POLE_PROBLEM = {
   [POLE_CORNER_PROBLEM.Unclosed]: RING_BREAK.Other,
 } as const;
 
-/** 違反 1 件の壊れ方（文の言い方）。違反した環が穴か飛び地かを形から引く。 */
+/** 違反 1 件の種類（文の言い回し）。違反した輪が穴か飛び地かを形から調べる。 */
 function breakOf(v: RingViolation, shape: Shape): RingBreak {
   return ringBreakOf(v.kind, shape.rings.find((r) => r.id === v.ringId)?.kind === RING_KIND.Hole);
 }
@@ -859,7 +859,7 @@ export function editRejectionMessage(rejected: RejectedResult): string {
           year,
         );
   }
-  // 記録の中身が欠けている（古い形の記録）なら、言い方を選ばない一般の文にする。
+  // 記録の中身が欠けている（古い形式の記録）なら、状況に依存しない一般的な文にする。
   if (typeof first.featureName !== 'string' || typeof first.atLabel !== 'string') {
     return RING_HIERARCHY_GATE_STRINGS.refused;
   }

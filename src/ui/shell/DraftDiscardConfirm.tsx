@@ -96,8 +96,8 @@ export function DraftDiscardConfirm(props: DraftDiscardConfirmProps): JSX.Elemen
   const { idPrefix, reason, vertexCount, held, onKeep, onDiscard } = props;
   const titleId = `${idPrefix}-confirm-title`;
   const dialogRef = useRef<HTMLDivElement | null>(null);
-  // 閉じてもフォーカスを元の要素へ戻さない。戻すと、年の欄や元のボタンが Enter や Ctrl+Z
-  // を受けてしまう。
+  // 閉じてもフォーカスを元の要素へ戻さない。戻すと、年の欄や元のボタンが Enter や Ctrl+Z を受け
+  // 取ってしまう。
   const onKeyDown = useModalKeydown(dialogRef, onKeep, false, false);
   useEffect(() => {
     dialogRef.current?.focus();

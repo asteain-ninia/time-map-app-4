@@ -132,7 +132,7 @@ export interface Inconsistency {
 }
 
 export interface ConsistencyReport {
-  /** 修復が必要な行が無いこと。知らせだけの行では開くことを妨げない。 */
+  /** 修復が必要な行が無いこと。通知だけの行では開くことを妨げない。 */
   readonly ok: boolean;
   readonly inconsistencies: readonly Inconsistency[];
   /** 記録を変えない知らせ。空の場合は省略し、修復の行とは別に保つ。 */
@@ -621,13 +621,13 @@ interface SweepMemo {
   readonly shapeIdOfKey: Map<string, number>;
   /** 断面の形の並び → 幾何の検査結果。 */
   readonly geometryOfSlice: Map<string, SliceGeometry>;
-  /** 同じ順序の形番号列で座標の食い違いが無かった断面だけを覚える。 */
+  /** 同じ順序の形番号列で座標の食い違いが無かったスナップショットだけを記録する。 */
   readonly cleanVertexSlices: Set<string>;
-  /** 自分の頂点表だけで全参照が解決した錨の形番号。異常の行は覚えない。 */
+  /** 自分の頂点表だけで全参照が解決した錨の形番号。異常のあるものは記録しない。 */
   readonly cleanMissingScopes: Set<number>;
-  /** 最後に計算した断面の地物ごとの結果。次の断面はこれとの差だけを調べる。 */
+  /** 最後に計算したスナップショットの地物ごとの結果。次のスナップショットはこれとの差だけを調べる。 */
   previous: SliceBasis | undefined;
-  /** 末端地物の形の覚え。断面をまたいで同じ地物・同じ頂点なら解決し直さない。 */
+  /** 末端地物の形のキャッシュ。スナップショットをまたいで同じ地物・同じ頂点なら解決し直さない。 */
   readonly terminalCache: TerminalShapeCache;
 }
 
@@ -738,7 +738,7 @@ function computeSliceGeometry(features: readonly Feature[], vertices: VertexStor
 // 輪の入れ子の報告は、全部を調べたときと同じ順になる。重なりの組は、使い回した分の後に調べ直した
 // 分が並ぶ。
 
-/** 最後に計算した時刻断面の、地物ごとの結果。次の断面はこれとの差だけを調べる。 */
+/** 最後に計算したスナップショットの、地物ごとの結果。次のスナップショットはこれとの差だけを調べる。 */
 interface SliceBasis {
   readonly forest: Forest;
   /** 全履歴を連結した頂点表 (同じ id は後勝ち)。幾何の検査が読むのはこれ。 */
@@ -750,11 +750,11 @@ interface SliceBasis {
   /** 末端地物 (オブジェクト) ごとの環の入れ子の結果。壊れていなければ null。 */
   readonly ringOfLeaf: ReadonlyMap<Feature, RingHierarchyFinding | null>;
   readonly geometry: SliceGeometry;
-  /** 地物 id の重複も親子の輪も無い断面か。false なら次の断面はこれを使わない。 */
+  /** 地物 id の重複も親子関係の循環も無いスナップショットか。false なら次のスナップショットはこれを使わない。 */
   readonly regular: boolean;
 }
 
-/** 親をたどって輪に入るか。たどり終えた地物は覚えるので全体で O(地物数)。 */
+/** 親をたどって循環するか。たどり終えた地物は記録するので全体で O(地物数)。 */
 function hasParentCycle(forest: Forest): boolean {
   const settled = new Set<FeatureId>();
   for (const start of forest.orderedIds) {
@@ -833,7 +833,7 @@ function computeSliceBasis(
   // 1. 地物ごとの「自分の面」。前と同じオブジェクト・同じ頂点なら解決し直さない。
   const ownAreas = new Map<FeatureId, ShapeResolution>();
   const ownChanged = new Set<FeatureId>();
-  /** 地物のオブジェクトも参照する頂点のオブジェクトも前の断面と同じ地物。 */
+  /** 地物のオブジェクトも参照する頂点のオブジェクトも前のスナップショットと同じ地物。 */
   const identical = new Set<Feature>();
   for (const id of forest.orderedIds) {
     const feature = forest.byId.get(id)!;
@@ -1050,7 +1050,7 @@ export const FORBIDDEN_SHARED_VERTEX_DETAIL = {
   PointPoint: 'point-point-shared-vertex',
 } as const;
 
-/** 頂点を引く地物の種類（集約地物は頂点を引かない）。並びは報せるときの順（点・線・面）。 */
+/** 頂点を参照する地物の種類（集約地物は頂点を参照しない）。並びは報告するときの順（点・線・面）。 */
 type VertexOwnerKind = typeof FEATURE_KIND.Point | typeof FEATURE_KIND.Line | typeof FEATURE_KIND.Leaf;
 const OWNER_RANK: Readonly<Record<VertexOwnerKind, number>> = {
   [FEATURE_KIND.Point]: 0,
@@ -1085,7 +1085,7 @@ function detectForbiddenSharedVertices(
     if (byFeature === undefined) owners.set(id, (byFeature = new Map()));
     byFeature.set(feature.id, kind);
   };
-  // 1) 点情報・線情報が引く頂点。どちらも無ければ（実データの大半）面情報を歩かない。
+  // 1) 点情報・線情報が参照する頂点。どちらも無ければ（実データの大半）面情報を走査しない。
   for (const h of histories) {
     for (const e of h.series.entries) {
       for (const f of e.anchor.snapshot.features) {

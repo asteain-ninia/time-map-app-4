@@ -20,7 +20,7 @@ export interface ProcessRunView {
 const IDLE: ProcessRunView = { busy: false, progress: null };
 
 export class ProcessRun<S> {
-  /** 走っている計算の印。描画を待たずに読める（`busy` の表示は次の描画まで替わらない）。 */
+  /** 実行中の計算を識別するトークン。描画を待たずに参照できる（`busy` の表示は次の描画まで切り替わらない）。 */
   private token: object | null = null;
 
   constructor(private readonly onChange: (view: ProcessRunView) => void) {}
@@ -79,7 +79,7 @@ export class ProcessRun<S> {
     }
   }
 
-  /** 計算を取りやめる。次の区切りで止まり、結果は渡らない。走っていなければ偽を返す。 */
+  /** 計算をキャンセルする。次の区切りで停止し、結果は渡されない。実行中でなければ偽を返す。 */
   cancel(): boolean {
     if (this.token === null) return false;
     this.token = null;

@@ -142,7 +142,7 @@ function onPointerDown(
   }
 }
 
-/** 頂点のクリックを反映する。Shift を押していれば切り替え、いなければ置き換え。 */
+/** 頂点のクリックを反映する。Shift を押していれば切り替え、押していなければ置き換える。 */
 function applyVertexClick(
   state: SelectionState,
   ownerFeatureId: FeatureId,
@@ -174,7 +174,7 @@ function onPointerUp(
       const resolver = options.rectangle ?? EMPTY_RECTANGLE_RESOLVER;
       const inside = resolver.verticesInRectangle(t.origin, at);
       if (inside === null) {
-        // 矩形の中に頂点が無いとき、Shift を押していれば選択を保ち、いなければ空にする。
+        // 矩形の中に頂点が無いとき、Shift を押していれば選択を保ち、押していなければ空にする。
         return t.shiftHeld ? cleared : EMPTY_SELECTION;
       }
       if (t.shiftHeld && cleared.vertexOwner === inside.ownerFeatureId) {

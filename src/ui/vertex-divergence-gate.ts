@@ -263,7 +263,7 @@ export function vertexDivergencesIntroduced(
           const part = shown(citingFeature(mine, id));
           const peerFeature = shown(citingFeature(other, id));
           const subject = featureByIdAt(result, at, subjectId);
-          // 名前の無い地物は空でなく id で呼ぶ（仮決定 74。その年に居る地物の呼び方）。
+          // 名前の無い地物は空でなく id で呼ぶ（仮決定 74。その年に存在する地物の呼び方）。
           const subjectName =
             subject !== undefined
               ? featureDisplayName(subject)

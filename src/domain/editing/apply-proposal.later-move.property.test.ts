@@ -216,9 +216,9 @@ const worldArb: fc.Arbitrary<World> = fc
   .map(({ t, years, moves, two, bAnchors, lAnchors, lBare, l2Anchors, cAnchors, aEnds, aEndIndex, aAnchors }) => {
     const schedule = new Map<string, Move>();
     for (const m of moves) {
-      // 動いた先が、ほかの頂点の元の座標や動いた先と重ならないように、経度の端数を頂点ごとに変える
-      // （偶然同じ座標に重なると、「同じ座標なのに別の id」として共有の検査が誤って検出する）。
-      // q は西へ動く（東へ動くと二つ目の領土が L の土地へ入り込み、重なる世界ばかりになる）。
+      // 移動先が、ほかの頂点の元の座標や移動先と重ならないように、経度の端数を頂点ごとに変える
+      // （偶然同じ座標に重なると、「同じ座標なのに別の id」として共有の検査が誤って検出する）。q は
+      // 西へ動く（東へ動くと二つ目の領土が L の土地へ入り込み、重なるケースばかりになる）。
       const dx = (m.id === 'q' ? -1 : 1) * (m.dx + (MOVABLE.indexOf(m.id) + 1) / 16);
       const back = m.back === undefined ? undefined : years[m.yearIndex + m.back];
       if (!schedule.has(m.id)) {
@@ -337,10 +337,10 @@ function assertAddedPointsOnEdges(
 }
 
 /**
- * 輪 1 本の並びで、元の点と足された点を見分ける。元の点の座標の並びが、修正後の並びの中に
- * その順で現れる合わせ方を探し、合わせた位置を真、足された点の位置を偽で返す。座標が同じ点が
- * 複数あるときは、頂点の番号まで同じ合わせ方を優先する（別の輪の元の点や、付け替えで番号が
- * 変わった元の点と、座標が同じ足された点を取り違えないため）。合わせ方が無ければ undefined。
+ * 輪 1 本の並びで、元の点と追加された点を見分ける。元の点の座標の並びが、修正後の並びの中にその順で
+ * 現れる対応付けを探し、対応した位置を真、追加された点の位置を偽で返す。座標が同じ点が
+ * 複数あるときは、頂点の番号まで同じ対応付けを優先する（別の輪の元の点や、付け替えで番号が変わった
+ * 元の点と、座標が同じ追加された点を取り違えないため）。対応付けが無ければ undefined。
  */
 function originalFlagsInRing(
   beforeIds: readonly VertexId[],
@@ -350,8 +350,8 @@ function originalFlagsInRing(
 ): boolean[] | undefined {
   const n = beforePts.length;
   const m = afterPts.length;
-  // best[i][j]: 元の i 番目からを、修正後の j 番目からの並びに合わせたときの、番号まで同じ点の
-  // 最大数。合わせられなければ -Infinity。
+  // best[i][j]: 元の i 番目からの並びを、修正後の j 番目からの並びに対応付けたときの、番号まで同じ
+  // 点の最大数。対応付けられなければ -Infinity。
   const best: number[][] = Array.from({ length: n + 1 }, () => Array<number>(m + 1).fill(-Infinity));
   best[n]!.fill(0);
   const matchScore = (i: number, j: number): number =>
@@ -477,12 +477,12 @@ function assertSharingKept(
 }
 
 /**
- * T 字がないことの確認: 新しい持ち主（分割した片・結合した地物）の頂点が、隣の地物の辺のうち **両端が確定の年と
- * 同じ座標にある辺**の途中（両端を除く）に乗っていないこと（`until` の手前）。隣の辺の両端が分割した年と同じ座標に
- * 戻った歴史の錨にも、切り口が入っていることを確認する。端が動いた辺は除く。これは、分割した片は終わりのない歴史の錨でより新しい年の移動に
- * 追従しないため、延長上を動いた辺に角が乗るのは入力の形状どおりであり、その辺の途中に新しい持ち主の点が乗るのも、
- * 結合前の主体や隣の辺が既にその点の上を通っていた入力の形状どおりだからである。結合した地物はその年の主体の形を
- * 合わせた形なので、より新しい年に動いた角が隣の辺に乗る場合と、主体の辺どうしが既に交わっていた点
+ * T 字がないことの確認: 新しい持ち主（分割した片・結合した地物）の頂点が、隣の地物の辺のうち **両端が確定の年と同じ
+ * 座標にある辺**の途中（両端を除く）に乗っていないこと（`until` の手前）。隣の辺の両端が分割した年と同じ座標に戻った
+ * 歴史の錨にも、切り口が入っていることを確認する。端が動いた辺は除く。分割した片は終わりのない歴史の錨であり、より
+ * 新しい年の移動に追従しないため、延長上を動いた辺に角が乗るのは入力の形状どおりである。その辺の途中に新しい持ち主の
+ * 点が乗るのも、結合前の主体や隣の辺が既にその点の上を通っていた入力の形状どおりである。結合した地物はその年の主体の
+ * 形を合わせた形なので、より新しい年に動いた角が隣の辺に乗る場合と、主体の辺どうしが既に交わっていた点
  * （`drawnCrossingsAt`）に角ができる場合も除く。
  */
 /**
@@ -579,8 +579,8 @@ function assertOriginalIdsKept(
   pieces: readonly Feature[],
 ): void {
   const heldByPieces = new Set(pieces.flatMap((f) => referencedVertexIds(f)));
-  // 分割前の記録のどこかにある番号は、作り直した番号ではない（同じ座標の既存の番号へ畳む付け替え。
-  // 種を +3 ずらすと q → a0 がこれに当たり、a0 は分割前に A・L・L2 が引いている）。
+  // 分割前の記録のどこかにある番号は、作り直した番号ではない（同じ座標の既存の番号へ統合する付け
+  // 替え。種を +3 ずらすと q → a0 がこれに当たり、a0 は分割前に A・L・L2 が参照している）。
   const preexisting = new Set<VertexId>();
   for (const h of before.histories) {
     for (const e of h.series.entries) {
@@ -627,14 +627,14 @@ function assertEarlierSharingKept(before: DomainProject, after: DomainProject, y
   }
 }
 
-/** 隣の面情報の歴史の錨は増えない（B368）: `owners` の履歴の錨の始まりの年は、分ける前と同じ。 */
+/** 隣の面情報の歴史の錨は増えない（B368）: `owners` の歴史の錨の開始年は、分割前と同じ。 */
 function assertNeighbourAnchorsKept(before: DomainProject, after: DomainProject, owners: readonly string[]): void {
   const startsOf = (root: DomainProject, owner: string): number[] =>
     root.histories.find((h) => h.featureId === asFeatureId(owner))!.series.entries.map((e) => e.start.year);
   for (const owner of owners) expect(startsOf(after, owner), `${owner} の歴史の錨`).toEqual(startsOf(before, owner));
 }
 
-/** A の輪が、どの歴史の錨でも自分と交わっていないか（確定と読み込みと同じ判定）。 */
+/** A の輪が、どの歴史の錨でも自己交差していないか（確定と読み込みと同じ判定）。 */
 function aRingCrossesItself(root: DomainProject): boolean {
   const a = root.histories.find((h) => h.featureId === asFeatureId('A'));
   if (a === undefined) return false;
@@ -651,11 +651,10 @@ function aRingCrossesItself(root: DomainProject): boolean {
 }
 
 /**
- * 歴史の錨のどれかで、末端地物どうしが重なる世界か（読み込みの検査と同じ判定）。
- * 0 年の形では重ならないが、後の錨で頂点が動くと重なることがある。その世界では切り口が
- * 隣の辺の途中に乗ったまま入らないことがある（種を +14 ずらすと、500 年の L の辺の途中に
- * 切り口 (5, 0) が残って落ちた）。錨の終わりで始まる区間は地物が減るだけなので、始まりの
- * 年だけ見る。
+ * 歴史の錨のどれかで、末端地物どうしが重なる状態か（読み込みの検査と同じ判定）。0 年の形では
+ * 重ならないが、より新しい年の歴史の錨で頂点が動くと重なることがある。その状態では切り口が隣の辺の
+ * 途中に乗ったまま入らないことがある（種を +14 ずらすと、500 年の L の辺の途中に切り口 (5, 0) が
+ * 残って落ちた）。歴史の錨の終了年で始まる区間は地物が減るだけなので、開始年だけ確認する。
  */
 function terminalOverlapExists(root: DomainProject): boolean {
   const years = [...new Set(root.histories.flatMap((h) => h.series.entries.map((e) => e.start.year)))];
@@ -701,9 +700,9 @@ describe('後の錨で頂点が動く・名前だけ変わる・隣の面や集�
         const after = applySplitProposal(root, toEditProposal(proposal, timePointYear(t)), CAL);
         expect(divergenceCount(after)).toBe(0);
         const aId = asFeatureId('A');
-        // 付け替えと切り口は区切りを置かずに持ち込む。継承先の後ろの錨（記録どおり分ける前の形）
-        // も、座標が同じ頂点は新しい片と同じ id を参照する。新しい片は元の地物の終わりを継がない（B77）ので、元の
-        // 地物が終わった後の年も、隣接する地物との共有を確認する。
+        // 付け替えと切り口は区切りを置かずに持ち込む。継承先のより新しい年の歴史の錨（記録どおり分割前の形）も、
+        // 座標が同じ頂点は新しい片と同じ id を参照する。新しい片は元の地物の終了年を継がない（B77）ので、元の
+        // 地物が終了したより新しい年も、隣接する地物との共有を確認する。
         assertLaterAnchorsKeepCoordinates(root, after, t);
         const pieces = proposal.newFeatures ?? [proposal.newFeatures[0]!];
         const owners = new Set<FeatureId>(pieces.map((f) => f.id));
@@ -790,9 +789,9 @@ describe('後の錨で頂点が動く・名前だけ変わる・隣の面や集�
     // 同じ歴史の錨にだけ入る。
     fc.assert(
       fc.property(worldArb, fc.integer({ min: -3, max: 3 }), fc.integer({ min: 1, max: 9 }), ({ root, t, years }, off, y) => {
-        // A の輪が自分と交わる世界は入力から外す。後の錨で a0 が右の辺 s1–s2 を越えるなど、
-        // 確定では作れない形であり、その年は足した頂点が A と B のどちらか一方にだけ入ることが
-        // ある（種を +2・+3 ずらすと再現し、落ちた入力は全部この形だった）。
+        // A の輪が自己交差する状態は入力から外す。より新しい年の歴史の錨で a0 が右の辺 s1–s2 を
+        // 越えるなど、確定では作れない形であり、その年は足した頂点が A と B のどちらか一方にだけ
+        // 入ることがある（種を +2・+3 ずらすと再現し、落ちた入力は全部この形だった）。
         fc.pre(!aRingCrossesItself(root));
         expect(divergenceCount(root)).toBe(0);
         const w = at(root, t);

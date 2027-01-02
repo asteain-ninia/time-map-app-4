@@ -61,7 +61,7 @@ export function surveyLineMenuItems(
   return items;
 }
 
-/** 端点の小数の桁。1 桁で言い分けられなければ増やす（最後は読み取りの十進と同じ 6 桁）。 */
+/** 端点の小数の桁。1 桁で区別できなければ増やす（最後は読み取りの十進と同じ 6 桁）。 */
 const END_DIGITS = [1, 2, 4, 6] as const;
 
 /** 端点の文。見分けられるいちばん少ない桁にする。6 桁でも同じなら `distinct: false`。 */

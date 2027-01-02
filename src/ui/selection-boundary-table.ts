@@ -1,4 +1,4 @@
-// 一つの錨境の証明。実在する引用と明示された有向対応だけを扱う純粋関数。
+// 一つの錨の境界の証明。実在する参照と明示された有向対応だけを扱う純粋関数。
 import type { VertexId } from '../domain/ids';
 
 export type Links = Map<VertexId, Set<VertexId>>;

@@ -32,8 +32,8 @@ export const defaultCommitScheduler: CommitScheduler = (run) => {
   };
   if (typeof requestAnimationFrame === 'function') {
     requestAnimationFrame(start);
-    // 待っている間にウィンドウが隠れると requestAnimationFrame が呼ばれず、確定が終わらない。
-    // 時間切れで始める。
+    // 待機中にウィンドウが非表示になると requestAnimationFrame が呼ばれず、確定が終わらない。
+    // タイムアウトで処理を開始する。
     setTimeout(start, 100);
     return;
   }

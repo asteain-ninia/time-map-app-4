@@ -16,7 +16,7 @@ export interface ReparentCommitOptions {
   readonly directDomainPreviewKey?: string;
 }
 
-/** 新しく作る集約地物と、もうある移動先だけ。表示用の名前・種別を含めない。 */
+/** 新しく作る集約地物と、既存の移動先だけ。表示用の名前・種別は含めない。 */
 export function structuralDecision(decision: ParentDecision): ParentDecision {
   return decision.kind === PARENT_DECISION.Create
     ? { kind: decision.kind, spec: { name: PREVIEW_AGGREGATE_NAME }, above: structuralDecision(decision.above) }
@@ -27,7 +27,7 @@ export function structuralKey(decision: ParentDecision, options: ReparentCommitO
   return JSON.stringify([structuralDecision(decision),options?.carryAcrossAbsence ?? null,options?.directDomainPreviewKey ?? null]);
 }
 
-/** 確定を試した後の記録にある直轄領の名前と、それが効く今回の区間。 */
+/** 確定を試した後の記録にある直轄領の名前と、それが適用される今回の区間。 */
 export interface DirectDomainNamePeriod extends TimeInterval {
   readonly name: string;
   readonly startsAtConfirmation: boolean;
@@ -35,7 +35,7 @@ export interface DirectDomainNamePeriod extends TimeInterval {
 
 /** 確定を試して分かった変化。 */
 export interface ReparentOutcome {
-  /** 確定の年に直轄領を持つ上位領域。残りの領域が生じるかを、起きる前に言い切るのに使う。 */
+  /** 確定の年に直轄領を持つ上位領域。残りの領域が生じるかを、起きる前に判定するのに使う。 */
   readonly directDomainOwners: ReadonlySet<FeatureId>;
   /** 作り替える末端地物ごとの、今回指定する直轄領の名前が効く区間。 */
   readonly directDomainNamePeriods: ReadonlyMap<FeatureId, readonly DirectDomainNamePeriod[]>;
@@ -48,7 +48,7 @@ export interface ReparentOutcome {
   readonly lines: readonly string[];
 }
 
-/** 試した確定が、重なりの解決で止まったときの予告。断られたとき（null）と分ける。 */
+/** 確定の試行が、重なりの解決で止まったときの予告。拒否されたとき（null）と区別する。 */
 export interface PreviewNeedsOverlapResolution {
   /** どの地物を残しても変わらない、終わる年の文。 */
   readonly settledLines: readonly string[];

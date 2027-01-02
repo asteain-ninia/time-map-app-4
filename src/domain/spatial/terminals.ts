@@ -177,7 +177,7 @@ function referencedVertexSnapshot(feature: Feature, store: VertexStore): VertexS
   return { byId };
 }
 
-/** 覚えている形がまだ使えるか。記録された形と、使う頂点の座標がすべて同じなら使える。 */
+/** キャッシュした形状がまだ有効か。記録された形状と、使う頂点の座標がすべて同じなら有効。 */
 function cacheEntryStillValid(entry: CacheEntry, feature: Feature, store: VertexStore): boolean {
   const was = entry.feature;
   if (feature.kind !== FEATURE_KIND.Leaf || was.kind !== FEATURE_KIND.Leaf) return was === feature;

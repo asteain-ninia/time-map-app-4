@@ -53,7 +53,7 @@ export function useDirectDomainName(
   return [value, setValue, input];
 }
 
-/** 欄に入れた名前を確定へ渡す形（空なら渡さない。確定は既定の名前を使う）。 */
+/** 欄に入れた名前を確定処理へ渡す形（空なら渡さない。確定時は既定の名前を使う）。 */
 export function directDomainNameOverrideOf(typed: string): { readonly directDomainNameOverride?: string } {
   const name = typed.trim();
   return name === '' ? {} : { directDomainNameOverride: name };

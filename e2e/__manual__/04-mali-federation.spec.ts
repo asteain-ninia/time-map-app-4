@@ -97,7 +97,7 @@ recordScenario(SAMPLE_ID, {
     await ctx.scrollUntilVisible(page.getByTestId('parent-row'), panelBody, { label: '上位領域を見せる' });
     await expect(page.getByTestId('parent-value')).toHaveText(COMMUNAUTE_NAME);
     await ctx.pause(2000);
-    // 一覧でフランス共同体を押して、地図を 2 国の全体に寄せ直してから、選びを外す。
+    // 一覧でフランス共同体を押して、地図を 2 国の全体に寄せ直してから、選択を外す。
     await ctx.click(row(COMMUNAUTE), { label: '一覧でフランス共同体を選ぶ' });
     await expect(active).toHaveText(COMMUNAUTE);
     await ctx.pause(1500);

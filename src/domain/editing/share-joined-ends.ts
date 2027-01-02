@@ -12,7 +12,7 @@ import { endsOf, vertexCoordKey } from '../vertex-weld';
 import { withHistories } from './anchor-write';
 import { applyVertexRemapToHistories, applyWeldSnap } from './vertex-remap-snap';
 
-/** 直轄領のこの輪が続く間に、ほかの面が同じ位置で端を引く最初の年。 */
+/** 直轄領のこの輪が続く間に、ほかの面が同じ位置で端を参照する最初の年。 */
 function firstSharedYear(
   root: DomainProject,
   directId: FeatureId,

@@ -134,7 +134,8 @@ function walkCarryForward(
     // 「T より後ろ」だけ。T ちょうどの錨は保存そのものが書いている。
     if (compare(entry.start, baseTime, calendar) <= 0) continue;
     const feature = featureIn(entry.anchor.snapshot, featureId);
-    // 地物が載っていない錨で止める。飛ばして進むと、消えて再び現れた地物まで書き換える。
+    // 地物が記録されていない歴史の錨で止める。飛ばして進むと、消えて再び現れた地物まで書き
+    // 換えてしまう。
     if (feature === null) return;
 
     const current = carriedAttributesOf(feature);
@@ -241,7 +242,7 @@ function indexedDivergingEntry(
   }
   if (index === null) return undefined;
 
-  // T より後の最初の錨を見つける。基準の値と違うか、地物が載っていなければ、それを返す。
+  // T より後の最初の歴史の錨を見つける。基準の値と違うか、地物が記録されていなければ、それを返す。
   let low = 0;
   let high = entries.length;
   while (low < high) {
@@ -350,7 +351,7 @@ function withCarried(
   return next;
 }
 
-/** 引き継ぎを当てた系列を返す。書き換えが無ければ入力をそのまま返す。 */
+/** 引き継ぎを適用した系列を返す。書き換えが無ければ入力をそのまま返す。 */
 export function applyCarryForward(
   series: AnchorSeries,
   baseTime: TimePoint,

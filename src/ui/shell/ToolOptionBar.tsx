@@ -22,7 +22,7 @@ import { EDIT_TOOL_STRINGS } from './strings';
 import { TOOL_ID, editToolName } from './tools';
 
 /**
- * 対象欄を自分で書くツール。ここから `activeFeature` の名前を書くと、ツールが書いた対象を
+ * 対象欄を自ら書き込むツール。ここから `activeFeature` の名前を書き込むと、ツールが書き込んだ対象を
  * 消してしまう。
  */
 const TOOLS_WITH_OWN_TARGET: ReadonlySet<ToolId> = new Set<ToolId>([
@@ -141,6 +141,6 @@ function describeTargetOf(
   absent: { readonly name: string | null } | null,
 ): string | null {
   if (feature !== undefined) return describeOptionBarTarget(feature);
-  // 選んだまま存在しない年。状態行・右の欄は「選んだまま」と言うので揃える。
+  // 選んだまま存在しない年。状態行・右の欄では「選んだまま」と表記するので、それに揃える。
   return absent === null ? null : EDIT_TOOL_STRINGS.targetAbsent(absent.name);
 }

@@ -104,7 +104,7 @@ export interface UseKnifeToolOptions<S> {
   readonly onConflicts?:
     | ((result: ProcessResult<S>, proposal: EditProposal<SplitEditProposal>, resume: () => void) => void)
     | undefined;
-  /** 選んだ対象を、画面の選択にもする。末端の地物だと確かめた後にだけ呼ぶ。 */
+  /** 選んだ対象を、画面の選択状態にも反映する。末端地物だと確認した後にだけ呼ぶ。 */
   readonly onTargetSelected?: ((featureId: FeatureId) => void) | undefined;
   /**
    * 中止したときに、{@link onTargetSelected} の選択を元に戻す。戻さないと、Delete でその地物が
@@ -142,7 +142,7 @@ export interface UseKnifeToolState {
    * 変えただけで結果が変わるため、フラグで持つ。
    */
   readonly inheritChosenByUser: boolean;
-  /** 分断線へ戻るときに残しておく、入れた名前と種別。点が無くなるか、対象を外したら捨てる。 */
+  /** 分断線へ戻るときに残しておく、入力した名前と種別。点が無くなるか、対象を外したら破棄する。 */
   readonly carriedFields: TypedFields | null;
 }
 
@@ -153,7 +153,7 @@ export interface UseKnifeToolActions {
   selectTarget(featureId: FeatureId): void;
   /** 分断線の点を打つ。 */
   placeCutPoint(point: WorldCoordinate): void;
-  /** 1〜2 点の分断線を、世界を一周する線にする。できない線は、面の追加と同じ文で断る。 */
+  /** 1〜2 点の分断線を、世界を一周する線にする。できない線は、面の追加と同じ文言で拒否する。 */
   circleCutLine(): void;
   /** 最初の点の円の中を押した。3 点以上なら線を閉じ、足りなければ点を打つ。 */
   clickInsideCircle(point: WorldCoordinate, insideCircle: boolean): void;
@@ -173,7 +173,7 @@ export interface UseKnifeToolActions {
   confirmInheritor(): void;
   /** 名前と種別を付けて保存する。 */
   save(props: NewFeatureProperties): void;
-  /** 対象が隠れたか、その年に無くなった。理由を出し、対象を選ぶ段へ戻る。ツールは続ける。 */
+  /** 対象が隠れたか、その年に無くなった。理由を表示し、対象を選ぶ段階へ戻る。ツールは継続する。 */
   dropTarget(): void;
   /**
    * 点をすべて破棄し、対象はそのままにする（Escape の 1 段）。1 つずつ戻すのは
@@ -190,11 +190,11 @@ export interface UseKnifeToolActions {
   backToCut(): void;
   /** 保存を断られた後、点と、入れた名前・種別を残して引き直しへ戻る。 */
   resumeFromRejected(): void;
-  /** 年の移動の［破棄する］。どの局面からでも、対象を掴んだまま空の分断線へ戻す。 */
+  /** 年の移動時の［破棄する］。どの状態からでも、対象を選択したまま空の分断線へ戻す。 */
   discardForTimeMove(): void;
   /**
-   * 対象だけを外す（Escape の 1 段）。ツールは続ける。{@link dropTarget} と違い、利用者が自分で
-   * 外したので、理由は出さない。
+   * 対象だけを外す（Escape の 1 段階）。ツールは継続する。{@link dropTarget} と違い、利用者が自分で
+   * 外したので、理由は表示しない。
    */
   releaseTarget(): void;
   /** 全部やめる。 */
@@ -267,7 +267,7 @@ export function useKnifeTool<S>(options: UseKnifeToolOptions<S>): UseKnifeTool {
     setInheritChosenByUser(false);
   }, []);
 
-  // 確定した後も、ツールは続ける。何も受けない状態ではなく、次の対象を選ぶ段へ戻す。
+  // 確定した後も、ツールは継続する。何も操作を受け付けない状態ではなく、次の対象を選ぶ段階へ戻る。
   const rearm = useCallback(() => {
     setState(startKnife());
     setMessage(null);
@@ -537,7 +537,7 @@ export function useKnifeTool<S>(options: UseKnifeToolOptions<S>): UseKnifeTool {
     setMessage(null);
   }, []);
 
-  // 片は確定し直したときに作り直すので、選びかけの引き継ぎ先は持ち越さない。
+  // 分けた面は確定し直したときに作り直すので、選びかけの引き継ぎ先は持ち越さない。
   const backToCut = useCallback(() => {
     setState(backToDrawing);
     setMessage(null);
@@ -550,7 +550,7 @@ export function useKnifeTool<S>(options: UseKnifeToolOptions<S>): UseKnifeTool {
     setRejected(false);
   }, [rejected]);
 
-  /** 2 段目: 対象だけを離して対象選択へ戻す（道具は持ったまま・断りは出さない）。 */
+  /** 2 段階目: 対象だけを解除して対象選択へ戻す（ツールは継続し、拒否のメッセージは表示しない）。 */
   const releaseTarget = useCallback(() => {
     if (
       state.phase === KNIFE_PHASE.Inactive ||

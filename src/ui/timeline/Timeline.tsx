@@ -81,7 +81,7 @@ export interface TimelineProps<S> {
   /** 右クリック「この年に歴史の錨を作成」。`move` は、作成を決めた後でその年へ移る関数。 */
   readonly onRequestCreateAnchor?: (featureId: FeatureId, at: TimePoint, move: (afterMove: () => void, discardedDraft?: string) => void) => void;
   readonly onRequestAnchorDelete?: (featureId: FeatureId, entry: AnchorEntry) => void;
-  /** 右クリック「この錨の開始年を変える」: 素性欄の存続期間の欄を開いて焦点を置く。 */
+  /** 右クリック「この錨の開始年を変える」: 素性欄の存続期間の欄を開いてフォーカスを移す。 */
   readonly onRequestAnchorStartEdit?: (featureId: FeatureId, entry: AnchorEntry, origin: AnchorStartEditOrigin) => void;
   /** 「ほかの錨から項目を写す」。その歴史の錨の年へ移ってから、確認の画面を出す。 */
   readonly onRequestAnchorItemsEdit?: (featureId: FeatureId, entry: AnchorEntry) => void;
@@ -223,7 +223,7 @@ export function Timeline<S>(props: TimelineProps<S>): JSX.Element {
   } | null>(null);
   const announceMove = useCallback(
     (point: TimePoint): void => {
-      // すでにその時刻に居るなら、これ以上何も動かない ―― その場で言ってよい。
+      // すでにその時刻にいるなら、これ以上何も動かないため、その場で通知してよい。
       if (compare(t.currentTime, point, t.calendar) === 0) {
         succeeded(
           RAIL_STRINGS.movedTo(formatTimePoint(point)) +
@@ -254,8 +254,8 @@ export function Timeline<S>(props: TimelineProps<S>): JSX.Element {
   }, [t.currentTime, t.calendar, store, statusMessages]);
 
   /**
-   * 年を動かし、動いたら言う。`andThen` は、動いた後の続き。確認で止まったら、［破棄する］で
-   * 動く。
+   * 年を移動し、移動したら通知する。`andThen` は移動後の処理。確認で止まったら、［破棄する］を
+   * 選ぶと実行される。
    */
   const moveAnnounced = useCallback(
     (point: TimePoint, andThen?: () => void, source?: TimeChangeSource, options?: TimeMoveOptions): void => {
@@ -271,7 +271,7 @@ export function Timeline<S>(props: TimelineProps<S>): JSX.Element {
   useEffect(() => {
     if (moveTimeRef === undefined) return;
     moveTimeRef.current = (time, source, andThen, options) => {
-      // 時間軸の範囲の外の記録の行は、店と同じく端へ寄せる。言うのは実際に着く時点。
+      // 時間軸の範囲外の記録の行は、ストアと同じく端へ寄せる。通知するのは実際に移動する時点。
       const target = clampToRange(time, t.timelineMin, t.timelineMax, t.calendar);
       // 記録の行を選んだだけで年が動かないときは、直前の結果の文を消さない。
       if (source === TIME_CHANGE_SOURCE.AnchorSync && compare(store.getState().currentTime, target, t.calendar) === 0) {

@@ -219,7 +219,7 @@ recordScenario(SAMPLE_ID, {
     for (const when of [SOLD, ...LATER_KINDS.map(([at2]) => at2), 1970] as const) {
       expect(childIdsAtTime(saved, when, USA), `${whenText(when)}の合衆国の下位領域`).toEqual([ALASKA, OREGON].sort());
     }
-    // アラスカの形は変わっていない（輪と頂点の数と座標が、始まりのファイルの 1866 年と同じ）。
+    // アラスカの形は変わっていない（輪と頂点の数と座標が、初期ファイルの 1866 年と同じ）。
     const original = alaskaShape(pristine, BEFORE);
     for (const when of ANCHOR_STARTS) {
       const shape = alaskaShape(saved, when);

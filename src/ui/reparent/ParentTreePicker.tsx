@@ -34,8 +34,8 @@ export interface ParentTreePickerProps {
   /** 添え書きの中で、見ている時点を指す言い方（`formatThisTime`）。 */
   readonly thisTime: string;
   /**
-   * 選べるか。null なら選べる。文字列なら、選べない理由。確定のときと同じ
-   * `isLegalNewParent` で決めること。
+   * 選べるかどうか。null なら選べる。文字列なら、選べない理由。確定のときと同じ `isLegalNewParent`
+   * で決めること。
    */
   readonly eligibility: (featureId: FeatureId) => string | null;
   /** いま選んでいる候補。 */

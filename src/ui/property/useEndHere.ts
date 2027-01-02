@@ -85,7 +85,7 @@ export interface EndHereHost {
     readonly featureId: FeatureId;
     readonly at: TimePoint;
     readonly name: string;
-    /** 押したときに 1 度だけ数えた影響。確認を開いている間は数え直さない。 */
+    /** 押したときに 1 度だけ計算した影響。確認を開いている間は計算し直さない。 */
     readonly view: EndHereImpactView;
     /** 影響を承認した後の続き（入力を捨てる確認と、確定）。`choice` は選んだ値。 */
     readonly approve: (choice?: string) => void;
@@ -338,7 +338,7 @@ export function useEndHere({
   const endFeatureHere = useCallback(
     (featureId: FeatureId, atOverride?: TimePoint): void => {
       if (store.getState().refuseEditDuringLoad()) return;
-      // 押した時点を覚える。確認の間に年を動かしても、押した年で終わらせる。
+      // 押した時点を保持する。確認の間に年を動かしても、押した年で終わらせる。
       const at = atOverride ?? store.getState().currentTime;
       // 影響を調べたときの記録。確認を待つ間に記録が変わったら、調べた影響と食い違うので
       // 確定しない。比べるのは記録だけで、年の移動やツールの切り替えは、ほかの処理が扱う。
@@ -355,7 +355,7 @@ export function useEndHere({
         onChanged();
         return;
       }
-      // 覚え直すのは、影響を承認したとき。確認の間に描き足した分も、捨てる確認で聞く。
+      // 保持し直すのは、影響を承認したとき。確認の間に描き足した分も、破棄してよいかを確認する。
       const before = store.getState();
       const willLoseDrawing = (live: typeof before): boolean => {
         // 面などを追加している途中で、選択が保持していた元の地物へ戻るだけなら、ほかの地物が

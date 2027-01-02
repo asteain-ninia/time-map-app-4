@@ -493,7 +493,8 @@ describe('createSeriesResolver は resolveAt と同じ錨を返す（B177）', (
           const arr = [...sorted.entries];
           // 壊れた系列: 同じ始まりの錨をもう 1 本（resolveAt は後のほうを選ぶ）。
           if (withTie) arr.push(createAnchorEntry(makeAnchor(9001, '-tie'), arr[0]!.start, null));
-          // 並べ替え（Fisher–Yates。入れ替える位置は fast-check が選ぶ。同じ始まりの 2 本の前後も入れ替わる）。
+          // 並べ替え（Fisher–Yates。入れ替える位置は fast-check が選ぶ。同じ開始時刻の 2 件の前後も入れ
+          // 替わる）。
           for (let i = arr.length - 1; i > 0; i--) {
             const j = swaps[i % swaps.length]! % (i + 1);
             [arr[i], arr[j]] = [arr[j]!, arr[i]!];

@@ -399,8 +399,7 @@ export function anchorIntervalUndoLabelTime(
 /** 存続期間の編集の案。結果の記録は、先に組み立ててある。断られた理由を、型のまま返すため。 */
 export interface IntervalSnapshot {
   /**
-   * 順に当てる操作。右サイドバーの［保存］は、開始・終了と名前などを、取り消しの
-   * 1 回分にまとめる。
+   * 順に適用する操作。右サイドバーの［保存］は、開始・終了と名前などを取り消し 1 回分にまとめる。
    */
   readonly steps: readonly RecordEditStep[];
   /** 組み立てた時の根と、その結果。重なりの解決の［適用］のときに根が変わっていれば組み立て直す。 */
@@ -454,7 +453,7 @@ export interface LiveIntervalBinding {
    * 0.1 秒かかる。
    */
   readonly prepare: (steps: readonly RecordEditStep[], edited?: ReturnType<typeof editRecordSteps>) => IntervalPreparation;
-  /** 組み立てた提案を、画面へ譲りながら確定の手続きに掛ける。画面からの確定はこれで進む。 */
+  /** 組み立てた提案を、画面に処理を譲りながら確定処理に掛ける。画面からの確定はこれを使う。 */
   readonly startProcessWithProgress: (
     proposal: EditProposal<IntervalSnapshot>,
     request: ProgressRequest<DomainRoot>,
@@ -505,7 +504,7 @@ function extendsEnd(root: DomainRoot, intent: AnchorIntervalEditIntent): boolean
   return extendedIntervalOf(entries, i, intent.newEnd, calendar) !== null;
 }
 
-/** 確定の手続きに順に当てる操作（存続期間の操作か、名前・見た目などを書く操作）。 */
+/** 確定処理に順に適用する操作（存続期間の操作か、名前・見た目などを書き換える操作）。 */
 export type RecordEditStep = AnchorIntervalEditIntent | PropertySaveStep;
 
 interface MovedInterval {
@@ -527,7 +526,7 @@ export function recordEditCommandLabel(steps: readonly RecordEditStep[]): UiComm
 
 /** 操作を順に当てた結果。 */
 interface EditedSteps {
-  /** 最後の操作より前の操作を、自動配色まで合わせて 1 つずつ確定する命令（当てる順）。 */
+  /** 最後の操作より前の操作を、自動配色まで含めて 1 つずつ確定する命令（適用する順）。 */
   readonly earlier: readonly Command<DomainRoot>[];
   /** 最後の操作の直前の根。 */
   readonly beforeLast: DomainRoot;
@@ -535,7 +534,7 @@ interface EditedSteps {
    * 最後の操作を適用した記録。重なりの解決で形が変わることがあるため、自動配色はまだ行っていない。
    */
   readonly finalState: DomainRoot;
-  /** 確定で生き残りとして言う地物（対象と、最上位になった子・上位領域の下へ戻った子）。 */
+  /** 確定後に存続する地物として扱うもの（対象と、最上位になった子・上位領域の下へ戻った子）。 */
   readonly touched: readonly FeatureId[];
   readonly cascaded: readonly CascadedEnd[];
   readonly restored: readonly RestoredChild[];
@@ -1087,7 +1086,7 @@ export function createLiveIntervalBinding(access: DomainRootAccess): LiveInterva
       runStepped(access, (root) => startProcessSteps(root, proposal, startPortsFor(proposal)), request,
         (result) => withIntervalText(result, proposal.snapshot)),
     start,
-    // 途中の自動配色が変わるなら、やり直した案に、同じ解決の方針を当てて確定する。
+    // 途中の自動配色が変わるなら、やり直した案に同じ解決方針を適用して確定する。
     applyResolutionsWithProgressFor: (proposal) => {
       const apply = applyFor(proposal);
       const chosen = new Map<string, Resolution>();

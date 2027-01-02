@@ -68,7 +68,8 @@ recordScenario('trial-vertex-year-rename', {
     const added = [...vertices].filter(([id]) => !id.startsWith('mv-'));
     expect(added, '引いた頂点が 1500 年の形にある').toHaveLength(1);
     const moved = added[0]![1];
-    // 左へ 60px・下へ 45px 引いた（寄った後の縮尺はおよそ 6px/度）。元の位置から 3 度以上離れている。
+    // 左へ 60px・下へ 45px ドラッグした（拡大後の縮尺はおよそ 6px/度）。元の位置から 3
+    // 度以上離れている。
     expect(moved.lon).toBeLessThan(WEST_CORNER.lon - 3);
     expect(moved.lat).toBeLessThan(WEST_CORNER.lat - 3);
   },

@@ -160,7 +160,7 @@ recordScenario(SAMPLE_ID, {
     expect(ids(2000), '終わった後に戻っていない').not.toContain(CZECHOSLOVAKIA);
     // 1993 年はチェコとスロバキアが最上位。
     expect(topLevelIdsAtTime(saved, AFTER)).toEqual([CZECH, SLOVAKIA].sort());
-    // 1992 年は元のまま（2 つはチェコスロバキアの下にあり、年の姿が始まりのファイルと同じ）。
+    // 1992 年は元のまま（2 つはチェコスロバキアの下にあり、その年の状態が初期ファイルと同じ）。
     expect(childIdsAtTime(saved, BEFORE, CZECHOSLOVAKIA)).toEqual([CZECH, SLOVAKIA].sort());
     expect(timeDigest(saved, BEFORE), `${whenText(BEFORE)}の姿が始まりのファイルと同じ`).toBe(timeDigest(pristine, BEFORE));
   },

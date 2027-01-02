@@ -69,7 +69,7 @@ export interface ParentContainment {
    * {@link edges} は組み直さない。両端が動かない辺だけが渡されるので、ずらしても変わらない。
    */
   readonly regionAtScaledDelta?: (offset: { readonly lon: number; readonly lat: number }) => GeoPolygon;
-  /** 同じ頂点を引くほかの穴・飛び地の親輪。同じ移動が全ての親領域に収まる必要がある。 */
+  /** 同じ頂点を参照するほかの穴・飛び地の親輪。同じ移動が全ての親領域に収まる必要がある。 */
   readonly additional?: readonly ParentContainment[];
   /**
    * つかんだ頂点が `p` にあるときの親の形。親の輪にも動く頂点があるときだけ渡す。{@link polygon} は
@@ -260,7 +260,7 @@ function firstContact(
 
 const outerBoxes = new WeakMap<GeoPolygon, BBox>();
 
-/** `p` が面の内側（境界を除く）にあるか。外周を囲む四角の外なら、辺を見ずに答える。 */
+/** `p` が面の内側（境界を除く）にあるか。外周を囲む四角の外なら、辺を見ずに判定する。 */
 function strictlyInside(p: WorldCoordinate, polygon: GeoPolygon): boolean {
   let box = outerBoxes.get(polygon);
   if (box === undefined) {

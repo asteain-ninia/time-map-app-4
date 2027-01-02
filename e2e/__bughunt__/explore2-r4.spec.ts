@@ -1,7 +1,7 @@
-// 不具合を探す探索。explore2-r1 と同じ 5 つの題材を、別の手順で通す。3 面の重なりで重なりの解決のダイアログを出し、
-// 取りやめてから解決する。設定で最小 > 最大のズームの範囲が断られてから、正しい範囲を入れる。未保存の印。月と日の
-// 単位での時刻の移動と、取り消しの連打。端まで拡大してからの四方への移動。異常は失敗にせず、記録して続ける
-// （explore-probes.ts）。
+// 不具合を探す探索テスト。explore2-r1 と同じ 5 つの項目を、別の手順で実行する。3 つの面の重なりで重なり解決の
+// ダイアログを出し、キャンセルしてから解決する。設定で最小 > 最大のズーム範囲が拒否された後、正しい範囲を入力する。
+// 未保存の表示、月・日単位での時刻の移動と取り消しの連打、端まで拡大してからの四方への移動を確認する。異常は
+// 失敗にせず、記録して続ける（explore-probes.ts）。
 
 
 import { test, expect, type Locator, type Page } from '@playwright/test';
@@ -205,8 +205,9 @@ test.describe('BUGHUNT R2 — conflict(cancel+apply) / settings(invalid+valid) /
 
       // 2. SETTINGS — invalid clamp REJECTED, then a valid clamp + APP tab poke.
       let clamp = { min: 0.1, max: 10000 };
-      // 鍵を開けてから設定を開く（教訓 §5.100）。鍵を閉じたままだとプロジェクト設定の欄は無効で、`fill` は黙って落ち、
-      // 何も変えない保存が閉じたことを「最小 > 最大を受け付けた」「範囲を狭めた」と記録してしまう（B88）。
+      // 鍵を開けてから設定を開く（教訓 §5.100）。鍵を閉じたままだとプロジェクト設定の入力欄は無効で、`fill`
+      // がそのまま失敗し、何も変更せずに保存ダイアログが閉じたことを「最小 > 最大を受け付けた」「範囲を狭めた」と
+      // 記録してしまう（B88）。
       await leaveViewMode(page);
       await page.getByTestId('menu-tools').click();
       const settingsItem = page
@@ -225,7 +226,8 @@ test.describe('BUGHUNT R2 — conflict(cancel+apply) / settings(invalid+valid) /
         const minInput = page.locator(`input[aria-label="${PROJECT_FIELD_STRINGS.zoomMin}"]`).first();
         const maxInput = page.locator(`input[aria-label="${PROJECT_FIELD_STRINGS.zoomMax}"]`).first();
         const haveInputs = (await minInput.count()) > 0 && (await maxInput.count()) > 0;
-        // 前提: 欄が押せる。押せないなら別の所見にして、その先の判定は出さない（§5.100）。
+        // 前提: 入力欄が有効であること。有効でないなら別の所見として記録し、その先の判定は行わない
+        // （§5.100）。
         const inputsEnabled = haveInputs && (await minInput.isEnabled().catch(() => false));
         if (haveInputs && !inputsEnabled) {
           record('settings-inputs-disabled', 'zoom inputs are disabled (project settings read-only?)');
@@ -306,7 +308,8 @@ test.describe('BUGHUNT R2 — conflict(cancel+apply) / settings(invalid+valid) /
         const fwd = page.getByRole('button', { name: RAIL_STRINGS.stepForwardLabel(1, unit) });
         const back = page.getByRole('button', { name: RAIL_STRINGS.stepBackLabel(1, unit) });
         await unitSelect.selectOption({ label: unit });
-        // 未指定の月・日は、最初に動かしたときに既定値で埋まる（FR-68）。埋めてから往復を測る。
+        // 未指定の月・日は、最初に操作したときに既定値で埋まる（FR-68）。既定値が入ってから往復を
+        // 測る。
         await fwd.click();
         await back.click();
         const timeBefore = (await diagFields(page)).time;
@@ -330,8 +333,8 @@ test.describe('BUGHUNT R2 — conflict(cancel+apply) / settings(invalid+valid) /
       await returnToViewMode(page);
       await showSidebarTab(page, 'features');
       const countBeforeUndoOp = await listedFeatureCount(page);
-      // 左上の空きへ置く（固定の位置では上の 2 隅が地図の外へ出てクリックが外れる）。重なる 3 面とは重ならないので、
-      // 単独で確定できる。
+      // 左上の空いた場所に置く（固定の位置では上の 2 つの角が地図の外へ出てクリックが外れる）。重なる 3 つの面とは
+      // 重ならないので、単独で確定できる。
       const undoHalf = fitHalf(b, 70, { avoidTopChrome: false, min: 40, name: 'r4-undo-face' });
       const undoFace = placeSquareScene(b, {
         fx: 0.2,

@@ -39,11 +39,11 @@ export const DEFAULT_DRILL_STYLE: DrillStyle = {
 export interface DrillDraft {
   readonly region: readonly WorldCoordinate[];
   readonly preview: WorldCoordinate | null;
-  /** クリックすると吸着する既存の頂点の位置。無ければ予告を描かない。 */
+  /** クリックすると吸着する既存の頂点の位置。無ければプレビューを描かない。 */
   readonly previewSnap?: WorldCoordinate | null;
 }
 
-/** 描画要素を、奥から手前の順に作る。範囲が空なら、吸着の予告だけを描く（予告も無ければ空）。 */
+/** 描画要素を、奥から手前の順に作る。範囲が空なら、吸着のプレビューだけを描く（プレビューも無ければ空）。 */
 export function buildDrillPrimitives(
   draft: DrillDraft,
   style: DrillStyle = DEFAULT_DRILL_STYLE,

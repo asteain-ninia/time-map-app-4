@@ -30,7 +30,7 @@ const project = (...histories: readonly FeatureHistory[]): DomainProject => ({
 });
 const domain = (tile: Tile): Tile => ({ ...tile, feature: { ...tile.feature, directDomain: true as const } });
 
-/** 画面と同じ引き方で `target` を移す。`until` は、錨編集で上位領域を写すときの期間の終わり。 */
+/** 画面と同じ呼び出し方で `target` を移す。`until` は、歴史の錨の編集で上位領域をコピーするときの期間の終了年。 */
 function reparent(root: DomainProject, year: number, target: string, to: ParentDecision, until?: number): DomainProject {
   const slice = existingSliceAt(root.histories, Y(year), CAL);
   const built = buildAffiliationProposalForTargets(slice.features, [fid(target)], to, {

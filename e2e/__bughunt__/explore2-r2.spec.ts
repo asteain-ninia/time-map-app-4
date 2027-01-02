@@ -1,5 +1,6 @@
-// 不具合を探す探索。分割（貫かない切り口が断られることも見る）、上位領域を選んで下位領域を足す、一覧の絞り込み、
-// 時間軸を両端まで動かす、削除と取り消しを通す。異常は失敗にせず、記録して続ける（explore-probes.ts）。
+// 不具合を探す探索テスト。分割（面を貫かない切り口が拒否されることも確認する）、上位領域を選んで下位領域を
+// 追加する、一覧の絞り込み、時間軸を両端まで動かす、削除と取り消しを実行する。異常は失敗にせず、記録して続ける
+// （explore-probes.ts）。
 
 
 import { test, expect, type Page, type Locator } from '@playwright/test';
@@ -219,8 +220,8 @@ test.describe('BUGHUNT R2 — knife split / forest parent / search / time extrem
       await returnToViewMode(page);
       await showSidebarTab(page, 'features');
       const countBeforeChild = await listedFeatureCount(page);
-      // 重ならない位置に小さい面を足し、分割で元の地物を継いだ側の末端地物を上位に指定する。初めて子を持つので
-      // 直轄領も増える。
+      // 重ならない位置に小さい面を追加し、分割で元の地物を引き継いだ側の末端地物を上位領域に指定する。初めて
+      // 下位領域を持つので直轄領も増える。
       const child = await commitExplorationFace(page, record, childCx, childCy, childHalf, { parentId: baseId, name: 'child-face' });
       await shot(page, 'child-face');
       if (child === 'conflict') {

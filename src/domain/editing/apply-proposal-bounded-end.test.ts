@@ -108,7 +108,7 @@ function historyOf(p: DomainProject, owner: string): FeatureHistory {
   return h;
 }
 
-/** 分ける: 終わりのある隣と共有する辺の途中を切る（切り口は錨を挿さずに入る。B368）。 */
+/** 分割: 終了年のある隣接地物と共有する辺の途中を切る（切り口は歴史の錨を挿入せずに入る。B368）。 */
 function splitAcrossBoundedNeighbour(): { readonly after: DomainProject; readonly owner: string } {
   const a = square('a', ['e0', 'e1', 'a2', 'a3'], 0, 0);
   // n は a の下の四角。辺 e0(0,0)–e1(10,0) を a と同じ座標で共有する。
@@ -383,8 +383,8 @@ describe('過去の年の編集は、終わりのある錨の途中に挿して�
     expect(nameAt(400)).toBe('a');
     expect(nameAt(700)).toBe('新名');
     expect(nameAt(1100)).toBeUndefined();
-    // 次の区間の錨は「旧名の写し」なので、新名へ引き継がれる（終わりの
-    // 引き継ぎとは独立に、次に本当に変わる錨まで前へ送る）。
+    // 次の区間の歴史の錨は「旧名の写し」なので、新名へ引き継がれる（終了年の引き継ぎとは独立に、
+    // 次に実際に変わる歴史の錨まで前へ送る）。
     expect(nameAt(1500)).toBe('新名');
     expect(checkConsistency(after, calendar).inconsistencies).toEqual([]);
   });

@@ -1,4 +1,5 @@
-// 選択と道具の状態を、E2E が読む隠し要素（data-testid）へ映す部品。画面に見える文字は出さない。
+// 選択と道具の状態を、E2E が読む隠し要素（data-testid）へ出力するコンポーネント。画面に見える文字は
+// 出さない。
 
 import { useStore } from 'zustand';
 import { createSessionStore } from '../state/store';

@@ -190,7 +190,7 @@ interface DraftOrigin {
   readonly absent: boolean;
   /** 操作を始めた時点のプロジェクトの読み込み回数。開き直すと戻り先は別のプロジェクトになる。 */
   readonly projectLoadNonce: number;
-  /** 記録を変える操作の途中で止めたとき、［入力中の内容を破棄］のあとに続ける手。 */
+  /** 記録を変える操作を途中で止めたとき、［入力中の内容を破棄］のあとに実行する処理。 */
   readonly then?: ((discard: () => void) => boolean | void) | undefined;
   /** 真なら、続きの操作が通ったときだけ入力を捨てる。断られたら残す。 */
   readonly keepDraftIfRefused?: boolean | undefined;
@@ -350,7 +350,7 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
   const anchorStartEdit = props.anchorStartEdit;
   const anchorRowsRef = useRef(anchorRows);
   anchorRowsRef.current = anchorRows;
-  // 地物を替えた後に古い合図で節が開かないよう、どの地物への合図かも持つ。
+  // 地物を切り替えたあとに古い通知で節が開かないよう、どの地物への通知かも保持する。
   const [intervalEditorSignal, setIntervalEditorSignal] = useState<
     (IntervalEditorSignal & { readonly featureId: FeatureId | null }) | null
   >(null);
@@ -449,7 +449,7 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
   const { message, setMessage, messageRef, showDeleteRefusal } = usePropertySaveMessage(projectLoadNonce);
   // 未確定の変更を捨てる前の確認。null なら出ていない。
   const [pendingDiscard, setPendingDiscard] = useState<DraftOrigin | null>(null);
-  // ［元の場所に戻る］と答えた戻り先。戻った最初の描画で、入力をいまの確定値の上へ移す。
+  // ［元の場所に戻る］を選んだときの戻り先。戻った最初の描画で、入力をいまの確定値に引き継ぐ。
   const [resuming, setResuming] = useState<DraftOrigin | null>(null);
   // ツールの確認が開いている間は、こちらの確認を出さずに待つ。
   const draftConfirmOpen = useStore(store, (s) => s.draftConfirmOpen);
@@ -493,7 +493,7 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
     setDraft(baseline);
     setAutoColorWentManual(false); // 覚えも下書きと一緒に作り直す
   };
-  /** 入力した項目だけを残して、下書きをいまの編集対象の確定済みの姿の上へ移す。 */
+  /** 入力した項目だけを残して、下書きをいまの編集対象の確定済みの値に引き継ぐ。 */
   const carryDraftOver = (): void => {
     const next: DraftSeed = { key: editTargetKey, baseline, origin };
     setSeed(next);
@@ -528,7 +528,8 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
       // 編集対象が替わらなければ、入力した項目は残る（`carryDraftOver`）。
       wouldLose: (feature, series, time, anchorRow) =>
         seed.key !== propertyEditorKey(targetFeatureId, feature, series, anchorRow ?? selectedAnchorId, time, calendar),
-      // 種の値へ戻すだけでよい。編集対象が動いた次の描画で、下の枝が今の姿へ作り直す。
+      // 初期値へ戻すだけでよい。編集対象が切り替わった次の描画で、配下の要素が現在の状態に合わせて
+      // 作り直される。
       discard: () => {
         setDraft(seed.baseline);
         setAutoColorWentManual(false);
@@ -587,7 +588,7 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
       carryDraftOver();
     }
   } else if (!discardedForLock && pendingDiscard === null && seed.key !== editTargetKey) {
-    // 編集対象そのものが変わった（別の地物・別の錨・別の年・地物が解決できなくなった）。
+    // 編集対象そのものが変わった（別の地物・別の歴史の錨・別の年・地物を取得できなくなった）。
     if (dirty && seed.origin !== null) {
       // 未確定の変更があれば、捨てずに確認を出す。
       setPendingDiscard(seed.origin);
@@ -630,7 +631,7 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
       return { targets: [] as readonly AnchorEntry[], divergesAt: null as TimePoint | null };
     }
     const before = carriedAttributesOf(feature);
-    // 直轄領がまとめられている年への保存は、また直轄領の記録で存在する年の手前まで
+    // 直轄領がまとめられている年への保存は、再び直轄領の記録で存在する年の手前までとする
     // （`editDissolvedAt`）。
     const stopsAt = existenceIndex === null || !dirty
       ? null
@@ -818,9 +819,9 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
    * ［元の場所に戻る］を押せない理由。押せるなら null。入力していた地物が見ている年にもう
    * 存在しないと、戻っても確認が残るだけになる。
    */
-  // 戻り先の時点を引ける関数があれば、別の時点でも判定する。無ければ同じ時点だけ。
+  // 戻り先の時点を取得できる関数があれば、別の時点でも判定する。無ければ同じ時点だけを判定する。
   const returnTime = pendingDiscard?.time;
-  // 不在年でも自分の錨があれば戻れるが、全期間の記録が消えた地物には戻れない。
+  // 不在年でもその地物の歴史の錨があれば戻れるが、全期間の記録が消えた地物には戻れない。
   const absentRecordGone = pendingDiscard?.absent === true &&
     !anchorLookup.anchorSeriesOf(pendingDiscard.featureId)?.entries.length;
   const keepUnavailable =
@@ -861,13 +862,13 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
       const restoredRailSelection = railStart?.featureId === origin.featureId &&
         railStart.recovery?.restore() === true;
       if (!restoredRailSelection && origin.featureId !== targetFeatureId) store.getState().setActiveFeature(origin.featureId);
-      // 選んでいた歴史の錨も戻す。戻さないと、存続期間の入力の相手が替わり、残せなくなる。
+      // 選んでいた歴史の錨も戻す。戻さないと、存続期間の入力対象が変わり、保存できなくなる。
       setAnchorKey(origin.featureId);
       setSelectedAnchorId(origin.selectedAnchorId);
     });
   }, [pendingDiscard, pendingRailStart, store, targetFeatureId, returnTime, projectLoadNonce, onMoveTime]);
 
-  // 地物を求められないときも確認を出すので、答えた後の処理は ref で最新のものを指す。
+  // 地物を取得できないときも確認を出すので、答えた後の処理は ref で最新のものを参照する。
   const draftConfirmAnswers = useRef({ keep: returnToDraftOrigin, drop: discardDraft });
   draftConfirmAnswers.current = { keep: returnToDraftOrigin, drop: discardDraft };
   const draftConfirmMessage = pendingDiscard === null || draftConfirmOpen ? null : [
@@ -906,7 +907,8 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
         );
         return;
       }
-      // 長すぎる作業メモはここで断る。ドメインの RangeError は、利用者に見せる断りではない。
+      // 長すぎる作業メモはここで拒否する。ドメインの RangeError は、利用者に見せる
+      // エラーメッセージではない。
       const memoLength = draft.values.detailDocument.length;
       if (memoLength > MAX_DETAIL_DOCUMENT_LENGTH) {
         setMessage(detailDocumentTooLongMessage(memoLength));
@@ -1005,7 +1007,7 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
       setPendingRailStart(null);
       return;
     }
-    // 確認の間は移動前の入力を残し、選択を上書きしない。取りやめでは要求そのものを捨てる。
+    // 確認の間は移動前の入力を残し、選択を上書きしない。取りやめた場合は要求そのものを破棄する。
     if (awaitingDiscardAnswer || dirty) return;
     setPendingRailStart(null);
     if (!anchorLookup.anchorSeriesOf(featureId)?.entries.some((entry) => entry.anchor.id === anchorId) ||
@@ -1081,7 +1083,7 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
     openIntervalAtAnchor(endingEntry, 'end', endingEntry.anchor.id !== effectiveAnchorId);
   }, [endingEntry, effectiveAnchorId, openIntervalAtAnchor]);
 
-  /** 影響の一覧を押した瞬間に解く（全錨の走査なので、開いている間は再計算しない）。 */
+  /** 影響の一覧は押した瞬間に計算する（全歴史の錨の走査なので、開いている間は再計算しない）。 */
   const resolveDeleteImpactPort = props.resolveDeleteImpact;
   const resolveDeleteImpactRef = useCallback(
     (featureId: FeatureId): DeleteImpactView => {

@@ -316,8 +316,8 @@ function facesShowingRecordedAutoColor(
 }
 
 /**
- * この確定で `time` に居るようになり、前からほかの年に記録がある地物。`known` は、
- * 前から記録がある地物。
+ * この確定で `time` に存在するようになり、以前からほかの年に記録がある地物。`known` は、以前から
+ * 記録がある地物。
  */
 function arrivedFeatures(
   known: ReadonlySet<FeatureId>,
@@ -331,7 +331,7 @@ function arrivedFeatures(
 }
 
 /**
- * `arrived` の地物が、前の記録で `time` より後に初めて居る年。無ければ（終了年を延ばしたなど）
+ * `arrived` の地物が、前の記録で `time` より後に初めて存在する年。無ければ（終了年を延ばしたなど）
  * 入れない。
  */
 function arrivedUntil(

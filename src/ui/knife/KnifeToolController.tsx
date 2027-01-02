@@ -161,7 +161,7 @@ export interface KnifeToolControllerProps<S> {
   readonly onDraftDiscarded?: ((count: number) => void) | undefined;
   /** 年の移動・設定の補正・読み込みで捨てたものを報せる口。 */
   readonly onDraftLost?: DraftLostHandler | undefined;
-  /** 一覧で別の地物を選んで下書きを片付けたあとに視点を合わせる口。 */
+  /** 一覧で別の地物を選んで下書きを破棄したあとに視点を合わせるコールバック。 */
   readonly onFocusSelection?: (() => void) | undefined;
   /** 選択を変更すると確認が必要な下書きがあるかを伝える。確認画面が表示されている間、地図を動かさないため。 */
   readonly onDraftHeldChange?: ((held: boolean) => void) | undefined;
@@ -357,7 +357,8 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
   // 扁平率が変わったら、選び直していない引き継ぎ先を、新しい大小に合わせる。そうしないと、
   // 画面の面積と合わない。
   const followGeoParams = knife.followGeoParams;
-  // 描く前に追随させる（面積だけ新しい設定で、選択が古い大小のままの 1 コマを作らない）。
+  // 描画前に追随させる（面積だけ新しい設定になり、選択が古い大小のまま描画される 1 フレームを
+  // 作らない）。
   useLayoutEffect(() => {
     followGeoParams(geoParams);
   }, [followGeoParams, geoParams]);
@@ -367,9 +368,11 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
   const dropTarget = knife.dropTarget;
   const knifeFlow = knife.flow;
   const onTargetGone = props.onTargetGone;
-  // 素性欄の打ちかけ（年の移動で捨てたものを言うときにも読むので、見張りより前に置く）。
+  // プロパティ欄の入力途中フラグ（年の移動で破棄した内容を通知するときにも参照するため、
+  // 監視処理より前に置く）。
   const propertiesDirtyRef = useRef(false);
-  // 道具を降りるコミットでは見ない（読み込みで対象が消えても、手放したとは言わない）。
+  // ツールを終了するコミットでは確認しない（読み込みで対象が消えても、対象を
+  // 解除したとはみなさない）。
   const knifeArmedNow = useStore(
     store,
     (s) => s.mode === EDIT_MODE.Edit && s.activeTool === TOOL_ID.EditKnife,
@@ -381,7 +384,7 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
   const cutClosed =
     knife.state.phase === KNIFE_PHASE.DrawingCut &&
     knife.state.line.kind === KNIFE_LINE_KIND.Closed;
-  // 切った後の素性を持っている局面（入れている途中と、その保存が断られた後）。
+  // 分割後の属性を保持している状態（入力中と、その保存が拒否された後）。
   const cutHoldsProperties =
     knife.flow === KNIFE_FLOW.EnteringProperties || knife.flow === KNIFE_FLOW.Rejected;
   const releaseTarget = knife.releaseTarget;
@@ -416,7 +419,8 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
       knife.selectTarget(target.id);
     },
     onDisarm: knife.resetForSwitch,
-    // Escape の「捨てる」で、1 段戻る。点を打っていれば点を捨て、名前を入れていれば対象を外す。
+    // Escape の「捨てる」で 1 段階戻る。点を配置していれば点を破棄し、名前を入力していれば対象を
+    // 外す。
     onDiscardPoints: () => {
       if (
         !releasesOnDiscardRef.current &&
@@ -428,7 +432,8 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
       }
       letTargetGo();
     },
-    // 年の移動の［破棄する］は下書きだけ。対象を掴んだまま（居ない年なら下の見張りが手放す）。
+    // 年の移動時の［破棄する］は下書きだけを破棄し、対象は選択したままにする（対象が存在しない
+    // 年なら、下の監視処理が解除する）。
     onDiscardForTimeMove: knife.discardForTimeMove,
     describeDraft: () => {
       if (cutHoldsProperties) {
@@ -447,7 +452,7 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
 
   const askBeforeRelease = cutPoints >= 2 || cutClosed;
   const askOnEscape = knifeGuard.askOnEscape;
-  /** ［選択を解除］。確定できる分断線があるときは、Esc と同じく捨てる前に聞く。 */
+  /** ［選択を解除］。確定できる分断線があるときは、Esc と同じく破棄する前に確認する。 */
   const onClearTarget = useCallback((): void => {
     if (askBeforeRelease) {
       releasesOnDiscardRef.current = true;
@@ -491,7 +496,8 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
     knifeBoard,
   ]);
 
-  // 切った後に記録が変わったら（元に戻すなど）、切った形が今の面のものかを確かめる。
+  // 分割後に記録が変更された場合（元に戻す操作など）、分割した形が現在の面に対応するものかを
+  // 確認する。
   const recheckCut = knife.recheckCut;
   const knifePaused = knifeFlow === KNIFE_FLOW.ConflictPaused;
   useEffect(() => {
@@ -507,7 +513,7 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
 
   // 分断線の確定。ボタンと Enter が、同じ条件と処理を使う。
   const drawingCut = knife.state.phase === KNIFE_PHASE.DrawingCut;
-  /** 分割には数秒かかることがある。その間はボタンを「分割しています…」にし、2 回目を受けない。 */
+  /** 分割には数秒かかることがある。その間はボタンを「分割しています…」にし、2 回目の操作を受け付けない。 */
   const knifeDeferred = useDeferredCommit(
     props.commitScheduler === undefined ? undefined : { schedule: props.commitScheduler },
   );
@@ -519,7 +525,8 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
   const cutTooShort = drawingCut && !cutClosed && cutPoints < MIN_POINTS_TO_CUT;
   const canConfirmCut = drawingCut && !cutTooShort && !knifeDeferred.busy;
 
-  // キーを受けるのは、分割の途中だけ。重なりの解決の画面が出ている間は、そちらが Esc を受ける。
+  // キー入力を受け付けるのは分割の途中だけ。重なりの解決画面が出ている間は、そちらが Esc キーを受け
+  // 付ける。
   useToolKeydown({
     active: knife.flow !== KNIFE_FLOW.Idle && knife.flow !== KNIFE_FLOW.ConflictPaused,
     confirmOpen: () => knifeGuard.pending !== null,
@@ -546,7 +553,8 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
       // 確認なしに消える。
       if (knife.flow === KNIFE_FLOW.EnteringProperties) {
         e.preventDefault();
-        // 選んだ時点の印を見る。今の大小と比べ直すと、扁平率を変えただけで結果が変わる。
+        // ユーザーが選択した時点のフラグを参照する。現在の大小と比べ直すと、扁平率を変更しただけで
+        // 結果が変わる。
         const inheritChosen = knife.inheritChosenByUser;
         if (escapeAsksBeforeDiscard(
           propertiesDirtyRef.current || inheritChosen,
@@ -560,7 +568,7 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
         return;
       }
       if (inEditable) return; // ここから下は文字の欄の中では動かさない。
-      // 断られた後の Escape は、重なりの解決をやめたときと同じく分断線の引き直しへ戻る。
+      // 拒否された後の Escape は、重なりの解決をやめたときと同じく分断線の引き直しへ戻る。
       if (knife.flow === KNIFE_FLOW.Rejected) {
         e.preventDefault();
         knife.resumeFromRejected();
@@ -587,7 +595,7 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
       return;
     },
     onOtherKey: (e) => {
-      // ここから下は作図中の打鍵だけ。文字の欄の中は上の確認で既に抜けている。
+      // ここから下は作図中のキー操作だけ。文字の入力欄の中は、上の確認で既に抜けている。
       if (!drawingCut) return;
       // Enter は、点が足りなくても止める。止めないと、フォーカスの残ったツールのボタンが押され、
       // 線が消える。
@@ -652,7 +660,7 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
   const addDraft = props.addDraft;
   // 名前を入れている段か。
   const enteringProperties = knife.flow === KNIFE_FLOW.EnteringProperties;
-  // 名前を入れている間に地図を押したか。押したら、押せない理由を案内に出す。
+  // 名前を入力している間に地図を押したかどうか。押した場合は、操作できない理由を案内に表示する。
   const [mapLockedHint, setMapLockedHint] = useState(false);
   useEffect(() => {
     if (!enteringProperties) setMapLockedHint(false);
@@ -670,7 +678,7 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
     statusMessages?.notice(KNIFE_STRINGS.cancelledAtInheritor);
   }, [knifeCancel, statusMessages]);
   const knifeCarriedFields = knife.carriedFields;
-  /** 時間がかかるのは［保存］なので、ここでも「分割しています…」を出し、2 回目を受けない。 */
+  /** 時間がかかるのは［保存］なので、ここでも「分割しています…」を表示し、2 回目の操作を受け付けない。 */
   const knifeSaveDeferred = useDeferredCommit(
     props.commitScheduler === undefined
       ? undefined
@@ -678,7 +686,8 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
   );
   const runKnifeSave = useCallback(
     (properties: Parameters<typeof knifeSave>[0]) => {
-      // 読み込みの間は、保存せずに欄を残す。確定で断ると、分断線と名前を捨てることになる。
+      // 読み込み中は、保存せずに入力欄を残す。確定時に拒否すると、分断線と名前を
+      // 破棄することになる。
       if (store.getState().refuseEditDuringLoad()) return;
       knifeSaveDeferred.run(() => knifeSave(properties));
     },
@@ -705,7 +714,7 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
     const shared = newPieces >= 2 ? KNIFE_STRINGS.groupedPiecesNote(newPieces) : '';
     return `${beyond}${shared}`;
   }, [enteringResult]);
-  // 名前を入れる欄にも、どの面に付ける名前かを地図の札と同じ番号で出す。
+  // 名前の入力欄にも、どの面に付ける名前かを地図のラベルと同じ番号で表示する。
   const inheritIndex =
     knife.state.phase === KNIFE_PHASE.EnteringProperties ? knife.state.inheritIndex : undefined;
   const namedPiecesNote = useMemo((): string | null => {
@@ -781,7 +790,7 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
     (e: { clientX: number; clientY: number; button?: number; ctrlKey?: boolean }) => {
       if (e.button !== undefined && e.button !== 0) return;
       const s = knife.state;
-      // 名前を入れている間は、地図のクリックを受けるだけで何もせず、理由を案内に出す。
+      // 名前を入力している間は、地図のクリックを受け付けるだけで何もせず、理由を案内に表示する。
       if (s.phase === KNIFE_PHASE.EnteringProperties) {
         setMapLockedHint(true);
         return;
@@ -977,7 +986,8 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
     optionBar,
     active: knifeArmedHoldsBar,
     slotId: 'knife',
-    // 名前を入れる段では、どこで入れるかまで言う。断られた理由があれば、それを先に出す。
+    // 名前を入力する段階では、どこで入力するかまで案内する。拒否された理由があれば、それを先に
+    // 表示する。
     nextStep: knifeNextStep,
     nextStepIsRefusal:
       knife.message !== null || (mapLockedHint && enteringProperties && !saveBusy && !knifeDeferred.busy),
@@ -1144,7 +1154,8 @@ function KnifeToolChrome<S>(props: KnifeToolChromeProps<S>): JSX.Element | null 
           areas={props.pieceAreas}
           islands={props.islands}
           targetName={props.targetName}
-          // 「2 つにしか分かれません」は、開いた線のときだけ言う。閉じた線は、いつも 2 つなので。
+          // 「2 つにしか分かれません」は、開いた線のときだけ表示する。閉じた線は常に 2 つに
+          // 分かれるため。
           note={
             knife.state.line.kind === KNIFE_LINE_KIND.Open ? props.twoPiecesNote : null
           }

@@ -63,7 +63,8 @@ describe('scrubReferencesToVanished', () => {
 
   it('どの年からも消えた上位領域を指す記録の所属を、全部の年で外す', () => {
     const before = world();
-    // P の系列を落とし、C の所属を外した形（所属変更で P が空になって切られた形）。K は P を指して残る。
+    // P の系列を削除し、C の所属を外した状態（所属変更で P が空になって切られた状態）。K は P を
+    // 指したまま残る。
     const c = leafTile('C', 0, 0, 10, 10);
     const after = [hist('C', [[1100, null, [c.feature], c.vertices]]), before[2]!];
     const out = scrubReferencesToVanished(before, after, calendar);

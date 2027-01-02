@@ -75,8 +75,8 @@ const NEXT_STEP_RESERVE = 160;
 const SETTINGS_MIN_WIDTH = 136;
 
 /**
- * 「≫」の中の部品の幅を測る。閉じたパネルは `display: none` で測れないので、描画の前に
- * `hidden`を外し、測ってから戻す。
+ * 「≫」の中の部品の幅を測る。閉じたパネルは `display: none` で測れないため、描画の前に `hidden` を
+ * 外して計測し、その後戻す。
  */
 function measureOverflowSlots(
   panel: HTMLDivElement | null,
@@ -123,7 +123,7 @@ export function OptionBar(props: OptionBarProps): JSX.Element {
   const settingsRef = useRef<HTMLDivElement | null>(null);
   const overflowButtonRef = useRef<HTMLButtonElement | null>(null);
   const panelRef = useRef<HTMLDivElement | null>(null);
-  /** 部品ごとの実測幅。帯に出ている部品も「≫」の中の部品も、測るたびに測り直す。 */
+  /** 部品ごとの実測幅。バーに表示されている部品も「≫」の中の部品も、計測のたびに測り直す。 */
   const widthsRef = useRef<Map<string, number>>(new Map());
   const slotsRef = useRef<readonly OptionBarSlot[]>(slots);
   slotsRef.current = slots;
@@ -134,7 +134,7 @@ export function OptionBar(props: OptionBarProps): JSX.Element {
   const visibleCountRef = useRef<number | null>(visibleCount);
   visibleCountRef.current = visibleCount;
 
-  // 顔ぶれが変わったら、いったん全部出して測り直す（控えた幅も捨てる）。
+  // 表示する部品の構成が変わったら、いったんすべて表示して計測し直す（保存していた幅も破棄する）。
   useLayoutEffect(() => {
     widthsRef.current = new Map();
     lastAvailRef.current = -1;
@@ -143,14 +143,14 @@ export function OptionBar(props: OptionBarProps): JSX.Element {
   }, [slotsKey]);
 
   const measure = useCallback(() => {
-    // 自分が置き場を変えた再描画の続きでなければ、新しい測定として数え直す。
+    // 自身の処理で配置を変更した再描画の続きでなければ、新しい計測としてカウントし直す。
     if (chainedRef.current) chainedRef.current = false;
     else stepsRef.current = 0;
 
     const box = settingsRef.current;
     if (box === null) return;
 
-    /** 置き場を変える（同じなら何もしない）。変えたぶんだけ連鎖の回数を数える。 */
+    /** 配置を変更する（同じなら何もしない）。変更した分だけ連鎖の回数をカウントする。 */
     const placeCount = (next: number | null): void => {
       if (visibleCountRef.current === next) return;
       stepsRef.current += 1;
@@ -180,7 +180,7 @@ export function OptionBar(props: OptionBarProps): JSX.Element {
     // CSS の下限を下回るときは、下限の幅になる。畳む判断もその幅で行う。
     const avail = Math.max(raw, SETTINGS_MIN_WIDTH);
     box.style.maxWidth = `${String(avail)}px`;
-    // まだ 1 度も測れていない部品があるうちは判断しない（全部出したまま次の測りを待つ）。
+    // まだ 1 度も計測できていない部品があるうちは判断しない（すべて表示したまま次の計測を待つ）。
     if (ids.some((id) => !widthsRef.current.has(id))) return;
 
     // 器の幅が変わったら往復の数え直し（新しい窓幅で測り直す）。

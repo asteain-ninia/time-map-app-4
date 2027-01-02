@@ -24,7 +24,7 @@ export type FeatureAtPoint = (point: WorldCoordinate) => FeatureId | null;
  */
 export type ResolveLeafShape = (featureId: FeatureId) => TargetShape | undefined;
 
-/** 地物の、確定の年の形。集約地物は、下の末端の形を並べて返す。存在しないか面でなければ空。 */
+/** 地物の、確定した年の形状を返す。集約地物は配下の末端地物の形状を並べて返す。存在しないか面情報でなければ空。 */
 export type ResolveShapes = (featureId: FeatureId) => readonly TargetShape[];
 
 /** 地物を id から引く。末端かどうかはツールの側で確かめる。 */

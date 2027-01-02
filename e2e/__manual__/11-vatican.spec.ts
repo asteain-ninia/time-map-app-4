@@ -65,7 +65,10 @@ const ROME_OUTSIDE_VATICAN = { lon: 12.437, lat: 41.9037 } as const;
 const WEST = CLICKS.points.reduce((a, b) => (b[0] < a[0] ? b : a));
 const EAST = CLICKS.points.reduce((a, b) => (b[0] > a[0] ? b : a));
 
-/** 地球の上の面積（km²）。アプリの面積の欄と同じ関数（`ringAreaKm2`。B325 から惑星の上で測る）で、設定の楕円体で測る。 */
+/**
+ * 地球上の面積（km²）。アプリの面積の欄と同じ関数（`ringAreaKm2`。B325 から惑星上で測る）を使い、設定の楕円体で
+ * 測る。
+ */
 function groundAreaKm2(ring: readonly LonLat[]): number {
   const geo = createGeoParams(Number(SETTINGS.equatorLengthKm), Number(SETTINGS.flattening));
   return ringAreaKm2(
@@ -182,7 +185,8 @@ recordScenario(SAMPLE_ID, {
     expect(saved.histories).toHaveLength(3);
     const vatican = featuresAtTime(saved, AFTER).find((f) => f.attributes.name === VATICAN_NAME);
     expect(vatican, 'バチカン市国').toBeDefined();
-    // データ整合性チェックの食い違い 0 ほか（形の検査は、同じ座標に別の頂点があっても落とす）。
+    // データ整合性チェックの食い違い 0 件ほか（形の検査では、同じ座標に別の頂点があっても
+    // 失敗する）。
     expectSampleFileClean(report);
     expect(vatican!.kindLabel).toBe(VATICAN_KIND);
     expect(anchorSpans(saved, String(vatican!.id))).toEqual([[whenText(AFTER), null]]);

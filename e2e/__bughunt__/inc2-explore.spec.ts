@@ -48,8 +48,8 @@ async function blurInputs(page: Page): Promise<void> {
 async function selectByName(page: Page, name: string): Promise<void> {
   await page.getByTestId('sidebar-tab-list').click();
   await page.getByTestId('list-mode-current').click();
-  // 平らにしてから絞る。木のままだと一致した子の先祖も出るので、先頭の行が
-  // 親になり、子を選んだつもりで親を選んでしまう。
+  // フラット表示にしてから絞り込む。ツリー表示のままだと一致した子の親（先祖）も表示されるため、
+  // 先頭の行が親になり、子を選んだつもりで親を選んでしまう。
   await page.getByTestId('list-shape-flat').click();
   await page.getByTestId('unified-list-filter').fill(name);
   const row = page.locator('[data-testid^="feature-list-item-"]').filter({ hasText: name }).first();
@@ -58,7 +58,7 @@ async function selectByName(page: Page, name: string): Promise<void> {
   await page.getByTestId('sidebar-tab-properties').click();
 }
 
-/** 一覧に出ているその地物の行の文字（現在時刻の一覧＝地図と同じ母集合）。 */
+/** 一覧に表示されているその地物の行のテキスト（現在時刻の一覧＝地図と同じ母集合）。 */
 async function listLabelOf(page: Page, name: string): Promise<string> {
   await page.getByTestId('sidebar-tab-list').click();
   await page.getByTestId('list-shape-flat').click();
@@ -128,7 +128,7 @@ test.describe('探索: 実データのコピーで年をまたいで名前を刻
               `[異常] ${original} ${String(year)}年: 「${saidCreate ? '作成して保存' : '上書き保存'}」と書いてあったのに錨の総数が ${String(anchorsBefore)} → ${String(anchorsAfter)}`,
             );
           }
-          // その年はこの子にとって「変化の年」になるので、錨表の行は必ず 1 増える。
+          // その年はこの下位領域にとって「変化の年」になるので、歴史の錨の表の行は必ず 1 増える。
           if (rowsAfter !== rowsBefore + 1) {
             observations.push(
               `[異常] ${original} ${String(year)}年: 改名したのに錨表の行が ${String(rowsBefore)} → ${String(rowsAfter)}`,
@@ -220,8 +220,8 @@ test.describe('探索: 実データのコピーで年をまたいで名前を刻
       await page.keyboard.press('Control+y');
       await expect(page.getByTestId('statusbar-result')).toContainText('やり直しました');
 
-      // ⑥ 保存して開き直しても残るか。
-      // 読み込んだファイルへの初めての上書きには確認が出る。出ていたら押して進む。
+      // ⑥ 保存して開き直しても残るか。読み込んだファイルへの初めての上書きでは確認ダイアログが
+      // 表示される。表示されたらボタンを押して進む。
       await page.keyboard.press('Control+s');
       const overwrite = page.getByTestId('overwrite-confirm');
       if ((await overwrite.count()) > 0) {

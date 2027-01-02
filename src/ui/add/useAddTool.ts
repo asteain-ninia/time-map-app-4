@@ -229,7 +229,7 @@ export interface UseAddToolActions {
   flipLandSide(): void;
   /** 吸着の予告だけを消す。吸着の設定を変えたときに呼ぶ。 */
   clearPreviewSnap(): void;
-  /** ポインタが地図を出たら、次の点の予告と案内を消す。置いた点は残す。 */
+  /** ポインタが地図から出たら、次の点の予告と案内を消す。置いた点は残す。 */
   clearPreview(): void;
   /** 最後の点を取り消す。点が無ければ、追加をやめる。 */
   undo(): void;
@@ -511,7 +511,7 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
     });
   }, []);
 
-  // 形を調べ、よければ入力へ進む。だめなら理由を出し、点を打つ所に留まる。
+  // 形を調べ、問題なければ入力へ進む。問題があれば理由を表示し、点を打つ操作に留まる。
   const completeShape = useCallback(() => {
     setSession((current) => {
       if (current === null) return current;
@@ -572,7 +572,7 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
         setMessageSticky(true);
         return;
       }
-      // 止まった・断られたときに点を打つ所へ戻れるよう、渡された入力を覚える。
+      // 中断または拒否されたときに点を打つ段階へ戻れるよう、渡された入力を保持する。
       const typed: AddCarriedFields = {
         ...typedFieldsOf(properties),
         parent: parentChosenByUserRef.current ? current.parent : PARENT_UNSET,

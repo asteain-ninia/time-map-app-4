@@ -28,7 +28,7 @@ import { guestIdsOf, liftRecordsToOwnSeries } from './own-series';
 
 const CAL = getCalendar('gregorian');
 
-/** その年の頂点表（全部の系列のその年の錨の頂点表を、系列の並びの順に重ねて後勝ち）: id → 座標。 */
+/** その年の頂点表（すべての系列のその年の歴史の錨の頂点表を、系列の並び順に重ねて末尾側を優先する）: id → 座標。 */
 function vertexTableAt(histories: readonly FeatureHistory[], time: TimePoint): [string, string][] {
   const vertices = new Map<string, string>();
   for (const h of histories) {
@@ -39,7 +39,7 @@ function vertexTableAt(histories: readonly FeatureHistory[], time: TimePoint): [
   return [...vertices.entries()].sort();
 }
 
-/** その年の見え方: 地物 id → 中身と参照する頂点の座標（重ねた頂点表から後勝ちで引く）。 */
+/** その年の表示状態: 地物 id → 内容と参照する頂点の座標（重ねた頂点表から末尾側を優先して取得する）。 */
 function visibleAt(histories: readonly FeatureHistory[], time: TimePoint): Map<string, string[]> {
   const features: Feature[] = [];
   const vertices = new Map<VertexId, Vertex>();
@@ -63,7 +63,8 @@ function visibleAt(histories: readonly FeatureHistory[], time: TimePoint): Map<s
 
 describe('liftRecordsToOwnSeries — 揃えても、どの年の見え方も変わらない（性質）', () => {
   it('階層の生成器で作った居候の形（錨を複数・B238 の形・明示の終わり入り）', () => {
-    // 検査が空回りしていないことを数える（B238 の形・上位領域の側で畳む・下位領域の側で畳む）。
+    // 検証が空回りしていないことを確認するため、各ケースの発生回数を数える（B238 の形・上位領域の
+    // 側で畳む・下位領域の側で畳む）。
     const seen = { merged: 0, sourceCollapsed: 0, copyCollapsed: 0 };
     fc.assert(
       fc.property(guestShapePlanArb, (plan) => {

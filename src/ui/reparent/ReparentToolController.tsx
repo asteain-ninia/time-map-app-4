@@ -101,8 +101,8 @@ export interface ReparentToolControllerProps<S> {
   /** ホイールと左以外のボタンを、地図の移動・拡大へ渡す口。 */
   readonly mapCameraInput?: MapCameraInput | undefined;
   /**
-   * オプションバー。ここから押し込むのは、対象・確定・設定。ツール名は `ToolOptionBar` が出す。
-   * 渡さなくても動く。
+   * オプションバー。ここから渡すのは、対象・確定・設定。ツール名は `ToolOptionBar` が表示する。
+   * 渡さなくても動作する。
    */
   readonly optionBar?: OptionBarStore | undefined;
   /** 記録する前に確認が要るなら、確認を出して真を返す。 */
@@ -183,7 +183,7 @@ export interface ReparentToolControllerProps<S> {
   readonly reusedDirectDomainNames?: ((ownerId: FeatureId, targetIds: readonly FeatureId[]) => ReadonlySet<string>) | undefined;
   /** その年の候補に無い地物の名前を、記録から探す。 */
   readonly recordedNameOf?: ((featureId: FeatureId) => string | undefined) | undefined;
-  /** 対象にしていた地物が表示中の年に存在しなくなり、対象から外したことを知らせる口。 */
+  /** 対象にしていた地物が表示中の年に存在しなくなり、対象から外したことを通知するコールバック。 */
   readonly onTargetGone?: ((targetId: FeatureId) => void) | undefined;
 }
 
@@ -207,7 +207,8 @@ export function ReparentToolController<S>(
   const hostOnCommitted = props.onCommitted;
   const onCommitted = useCallback(
     (result: ProcessResult<S>, snapshot: AffiliationSnapshot, source: ReparentTargetSource) => {
-      // 1 件の操作を確定したら、覚えた組み合わせを捨て、残っているチェックを次の対象にする。
+      // 1 件の操作を確定したら、保持していた組み合わせを破棄し、残っているチェックを次の
+      // 対象にする。
       if (isExplicitSingleSource(source)) {
         markedKeySeenFromSingleRef.current = null;
       }
@@ -220,7 +221,7 @@ export function ReparentToolController<S>(
 
   const mode = useStore(store, (s) => s.mode);
   const activeTool = useStore(store, (s) => s.activeTool);
-  // 対象・移動先の名前・地図の強調・実際に移す地物を、年と記録が動くたびに取り直す。
+  // 対象・移動先の名前・地図の強調・実際に移す地物を、年や記録が変わるたびに取得し直す。
   const liveRevision = useLiveRevision(store);
   const documentLoadActive = useStore(store,s=>s.documentLoadActive);
   const previewRevision=useMemo(()=>({liveRevision,documentLoadActive}),[liveRevision,documentLoadActive]);
@@ -325,7 +326,7 @@ export function ReparentToolController<S>(
     // markedKey は配列の同一性ではなく中身で見る（一覧は毎回新しい配列を作る）。
   }, [isReparentActive, markedKey, targetSourceNow]);
 
-  // 右サイドバーか右クリックから、1 件を対象にする頼み。一覧のチェックは変えない。
+  // 右サイドバーか右クリックから、1 件を対象にする要求。一覧のチェックは変えない。
   const openOptionsRequest = props.openOptionsRequest ?? null;
   const lastOpenNonceRef = useRef<number>(-1);
   useEffect(() => {
@@ -439,7 +440,7 @@ export function ReparentToolController<S>(
   const confirmFromDialog = useCallback(
     (decision: ParentDecision, options: ReparentCommitOptions): void => {
       deferred.run(() => {
-        // 断られたら、ダイアログを閉じない。閉じると、入力した名前と移動先が消える。
+        // 拒否されたら、ダイアログを閉じない。閉じると、入力した名前と移動先が消える。
         if (reparent.confirmWith(decision, options)) setOptionsChoice(null);
       });
     },

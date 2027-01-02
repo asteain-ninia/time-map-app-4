@@ -70,7 +70,7 @@ export interface ComposeInput {
    * 押したときにコマンドの `canRun` が決める。
    */
   readonly hasAnchorAtCurrentTime?: boolean | undefined;
-  /** いま見ている時点が年の途中なら、その言い方（「1200年7月1日」）。年ちょうどなら渡さない。 */
+  /** 現在表示している時点が年の途中なら、その表記（「1200年7月1日」）。年ちょうどなら渡さない。 */
   readonly monthDay?: string | undefined;
   readonly endHereRefusal?: typeof DISABLE_REASON.EndHereAtRunStart | typeof DISABLE_REASON.EndHereNoSurvivingPeriod | null | undefined;
   /**
@@ -346,7 +346,7 @@ export function composeContextMenu(input: ComposeInput): ContextMenuModel | NoMe
   // 片方だけを表示し、軸で強調されていれば無効にする。
   const displayTargetId = displayControlFeatureId(target);
 
-  // 印は、まとめて編集する相手を集めるものなので、編集できないときは出さない。
+  // 印は、まとめて編集する対象を集めるものなので、編集できないときは出さない。
   if (input.canEdit && displayTargetId !== null) {
     items.push(
       enabledItem(

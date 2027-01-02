@@ -109,7 +109,8 @@ describe('利用者が最上位にした印（topLevelByUser）', () => {
     const loadedOld = deserialize(parsedOld.manifest).histories[0]!.series.entries[0]!.anchor.snapshot.features[0]!;
     expect(loadedOld.parentId).toBeUndefined();
     expect(isTopLevelByUser(loadedOld)).toBe(false);
-    // 印なしの保存形は往復の同一性で印ありと区別される（落としても気づけない形にしない）。
+    // 印なしの保存形式は、保存と復元の往復比較で印ありと区別される（欠落に気づけない
+    // 状態にしない）。
     expect(projectsEqual(deserialize(parsedOld.manifest), project)).toBe(false);
   });
 });

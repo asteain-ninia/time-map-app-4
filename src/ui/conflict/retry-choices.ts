@@ -52,7 +52,7 @@ export function nearestUntried(
 ): readonly RowChoice[] | null {
   const rows = own.length;
   if (rejected.size >= 2 ** rows) return null;
-  // `changes` 行だけを変えた組を、上の行を保つ順に作り、断られていない最初の組を返す。
+  // `changes` 行だけを変えた組を、上の行を保つ順に作り、拒否されない最初の組を返す。
   const search = (row: number, changes: number, head: readonly RowChoice[]): readonly RowChoice[] | null => {
     if (rows - row < changes) return null;
     const kept = own[row];

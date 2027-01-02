@@ -232,7 +232,7 @@ function halfMeridianKm(body: GeoBody): number {
   return straightLineKm(-90, 180, 0, body);
 }
 
-/** 赤道からその緯度までの、経線に沿った長さ（km。北が正）。何度も使うので覚えておく。 */
+/** 赤道からその緯度までの、経線に沿った長さ（km。北が正）。何度も使うのでキャッシュする。 */
 const meridianArcCache = new WeakMap<GeoParams, Map<number, number>>();
 function meridianArcKm(latDeg: number, geoParams: GeoParams, body: GeoBody): number {
   let cache = meridianArcCache.get(geoParams);

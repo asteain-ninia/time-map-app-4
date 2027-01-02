@@ -240,7 +240,7 @@ describe('B368 S6 — T だけの付け替えで歴史の錨が増えない組�
       expect(r.histories).toBe(hs);
     }
     expect(rename(one(0), 2000, E, 'A').applied).toBe(false);
-    // 隣 C が T を覆う錨で引くなら、編集した地物の前の年の錨も一緒に替える。
+    // 隣 C が T を覆う歴史の錨で参照するなら、編集した地物のより古い年の歴史の錨も一緒に替える。
     const both = rename([...one(0), hist('C', [[0, null, C()]])], 2000, E, 'A');
     expect(rings(both.histories, 'A')).toEqual(['0: a0 a1 e a3']);
   });
@@ -255,7 +255,8 @@ describe('B368 S6 — T だけの付け替えで歴史の錨が増えない組�
     expect(rings(r.histories, 'A')).toEqual(['2000: a0 a1 e a3']);
     expect(rings(r.histories, 'C')).toEqual(['0: a1 c1 c2 e']);
     expect(issues(r.histories)).toEqual([]);
-    // 付け替えられない錨が T に効くなら、always でも何も書かない（同じ輪が d と e を両方引く）。
+    // 付け替えられない歴史の錨が T に効くなら、always でも何も書き込まない（同じ輪が d と e を
+    // 両方参照する）。
     const ring = [hist('A', [[0, null, [v('a0', 0, 0), v('d', 10, 10), E, v('a3', 0, 10)]]])];
     expect(always(ring).histories).toBe(ring);
   });

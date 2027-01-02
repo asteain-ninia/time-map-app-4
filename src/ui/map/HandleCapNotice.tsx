@@ -78,7 +78,7 @@ export function HandleCapNotice(props: HandleCapNoticeProps): null {
       ...counted,
       atMaxZoom: !canZoomInFurther(view.camera, view.viewport, ports.effectiveZoomRange()),
     };
-    // `camera` は数え直す契機である。内部で読むのは実際のレンダラのカメラである。
+    // `camera` は再計算のきっかけとして使う。実際に参照するのはレンダラのカメラ。
   }, [
     noticeApplies,
     activeFeature,
@@ -145,7 +145,8 @@ export function HandleCapNotice(props: HandleCapNoticeProps): null {
     }
     optionBar.setNextStep(text, actions, writer);
   }, [optionBar, epoch, text, actions]);
-  // 部品がアンマウントされたら表示を取り下げる。ただし自分が最後に書いた場合だけ消す。
+  // コンポーネントがアンマウントされたら表示を消す。ただし、このコンポーネントが最後に表示した
+  // 場合に限る。
   useEffect(
     () => () => {
       optionBar.clearChromeIfMine(writerRef.current);

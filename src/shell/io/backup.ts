@@ -282,7 +282,7 @@ export function memoizedFeatureCount(
 export interface BackupFsOps {
   /** `dir` 内のファイル名の一覧を取得する。フルパスではない。 */
   listDir: (dir: string) => Promise<readonly string[]>;
-  /** 写しを新規作成したときだけ onCreated を呼ぶ。同名のファイルがあれば EEXIST で失敗する。 */
+  /** コピーを新規作成したときだけ onCreated を呼ぶ。同名のファイルがあれば EEXIST で失敗する。 */
   copyFile: (sourcePath: string, destPath: string, onCreated: () => void) => Promise<void>;
   /** 指定したフルパスのバックアップファイルを削除する。 */
   remove: (path: string) => Promise<void>;

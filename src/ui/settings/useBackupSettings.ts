@@ -71,7 +71,7 @@ export type BackupApplyOutcome =
   | 'needs-confirm'
   /** 書けなかった（理由は `writeError`。入力は残す）。 */
   | 'failed'
-  /** 応答の前に、設定の画面が閉じていた。呼び出し側は、今の画面に触らない。 */
+  /** 応答の前に設定画面が閉じていた。呼び出し側は現在の画面を変更しない。 */
   | 'closed'
   /** 書き込み中なので落とした。 */
   | 'busy';
@@ -95,18 +95,18 @@ export interface UseBackupSettings {
   readonly generations: GenerationCount;
   /** 下書きが保存してある値と違うか。 */
   readonly dirty: boolean;
-  /** 今の入力のまま書くと、次の保存で消える世代。無ければ null。欄の下に先に出す。 */
+  /** 現在の入力のまま書き込むと、次の保存で消える世代。無ければ null。欄の下にあらかじめ表示する。 */
   readonly shrinkPreview: GenerationShrink | null;
   /** 範囲内の世代数を下げたが、現在のファイルで消える数を出せない。 */
   readonly loweredWithoutCount: boolean;
-  /** 確認を待っている「世代が消える」書き込み（［適用］／［保存］で、下げたら必ず出る）。 */
+  /** 確認待ちの「世代が消える」書き込み（［適用］／［保存］で値を下げた場合に必ず表示される）。 */
   readonly pendingShrink: GenerationShrinkConfirm | null;
   /**
    * 検査して書き込む。世代が消えるなら、`confirmShrink` が無い限り、書き込まずに確認を表示する。
    * 変わっていなければ何もしない。
    */
   readonly apply: (options?: { readonly confirmShrink?: boolean }) => Promise<BackupApplyOutcome>;
-  /** 「世代が消える」確認でやめる。世代数の下書きは保存してある値へ戻る。 */
+  /** 「世代が消える」確認をキャンセルする。世代数の下書きは保存済みの値に戻る。 */
   readonly cancelShrink: () => void;
   /** 書かずに検証だけする（ダイアログの［保存］が先に見る）。 */
   readonly validate: () => readonly BackupSettingsField[];
@@ -159,7 +159,7 @@ export function useBackupSettings(port: BackupSettingsPort | undefined): UseBack
   const [writing, setWriting] = useState(false);
   const [pendingShrink, setPendingShrink] = useState<GenerationShrinkConfirm | null>(null);
   const [generations, setGenerations] = useState<GenerationCount>({ kind: 'loading' });
-  // 閉じたあとに届いた応答で state を書かない（警告と、閉じた板の再描画を避ける）。
+  // 閉じたあとに届いた応答で state を更新しない（警告と、閉じた画面の再描画を避ける）。
   const aliveRef = useRef(true);
   // 入力のバージョン。変更するたびに増える。書き込みの応答は、要求したときから
   // 変わっていないときだけ、入力を書き換える。
@@ -299,7 +299,7 @@ export function useBackupSettings(port: BackupSettingsPort | undefined): UseBack
         return 'failed';
       }
       setSaved(written.prefs);
-      // 頼んだあとで打ち直された下書きは上書きしない（待っている間に打った値を消さない）。
+      // 要求後に入力し直された下書きは上書きしない（応答待ちの間に入力した値を消さない）。
       if (draftVersionRef.current === versionAtRequest) {
         setIntervalDraftState(String(written.prefs.autoSaveIntervalMinutes));
         setGenerationsDraftState(String(written.prefs.backupGenerations));

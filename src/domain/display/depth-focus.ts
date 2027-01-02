@@ -70,7 +70,7 @@ export function classifyAtThreshold(
 
 // --- フォレストの算出可能な深度範囲へのしきい値のクランプ -
 
-/** しきい値の範囲。上限は、全部の地物のうちいちばん深いもの。所属が輪になった地物は除く。 */
+/** しきい値の範囲。上限は、全部の地物のうちいちばん深いもの。所属が循環した地物は除く。 */
 export interface DepthRange {
   readonly min: number;
   readonly max: number;

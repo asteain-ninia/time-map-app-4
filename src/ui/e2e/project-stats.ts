@@ -24,7 +24,7 @@ export interface ProjectStats {
   readonly historyCount: number;
   /** 錨の総数（全錨列の区間の合計）。 */
   readonly anchorCount: number;
-  /** id で畳んだ地物の数（集約の子は親のスナップショットにも入るので錨列より多い）。 */
+  /** id で重複を除いた地物の数（集約地物の子は親のスナップショットにも入るので歴史の錨の列より多い）。 */
   readonly featureCount: number;
   readonly leafCount: number;
   readonly aggregateCount: number;

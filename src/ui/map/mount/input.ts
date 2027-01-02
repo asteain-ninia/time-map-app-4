@@ -43,9 +43,9 @@ export interface MountInputOptions {
   readonly ports: AddHostPorts;
   /** 入力を受ける、地図の層。 */
   readonly hookTarget: HTMLElement;
-  /** カーソルの座標を読むための、地図のセル。ツールの入力の層の上の移動も届く。 */
+  /** カーソル座標を取得するための地図のセル。ツールの入力レイヤー上の移動イベントもここに届く。 */
   readonly mapCell: HTMLElement;
-  /** 複数モジュール間で共有する可変の参照。押下前の保留中再描画のフラッシュなどに使う。 */
+  /** 複数モジュール間で共有する可変の参照。押下前の、保留中の再描画のフラッシュなどに使う。 */
   readonly transients: MountTransients;
   /** ステータスバーのカーソル座標を保持する React 外のストア。 */
   readonly cursorPositionStore: CursorPositionStore;
@@ -59,7 +59,7 @@ export interface MountInputOptions {
   readonly editSession: EditSessionPort;
   /** 右クリックメニューを開くためのポート。 */
   readonly contextMenu: ContextMenuPort;
-  /** 頂点の候補一覧。押した所の近くに頂点が 2 つ以上あり、動かさずに離したときだけ出す。 */
+  /** 頂点の候補一覧。押した場所の近くに頂点が 2 つ以上あり、動かさずに離したときだけ表示する。 */
   readonly vertexCandidates?: {
     readonly store: VertexCandidateStore;
     readonly probe: (point: {
@@ -70,11 +70,11 @@ export interface MountInputOptions {
   };
   /** ダイアログが開いた直後に呼ぶ関数。押している途中なら取り消す。 */
   readonly boardOpenedRef: MutableRefObject<(() => void) | null>;
-  /** 読み込みの開始を受け取る関数の置き場。編集のドラッグの途中なら、記録せずに取り消す。 */
+  /** 読み込みの開始を受け取る関数を格納する参照。編集のドラッグの途中なら、記録せずに取り消す。 */
   readonly loadStartedRef?: MutableRefObject<(() => void) | null>;
   /** ドラッグの間の、年の扱いを伝える口。 */
   readonly dragYearHostRef?: MutableRefObject<DragYearHost | null>;
-  /** ホイールの 1 目盛りごとに、倍率を変える前に呼ぶ関数の置き場（上限・下限の断りに使う）。 */
+  /** ホイールの 1 目盛りごとに、倍率を変える前に呼ぶ関数を格納する参照（上限・下限の通知に使う）。 */
   readonly wheelZoomNoticeRef?: MutableRefObject<
     ((direction: ZoomDirection, zoomBefore: number, range: ZoomRange) => void) | null
   >;
@@ -102,7 +102,7 @@ export function createMountInput(options: MountInputOptions): MountInput {
     vertexCandidates,
   } = options;
 
-  // カメラは描画と同じものを使う。追加は専用の入力の層が扱うので、ここでは何もしない。
+  // カメラは描画と同じものを使う。追加は専用の入力レイヤーが扱うので、ここでは何もしない。
   const cameraPort: CameraPort = {
     read: () => ports.readCamera(),
     write: (camera) => {
@@ -224,7 +224,7 @@ export function createMountInput(options: MountInputOptions): MountInput {
   };
   const onPointerDown = (e: PointerEvent): void => {
     dropPressBeforeNewPress(e.pointerId);
-    // 待っている描画を先に済ませる。済ませないと、見えているものと違う地物に当たる。
+    // 保留中の描画を先に済ませる。済ませないと、見えているものと違う地物に当たる。
     transients.flushRedraw();
     const { x, y } = toSurface(e.clientX, e.clientY);
     // 一覧は押すたびに閉じ、要るときだけ出し直す。
@@ -310,7 +310,7 @@ export function createMountInput(options: MountInputOptions): MountInput {
   keyWindow?.addEventListener('keydown', onKeyDown, true);
   keyWindow?.addEventListener('blur', dropPressesOnWindowLeft);
   hookTarget.ownerDocument.addEventListener('visibilitychange', onDocumentVisibility);
-  // 入力の層より上の地図のセルに付ける。ツールの入力の層が覆っていても届く。
+  // 入力レイヤーより上の地図のセルに付ける。ツールの入力レイヤーが覆っていてもイベントが届く。
   mapCell.addEventListener('pointermove', onCursorMove);
   mapCell.addEventListener('pointerleave', onCursorLeave);
 

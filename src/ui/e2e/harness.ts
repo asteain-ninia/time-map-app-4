@@ -21,7 +21,7 @@ export const E2E_GLOBAL = '__E2E__';
  */
 export type LoadProjectOutcome = 'loaded' | 'not-loaded' | 'busy';
 
-/** ハーネスが提供する操作の一覧。足すときはここに型を足し、所有する部品が登録する。 */
+/** ハーネスが提供する操作の一覧。追加するときはここに型を足し、所有するコンポーネントが登録する。 */
 export interface E2eHarnessActions {
   /**
    * 絶対パスの .gimoza を、メニューの「開く」と同じ手順で読み込む。

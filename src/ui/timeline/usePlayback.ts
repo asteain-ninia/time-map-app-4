@@ -22,7 +22,7 @@ export interface PlaybackController {
   readonly setSpeed: (speed: PlaybackSpeed) => void;
   readonly play: () => void;
   readonly pause: () => void;
-  /** 再生していれば止めて真を返す（タイマーの現物で見るので、描画を待たない）。 */
+  /** 再生していれば止めて真を返す（タイマーの参照を直接確認するので、描画を待たない）。 */
   readonly stopIfRunning: () => boolean;
   readonly toggle: () => void;
 }
@@ -95,7 +95,8 @@ export function usePlayback<S>(
 
   const play = useCallback(() => {
     if (timerRef.current !== null) return;
-    // すでに端に居て、その向きには進めないなら、始めずに端だと言う（送りのボタンと同じ扱い）。
+    // すでに端にいて、その向きには進めないなら、再生を始めずに端であることを通知する（送りの
+    // ボタンと同じ扱い）。
     const start = store.getState();
     const edge = direction < 0 ? start.timelineMin : start.timelineMax;
     if (compare(start.currentTime, edge, calendar) === 0) {

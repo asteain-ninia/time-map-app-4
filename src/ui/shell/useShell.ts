@@ -1,4 +1,5 @@
-// 編集ロックとツールの、読み書きの口。モードはストアがツールから決める（`tools.ts` の `modeForTool`）。
+// 編集ロックとツールの読み書き用インターフェース。モードはストアがツールから決める（`tools.ts` の
+// `modeForTool`）。
 
 import { useCallback } from 'react';
 import { useStore } from 'zustand';
@@ -21,7 +22,7 @@ export interface ShellBinding {
 
 interface LockGuard {
   readonly onChanged: () => void;
-  /** 道具の承認後も下書きを保ち、右の欄だけに聞く。承認時に両方を捨てる。 */
+  /** ツールの承認後も下書きを保ち、右の欄だけに確認する。承認時に両方を破棄する。 */
   readonly askBeforeClose?: (proceed: () => boolean, validate: () => boolean) => void;
 }
 

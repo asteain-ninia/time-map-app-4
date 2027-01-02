@@ -64,7 +64,7 @@ type PipelineOutcome =
   | { readonly status: typeof PROCESS_STATUS.Rejected; readonly rejection: RejectedResult }
   | { readonly status: 'detected'; readonly conflicts: readonly Conflict[] };
 
-/** 時刻の検査・制約の検査・重なりの検出を、この順に行う。どこかで断られれば、そこで止まる。 */
+/** 時刻の検査・制約の検査・重なりの検出を、この順に行う。どこかで拒否されれば、そこで止まる。 */
 function* validatePipeline<S, Snapshot>(
   current: S,
   proposal: EditProposal<Snapshot>,
@@ -282,7 +282,7 @@ export function* applyResolutionSteps<S, Snapshot>(
       return yield* commitOrReject(current, workState, trialState, touchedFeatureIds(proposal, appliedResolutions), ports);
     }
 
-    // 残った重なりに解決が選ばれていれば、もう一度削る。無ければ、選んでもらう。
+    // 残った重なりに解決が選ばれていれば、もう一度削る。選ばれていなければ、選択を求める。
     if (!residual.every((c) => isResolvedBy(c, byConflict))) {
       // 削った後の状態を渡す。重なりの図に、削る前の形を出さないため。
       return pending(residual, workState);

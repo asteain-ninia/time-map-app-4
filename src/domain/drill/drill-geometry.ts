@@ -78,7 +78,7 @@ export const DRILL_REJECT = {
    * 結べない（`proposal.ts` の `holeEdgeIsShared`）。
    */
   TooThin: 'too-thin',
-  /** 対象の面の輪郭がもともと自分と交わっている。`TooThin` の原因がこれのとき。 */
+  /** 対象の面の輪郭がもともと自己交差している。`TooThin` の原因がこれのとき。 */
   TargetSelfIntersecting: 'target-self-intersecting',
   /** 頂点が見つからず、対象の形を求められない。 */
   Unresolvable: 'unresolvable',
@@ -136,7 +136,7 @@ export interface DrillGeometry {
 
 /**
  * 土地を `world` に持つ {@link DrillGeometry}。世界を一周する輪を持つ面は、平らな多角形では
- * 書けない。
+ * 表せない。
  */
 export interface CirclingDrillGeometry {
   readonly world: { readonly holedOriginal: WorldArea; readonly newRegion: WorldArea };
@@ -256,7 +256,7 @@ function carveWithin(
   return { ok: true, holedOriginal, newRegion };
 }
 
-/** 閉じた線の分割の断りを、穴あけの断りに直す。ほかは、できる形が不正である。 */
+/** 閉じた線の分割の拒否理由を、穴あけの拒否理由に変換する。ほかは、できる形が不正である。 */
 const REASON_OF_SPLIT: Partial<Record<SplitRejectKind, DrillRejectKind>> = {
   [SPLIT_REJECT.DegenerateLine]: DRILL_REJECT.DegenerateRegion,
   [SPLIT_REJECT.DrawnLongEdge]: DRILL_REJECT.DrawnLongEdge,
@@ -328,8 +328,8 @@ function carveRebuilt(
 }
 
 /**
- * 土地 `area` から範囲をくり抜く計算を、閉じた分断線での分割と同じ {@link divideByLoop} に
- * 任せる。計算できなければ `failure`。
+ * 土地 `area` から範囲をくり抜く計算を、閉じた分断線での分割と同じ {@link divideByLoop} で行う。
+ * 計算できなければ `failure`。
  */
 function carveByLoop(
   leaf: LeafFeature,

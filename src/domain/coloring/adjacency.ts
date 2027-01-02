@@ -1,5 +1,5 @@
-// 隣接グラフ。面情報どうしの隣接を、いつも同じ並びで持つ。隣接そのものは
-// `adjacency-from-features.ts` が求める。
+// 隣接グラフ。面情報どうしの隣接を、常に同じ順序で保持する。隣接関係は `adjacency-from-features.ts`
+// で求める。
 
 import type { FeatureId } from '../ids';
 import { idToString } from '../ids';

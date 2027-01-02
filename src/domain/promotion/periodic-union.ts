@@ -89,7 +89,7 @@ export function periodicUnion(areas: readonly GeoMultiPolygon[], keepPoints: rea
   const cut = intersection(joined.result, window);
   if (!isOk(cut)) return { kind: 'rejected' };
   if (purpose === 'calculation') return { kind: 'ok', area: subdivideLongEdges(cut.result) };
-  // 各片を途中で切らず、中央の 1 周に外周の範囲の中央がある写しだけを採用する。
+  // 各片を途中で切らず、外周の範囲の中央が中央の 1 周に入る写しだけを採用する。
   const central = joined.result.filter(poly => {
     const {west,east} = lonExtent(poly);
     const center = quantizeScalar((west+east)/2);

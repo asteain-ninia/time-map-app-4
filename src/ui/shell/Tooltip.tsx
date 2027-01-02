@@ -15,8 +15,8 @@ export interface TooltipProps {
   /** フォーカスを受ける部品。説明はこの部品に付ける。 */
   readonly children: ReactElement<Pick<AriaAttributes, 'aria-describedby'>>;
   /**
-   * 出す位置。`above`（既定）は上。`beside-menu` と `beside-rail` は、メニューとツールバーの外の
-   * 横に出し、隣の項目の文字を隠さない。
+   * 表示位置。`above`（既定）は上。`beside-menu` と `beside-rail` は、メニューとツールバーの外側の
+   * 横に表示し、隣の項目の文字を隠さない。
    */
   readonly placement?: 'above' | 'beside-menu' | 'beside-rail';
 }
@@ -129,7 +129,7 @@ export function Tooltip(props: TooltipProps): JSX.Element {
     }
     const maxLeft = Math.max(VIEWPORT_MARGIN, viewportWidth - b.width - VIEWPORT_MARGIN);
     const left = Math.min(Math.max(a.left, VIEWPORT_MARGIN), maxLeft);
-    // 既定はアンカーの上。上に入りきらなければ下へ回す（メニューバーの項目がこれ）。
+    // 既定はアンカーの上。上に入りきらなければ下へ回す（メニューバーの項目が該当する）。
     const above = a.top - b.height - ANCHOR_GAP;
     const top = above >= VIEWPORT_MARGIN ? above : a.bottom + ANCHOR_GAP;
     setPosition((prev) =>

@@ -42,7 +42,7 @@ export function measureFixedLabel(
   return { widthPx, wrapped: { lines, widthPx, lineWidthsPx, heightPx: fontPx + pitchPx, pitchPx } };
 }
 
-/** 2 行になりうる名前の、高さの上限（CSS px）。測らずに答える。1 行に必ず収まる名前は 0。 */
+/** 2 行になりうる名前の高さの上限（CSS px）。実測せずに返す。1 行に必ず収まる名前は 0。 */
 export function wrappedHeightBoundPx(text: string, fontPx: number): number {
   return text.length * fontPx > MAX_LABEL_WIDTH_PX ? (1 + LINE_PITCH) * fontPx : 0;
 }

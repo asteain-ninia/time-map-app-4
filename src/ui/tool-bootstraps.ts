@@ -196,7 +196,7 @@ export function absentSelectionAt(
 
 export interface KnifeBootstrap<S> {
   readonly ids: ShapeToolIdPorts;
-  /** 元の頂点を新しい片が使い回してよいかの判定。確定の時点の履歴と年で作る。 */
+  /** 元の頂点を新しい片が再利用してよいかの判定。確定時点の履歴と年で作る。 */
   readonly reusableVertex: () => VertexReuseCheck;
   readonly resolveFeature: ResolveFeature;
   readonly resolveStore: ResolveVertexStore;
@@ -228,10 +228,10 @@ export function createKnifeBootstrap(
     nextRingId: () => asRingId(mint('r')),
   };
 
-  // 地物をいまのルート状態と年から取得する。選んだ後に非表示になった地物も返さないので、見えない
-  // 地物は分割されない。
-  // 対象の強調に使う形。クリックでの取得と同じ条件で取得するため、強調される形と分割される形が
-  // 一致する。選んだ後に非表示になれば `undefined` を返し、ツールは対象の選択へ戻る。
+  // 地物を現在のルート状態と年から取得する。選択後に非表示になった地物は返さないため、見えない
+  // 地物は分割されない。対象の強調に使う形もクリックでの取得と同じ条件で取得するため、強調される
+  // 形と分割される形が一致する。選択後に非表示になれば `undefined` を返し、ツールは対象の選択へ
+  // 戻る。
   const { resolveFeature, resolveLeafShape } = createDrawnToolTargetReaders(getRoot, getTime, isVisibleTarget);
   const resolveStore: ResolveVertexStore = (): VertexStore => verticesAt(getRoot(), getTime());
   // より新しい錨に出てくる頂点は、新しい片に使い回さない。
@@ -298,7 +298,7 @@ export function createRingEditBootstrap(
     nextVertexId: () => asVertexId(mint('v')),
   };
 
-  // 地物をいまの根と年から引く。選んだ後に非表示になった地物も返さない。
+  // 地物を現在のルート状態と年から取得する。選択後に非表示になった地物は返さない。
   const { resolveFeature } = createDrawnToolTargetReaders(getRoot, getTime, isVisibleTarget);
   const resolveStore: ResolveVertexStore = (): VertexStore => verticesAt(getRoot(), getTime());
   // クリックした位置の末端地物を対象にする。非表示の地物は対象にしない。
@@ -314,7 +314,8 @@ export function createRingEditBootstrap(
     nextVertexId: ids.nextVertexId,
     nextRingId: ids.nextRingId,
   };
-  // 確定の知らせを「穴・飛び地の追加」か「削除」にする。どちらかは、確定する形の輪の数から決める。
+  // 確定の通知を「穴・飛び地の追加」か「削除」にする。どちらにするかは、確定する形の輪の数から
+  // 決める。
   const liveAdd = createLiveShapeEditBinding(access, UI_COMMAND_LABEL.RingAdd, true);
   const liveDelete = createLiveShapeEditBinding(access, UI_COMMAND_LABEL.RingDelete, true);
   /** その地物がいま持っている環（引けなければ空）。 */
@@ -383,7 +384,7 @@ export function createDrillBootstrap(
     nextRingId: () => asRingId(mint('r')),
   };
 
-  // 地物をいまの根と年から引く。選んだ後に非表示になった地物も返さない。
+  // 地物を現在のルート状態と年から取得する。選択後に非表示になった地物は返さない。
   const { resolveFeature } = createDrawnToolTargetReaders(getRoot, getTime, isVisibleTarget);
   const resolveStore: ResolveVertexStore = (): VertexStore => verticesAt(getRoot(), getTime());
   // より新しい錨に出てくる頂点は、新しくできた地物に使い回さない。
@@ -415,12 +416,12 @@ export function createDrillBootstrap(
   };
 }
 
-/** いまの地図の描き方（深さ・表示条件・選択中の地物・カメラ）。押すたびに読む。 */
+/** 現在の地図の描画設定（深さ・表示条件・選択中の地物・カメラ）。操作のたびに読む。 */
 export type DrawnView = Omit<DrawnAreaAtPointInput, 'root' | 'time'>;
 
 export interface MergeBootstrap<S> {
   readonly ids: ShapeToolIdPorts;
-  /** 元の頂点を、結合でできる地物が使い回してよいかの判定。確定の時点の履歴と年で作る。 */
+  /** 元の頂点を、結合でできる地物が再利用してよいかの判定。確定時点の履歴と年で作る。 */
   readonly reusableVertex: () => VertexReuseCheck;
   /**
    * 対象の隣の地物との境界（確定の時点の記録から取得する）。断られた合体の形を組み直してよいかを
@@ -501,7 +502,7 @@ export interface ReparentBootstrap<S> {
   readonly resolveRecordedFeatures: ResolveRecordedFeatures;
   /** いまの年の頂点。所属変更の後に、上位領域の形が下位領域の和になるかを確かめるのに使う。 */
   readonly resolveStore: ResolveVertexStore;
-  /** プロジェクトの全部の年の id → 新しく作る上位領域・直轄領の採番で避ける。 */
+  /** プロジェクトの全年の ID。新しく作る上位領域・直轄領の採番で重複を避けるために使う。 */
   readonly resolveReservedIds: ReparentResolveReservedIds;
   /** 移す地物と行き先: 押した所に描かれている面情報。 */
   readonly featureAtPoint: FeatureAtPoint;
@@ -524,7 +525,7 @@ export function createReparentBootstrap(
   const resolveFeatures: ResolveFeatures = () => existingFeaturesAt(getRoot(), getTime());
   // 記録はあるが、下位領域が無くてその年に存在しない集約地物を、行き先の候補に出すために使う。
   const resolveRecordedFeatures: ResolveRecordedFeatures = () => recordedFeaturesAt(getRoot(), getTime());
-  // 渡さないと、上位領域の形が下位領域の和になるかの検査が、無言で飛ばされる。
+  // 渡さないと、上位領域の形が下位領域の和になるかの検査が、通知なしにスキップされる。
   const resolveStore: ResolveVertexStore = () => verticesAt(getRoot(), getTime());
   // 新しく作る上位領域と直轄領の ID が、ほかの年にだけ存在する地物とも重ならないよう、全部の年の
   // ID を渡す。

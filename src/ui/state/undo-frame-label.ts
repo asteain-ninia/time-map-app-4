@@ -21,7 +21,7 @@ export function soleTouchedFeatureName(
   after: DomainProject,
   at: TimePoint,
 ): string | null {
-  // `touched` には頂点の id も入り、200 個近くになることがある。id ごとに探さず、断面を 1 回だけ
+  // `touched` には頂点の id も入り、200 個近くになることがある。id ごとに探さず、状態を 1 回だけ
   // 走査する。
   const found = new Map<FeatureId, string | null>();
   const collect = (root: DomainProject): void => {

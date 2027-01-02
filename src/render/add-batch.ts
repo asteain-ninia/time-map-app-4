@@ -35,13 +35,13 @@ export interface AddStyle extends DraftShapeStyle {
   readonly closingStroke: string;
   /** 作図中の面の塗り。線だけでは、閉じたときの形が読み取りにくい。 */
   readonly draftFill: string;
-  /** クロージング線の破線パターン（CSS px）。実線で描く置いた辺と区別するために使う。 */
+  /** クロージング線の破線パターン（CSS px）。実線で描かれる配置済みの辺と区別するために使う。 */
   readonly closingDashPx: readonly number[];
   /** 吸着の予告の輪の色。押した所ではなく、実際に置かれる所に描く。 */
   readonly snapRingStroke: string;
   readonly snapRingRadiusPx: number;
   readonly snapRingWidthPx: number;
-  /** 1 辺で経度 180 度以上を渡る辺の色。確定できない理由が、断られる前に見えるようにする。 */
+  /** 1 辺で経度 180 度以上を渡る辺の色。確定できない理由が、拒否される前に見えるようにする。 */
   readonly longEdgeStroke: string;
   readonly longEdgeWidthPx: number;
 }

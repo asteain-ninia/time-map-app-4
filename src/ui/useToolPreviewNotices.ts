@@ -1,4 +1,4 @@
-// 分割・穴あけ・合体（結合）・所属変更のパネルに出す予告の文を、いまの根と年から作る hook。
+// 分割・穴あけ・合体（結合）・所属変更のパネルに出す予告の文を、現在のルートと年から作る hook。
 
 import { useCallback, useRef } from 'react';
 import { createSessionStore } from './state/store';
@@ -61,7 +61,7 @@ export interface ToolPreviewNotices {
     carryAcrossAbsence?: CarryAcrossAbsence,
     removedRecords?: ReadonlyMap<FeatureId, readonly TimePoint[]>,
   ) => readonly string[];
-  /** 所属変更で、どの年にも存在しなくなる・後の年から始まる集約地物の予告。 */
+  /** 所属変更で、どの年にも存在しなくなる・より新しい年から始まる集約地物の予告。 */
   readonly reparentEmptiedNoticeOf: (
     destination: CarryDestination,
     targetIds: readonly FeatureId[],
@@ -103,7 +103,7 @@ export function useToolPreviewNotices(
   store: ReturnType<typeof createSessionStore<DomainRoot>>,
   calendar: Calendar,
 ): ToolPreviewNotices {
-  // 記録の最新の名前の表は、記録が替わるまで使い回す（板を描くたびに全記録をなめない）。
+  // 記録の最新の名前の表は、記録が替わるまで使い回す（パネルを描くたびに全記録を走査しない）。
   const latestCache = useRef<{
     readonly histories: DomainRoot['histories'];
     readonly table: ReturnType<typeof latestRecordedNames>;

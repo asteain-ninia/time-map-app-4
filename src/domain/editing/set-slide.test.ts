@@ -525,7 +525,8 @@ describe('B659 半周を超える移動でも、集合は引いた向きに測�
     });
     expect(r.retracted).toBe(true);
     expect(r.position.lon).toBeCloseTo(190, 6);
-    // 返す移動量は、確定が出し直すのと同じ短いほうの差（東へ 190 度は、西へ 170 度と同じ点）。
+    // 返す移動量は、確定時に再計算されるのと同じ短いほうの差（東へ 190 度は、西へ 170 度と同じ
+    // 点）。
     expect(r.delta.dLon).toBeCloseTo(-170, 6);
     for (const wall of [far, copy]) {
       expect(pointInPolygon({ lon: 0 + r.delta.dLon, lat: 2 }, wall.polygon)).not.toBe(POINT_LOCATION.Inside);

@@ -123,7 +123,7 @@ export function renderedRowIndexes(win: LedgerWindow, pinned: number): readonly 
   return pinned < win.startIndex ? [pinned, ...inside] : [...inside, pinned];
 }
 
-/** 行を画面に入れるためのスクロール位置（行の上端が窓に入る最小の移動）。 */
+/** 行を画面に入れるためのスクロール位置（行の上端が表示領域に入る最小の移動量）。 */
 export function scrollTopForRow(
   index: number,
   scrollTop: number,
@@ -164,7 +164,7 @@ export function revealSelectedRow(input: {
   readonly viewportHeight: number;
 }): RevealDecision {
   const { activeFeature, revealedFor, rowIndex, scrollTop, viewportHeight } = input;
-  // 選択が外れたら印も落とす（選び直したときにまた入れられるように）。
+  // 選択が外れたら印も外す（選び直したときにまた付けられるように）。
   if (activeFeature === null) return { revealedFor: null, scrollTop: null };
   // 選択が変わっていない ＝ 行の組み直しなので、視点を動かさない。
   if (revealedFor === activeFeature) return { revealedFor, scrollTop: null };
@@ -227,7 +227,7 @@ export interface LedgerBuildResult {
   readonly totalCount: number;
   /** 絞り込みに一致した地物の件数（畳んだ親を含まない）。 */
   readonly matchCount: number;
-  /** 絞り込みに一致した地物の集合。文脈の行や、木を畳んだかどうかに左右されない。 */
+  /** 絞り込みに一致した地物の集合。文脈の行や、ツリーを折りたたんだかどうかに左右されない。 */
   readonly matchedIds: ReadonlySet<FeatureId>;
 }
 
@@ -265,7 +265,7 @@ export function buildLedgerRows(input: LedgerBuildInput): LedgerBuildResult {
   const totalCount = features.length;
 
   const autoExpanded = new Set<FeatureId>();
-  // 一致した地物の先祖を残す（木のときだけ。平は一致したものだけを並べる）。
+  // 一致した地物の祖先を残す（ツリー表示のときだけ。フラット表示では一致したものだけを並べる）。
   const keep = new Set<FeatureId>(matched);
   const keepAncestorsOf = (id: FeatureId, onKeep: (ancestor: FeatureId) => void): void => {
     const walk = walkToRoot(forest, id);
@@ -282,7 +282,7 @@ export function buildLedgerRows(input: LedgerBuildInput): LedgerBuildResult {
   }
   const keptForSelection = new Set<FeatureId>();
   if (selected !== null && selectionOutsideFilter) {
-    // 当たった地物の先祖を残した後に足す。既に残っている行は「絞り込みの結果」のままにする。
+    // 一致した地物の祖先を残した後に足す。既に残っている行は「絞り込みの結果」のままにする。
     const onKeep = (id: FeatureId): void => {
       if (!keep.has(id)) keptForSelection.add(id);
     };

@@ -30,7 +30,7 @@ export interface PreparedVectorBaseMap {
 }
 
 /**
- * パスの文字列を、描ける形に 1 度だけ直しておく。ブラウザでは `createPath` に
+ * パスの文字列を、描画できる形式に 1 度だけ変換しておく。ブラウザでは `createPath` に
  * `(d) => new Path2D(d)` を渡す。
  */
 export function prepareVectorBaseMap(

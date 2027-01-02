@@ -72,7 +72,7 @@ export type LayerSurface = CanvasSurface & CanvasImageSource;
  */
 export type CreateLayer = (onLost: () => void) => LayerSurface | null;
 
-/** 地図のキャンバスと同じ文書に下地を作る。DOM のキャンバスでなければ作れない。 */
+/** 地図のキャンバスと同じ文書にレイヤーを作る。DOM のキャンバスでなければ作れない。 */
 function createDomLayer(surface: CanvasSurface, onLost: () => void): LayerSurface | null {
   if (typeof HTMLCanvasElement === 'undefined' || !(surface instanceof HTMLCanvasElement)) {
     return null;
@@ -102,7 +102,7 @@ const DEFAULT_VIEWPORT: Viewport = {
 const DEFAULT_TEXT_ALIGN: CanvasTextAlign = 'left';
 const DEFAULT_TEXT_BASELINE: CanvasTextBaseline = 'alphabetic';
 
-/** 覚えておく名前の寸法の数。1 画面の名前の数より十分に多くし、測り直しを防ぐ。 */
+/** 寸法を保持するラベル数の上限。1 画面のラベル数より十分に多くし、測り直しを防ぐ。 */
 const MAX_MEASURED_LABELS = 65536;
 
 function labelFont(fontPx: number): string {
@@ -133,7 +133,7 @@ export class Canvas2DMapRenderer implements MapRenderer {
       viewport?: Viewport;
       /** 面の層の下地を作成する関数。テスト時に差し替える。 */
       createLayer?: CreateLayer;
-      /** 名前を 1 フレームで描き切れず、もう 1 度描いてほしいときに呼ぶ。`drawBatch` の中で呼ぶ。 */
+      /** ラベルを 1 フレームで描き切れず、再描画が必要なときに呼ぶ。`drawBatch` の中で呼ぶ。 */
       onUnfinished?: () => void;
     },
   ) {
@@ -590,7 +590,7 @@ export class Canvas2DMapRenderer implements MapRenderer {
     this.strokeShape(ctx, p);
   }
 
-  // パンやズームのたびに同じ名前を測り直さない。測るのは画面に描く名前だけ。
+  // パンやズームのたびに同じラベルを測り直さない。測るのは画面に描くラベルだけ。
   private readonly measuredLabels = new Map<string, MeasuredLabel>();
   readonly measureLabel: MeasureLabel = (text, fontPx) => {
     const key = `${fontPx}:${text}`;
@@ -668,7 +668,7 @@ export class Canvas2DMapRenderer implements MapRenderer {
   }
 }
 
-/** 描く列の中で最初に続いて並ぶ面（確定した地物の面。重ね順を変えずに 1 枚の層にできる）。 */
+/** 描画する要素列の中で先頭から連続する面（確定した地物の面。重ね順を変えずに 1 枚のレイヤーにまとめられる）。 */
 function shapeRun(primitives: readonly DrawPrimitive[]): {
   readonly start: number;
   readonly items: readonly PolygonShapePrimitive[];

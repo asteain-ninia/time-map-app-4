@@ -185,7 +185,7 @@ export function createHostBaseMap(
     // 先にベクターとして読んでみる。ベクターでなければ null が返る。
     const vector = input.bytes.length > 0 ? vectorBaseMapFor(input.bytes) : null;
     if (vector !== null) {
-      // 焼く範囲をキーに入れる。余白の中の移動と、同じ段の中の拡大では、焼き直さない。
+      // 焼き付ける範囲をキーに入れる。余白内の移動と、同じ段の中での拡大では焼き直さない。
       const bake = planVectorBake(renderer.getCamera(), renderer.getViewport());
       return {
         input,

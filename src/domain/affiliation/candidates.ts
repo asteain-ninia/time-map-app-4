@@ -127,7 +127,7 @@ export function featuresWithDestination(
 ): readonly Feature[] {
   if (destinationId === undefined) return existing;
   const absentById = new Map<FeatureId, Feature>(absentAggregates(recorded).map((f) => [f.id, f] as const));
-  // 所属が輪になった壊れた記録でも止まるように、たどった地物を覚える。
+  // 所属が循環した壊れた記録でも処理が止まるように、たどった地物を記録する。
   const chain = new Set<Feature>();
   for (let id: FeatureId | undefined = destinationId; id !== undefined; ) {
     const feature = absentById.get(id);

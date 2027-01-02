@@ -44,11 +44,11 @@ export function buildApi(): TimeMapApi {
     // 修復をやめたファイルが次の Ctrl+S で上書きされる。
     commitLoadedPath: (token: string): Promise<boolean> =>
       ipcRenderer.invoke(IPC_CHANNEL.CommitLoadedPath, token) as Promise<boolean>,
-    // 背景地図の画像を選ばせて読む。画面が受け取るのは、バイト列か、だめだった理由だけ。
+    // 背景地図の画像を選択させて読み込む。画面が受け取るのは、バイト列か、失敗した理由だけ。
     openImage: (): Promise<OpenImageResponse> =>
       ipcRenderer.invoke(IPC_CHANNEL.OpenImage) as Promise<OpenImageResponse>,
-    // 自動保存の時刻を購読する。`IpcRendererEvent` は画面に渡さない。返す関数は、登録したものだけを
-    // 外す。
+    // 自動保存の時刻通知を購読する。`IpcRendererEvent` は画面に渡さない。返す関数は、
+    // 登録したものだけを解除する。
     onAutoSaveTick: (listener: () => void): Unsubscribe => {
       const wrapped = (): void => {
         listener();
@@ -82,7 +82,7 @@ export function buildApi(): TimeMapApi {
           try {
             await ipcRenderer.invoke(IPC_CHANNEL.CloseResponse, { requestId, allow });
           } catch {
-            // 送れなければ、閉じないままになる。送り直すと、二重の答えになるのでしない。
+            // 送信できなければ、閉じないままになる。再送すると二重の応答になるため行わない。
           }
         })();
       };

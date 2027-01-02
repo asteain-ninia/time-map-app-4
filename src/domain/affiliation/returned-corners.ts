@@ -41,7 +41,7 @@ export function returnedWithParentIntervals(
   return out;
 }
 
-/** 編集の後の記録 `after` で、戻った地物の食い違う頂点を分ける。無ければ `after` をそのまま返す。 */
+/** 編集後の記録 `after` で、戻った地物の食い違う頂点を分ける。無ければ `after` をそのまま返す。 */
 export function separateReturnedCorners(
   before: readonly FeatureHistory[],
   after: readonly FeatureHistory[],

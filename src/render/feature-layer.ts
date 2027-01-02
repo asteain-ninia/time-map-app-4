@@ -78,7 +78,7 @@ export interface LabelThresholds {
   readonly pointMinZoom: number;
   /** 線のラベルを出す、画面に入っている長さ（px）。 */
   readonly lineMinVisibleLengthPx: number;
-  /** 面のラベルを出す、画面を占める割合（輪の見えている面積 ÷ 画面の面積）。 */
+  /** 面のラベルを表示するための、画面を占める面積の割合（見えている輪の面積 ÷ 画面の面積）。 */
   readonly areaMinOccupancy: number;
 }
 
@@ -214,8 +214,8 @@ export function worldRectsIntersect(a: WorldRect, b: WorldRect): boolean {
 export function worldRectIntersectsViewWrapped(a: WorldRect, view: WorldRect): boolean {
   // 緯度は周回させないため、最初に範囲外を除外してよくあるケースを高速に処理する。
   if (a.minLat > view.maxLat || a.maxLat < view.minLat) return false;
-  // 描画器が描く写しの範囲（`wrapTurnsForLonSpan` と同じ式）。写しを描かなくなる条件を
-  // 見るためだけに使う。
+  // 描画器が描く複製の範囲（`wrapTurnsForLonSpan` と同じ式）。複製を描かなくなる条件を
+  // 確認するためだけに使う。
   const minTurn = Math.ceil((view.minLon - a.maxLon) / LONGITUDE_PERIOD);
   const maxTurn = Math.floor((view.maxLon - a.minLon) / LONGITUDE_PERIOD);
   if (
@@ -323,7 +323,7 @@ export function inflateViewRect(
   zoom: number,
 ): WorldRect {
   if (!Number.isFinite(zoom) || zoom <= 0) return view;
-  // 画面のすぐ外に基準の点があるラベルを落とさないための、大まかな余裕（px）。
+  // 画面のすぐ外に基準点があるラベルを除外しないための、大まかな余白（px）。
   const LABEL_BOUND_PX = 64;
   const marginPx = Math.max(
     sizes.pointRadiusPx,
@@ -519,7 +519,7 @@ export function lineLabelVisible(
   return bounds !== undefined && visibleLengthPx(points, bounds, camera, viewport) >= thresholds.lineMinVisibleLengthPx;
 }
 
-// 固定名の表示資格は元の輪で測る。同じ画面で再描画する間は、輪の面積を読み直さない。
+// 固定名の表示判定は元の輪で測る。同じ画面で再描画する間は、輪の面積を計算し直さない。
 const ringOccupancyCache = new WeakMap<readonly WorldPoint[], {
   readonly centerLon: number | undefined;
   readonly centerLat: number;
@@ -588,7 +588,7 @@ export function ringCentroid(ring: GeoRing): WorldPoint {
 
 /** 1 フレームの描画に要る入力。 */
 export interface BuildOptions {
-  /** 一定の大きさで書く名前を、描くときと同じフォントで測る。省くと字幅から見積もる。 */
+  /** 一定の大きさで描くラベルを、描画時と同じフォントで計測する。省略すると文字幅から見積もる。 */
   readonly measureLabel?: MeasureLabel | undefined;
   readonly camera: Camera;
   readonly viewport: Viewport;
@@ -608,13 +608,13 @@ export interface BuildOptions {
    * 状態を返す。無ければ `placeAreaName` のまま。
    */
   readonly shownAreaNames?: (area: EvaluatedArea, whole: PlacedName) => readonly ShownName[];
-  /** 地図ホストごとの、一定の大きさの名前（面と線）の直前の移動履歴。省けば各画面を独立に組み立てる。 */
+  /** 地図ホストごとの、面と線の固定サイズの名前の直前の移動履歴。省略すると各画面を独立に組み立てる。 */
   readonly nameRelocations?: NameRelocationSession;
 }
 
 /**
- * 地物を塗っている色。選んでいれば `selectedColor`、そうでなければ `fill`。E2E が見る色も、
- * ここから取る。
+ * 地物を塗っている色。選択中なら `selectedColor`、そうでなければ `fill`。E2E テストが確認する色も、
+ * ここから取得する。
  */
 export function activeColor(style: PointLineStyle, selected: boolean): string {
   return selected ? style.selectedColor : style.fill;
@@ -709,19 +709,19 @@ function buildLinePrimitives(f: EvaluatedLine, opts: BuildOptions): DrawPrimitiv
   return out;
 }
 
-/** 字の基準の線から下に出る部分（g や y の尾）の高さ。字の大きさに対する割合。 */
+/** 文字の基準線から下に出る部分（g や y の尾）の高さ。文字サイズに対する割合。 */
 const DESCENT = 0.25;
 
 /**
- * 線の名前を置く所。中央の頂点に置き、そこで名前の全体が画面に入らなければ、見えている線の
- * そばへ動かす。
+ * 線の名前を置く位置。中央の頂点に配置し、そこで名前の全体が画面に収まらなければ、表示されている
+ * 線のそばへ移動する。
  */
 function lineNameAt(f: EvaluatedLine, name: ReturnType<typeof fixedName>, widthPx: number, opts: BuildOptions): WorldPoint {
   const preferred = f.points[Math.floor(f.points.length / 2)]!;
   const { zoom } = opts.camera;
   const view = viewportWorldRect(opts.camera, opts.viewport);
   const halo = labelHaloPx(name.fontPx);
-  // 線の名前は、置く所から右と上へ伸びる。2 行なら、置く所の上下へ半行ずつずれる。
+  // 線の名前は、配置位置から右と上へ伸びる。2 行の場合は、配置位置の上下へ半行ずつずれる。
   const half = (name.wrapped?.pitchPx ?? 0) / 2;
   const box: NameBox = {
     left: -halo, right: widthPx + halo, top: -half - name.fontPx - halo, bottom: half + name.fontPx * DESCENT + halo,
@@ -901,8 +901,9 @@ function buildAreaPrimitives(f: EvaluatedArea, opts: BuildOptions): DrawPrimitiv
         if (!nameFitsView(preferred, box, view, zoom) && !fixedNameHalfVisible(preferred, measured, name.fontPx, view, zoom, previous === undefined ? 0.5 : 0.6)) {
           const prior = previous !== undefined && glyphSeatFitsAt(previous.at, box, [{ x:0,y:0,box }], view, zoom, land, landWorld)
             ? previous.at : undefined;
-          // 縮小で字が土地からはみ出したら、直前の位置の近くへ寄せる。元の位置から探し直すと、調べる緯線が
-          // 画面と一緒に動くので、見つかる所がコマごとに変わって行き来する。画面から出たときは、元の位置に近い側へ置き直す。
+          // 縮小で文字が土地からはみ出したら、直前の位置の近くへ寄せる。元の位置から探し直すと、調べる緯線が画面と
+          // 一緒に動くため、見つかる位置がフレームごとに変わって往復する。画面から出たときは、元の位置に近い側へ置き
+          // 直す。
           const near = prior === undefined && previous !== undefined && nameFitsView(previous.at, box, view, zoom)
             ? visibleNameSeat(previous.at, box, view, zoom, land, landWorld) : undefined;
           const chosen = prior ?? near ?? visibleNameSeat(preferred, box, view, zoom, land, landWorld);

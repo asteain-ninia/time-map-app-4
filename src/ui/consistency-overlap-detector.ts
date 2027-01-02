@@ -360,7 +360,7 @@ function* reportEach<T>(
   }
 }
 
-/** 検出の途中の、組ごとの記録。最初の年の重なりと名前を、重なりの解決の画面に見せる。 */
+/** 検出の途中の、組ごとの記録。最初の年の重なりと名前を、重なりの解決画面に表示する。 */
 interface FoundOverlap {
   readonly pair: OverlapPair;
   readonly names: (id: FeatureId) => string;

@@ -81,7 +81,7 @@ export async function markInLedger(
   await expect(ctx.page.getByTestId('ledger-marked-count')).toHaveText(LEDGER_STRINGS.markedCount(markedCount));
 }
 
-/** 所属の道具を構えた後に、上の帯の［所属変更を確定］を押して「所属を変える」の板を開く。 */
+/** 所属変更のツールを選んだ後に、上部のバーの［所属変更を確定］を押して「所属を変える」パネルを開く。 */
 export async function openReparentOptions(ctx: ScenarioContext, options?: StepOptions): Promise<Locator> {
   await ctx.click(ctx.page.getByTestId('reparent-confirm'), options);
   const dialog = ctx.page.getByTestId('reparent-options-dialog');
@@ -116,7 +116,7 @@ export function propertyField(ctx: ScenarioContext, which: 'name' | 'kindLabel')
   return ctx.page.getByTestId('basic-info').getByLabel(label, { exact: true });
 }
 
-/** 「選んだ地物」の欄を巻いて名前か種別の欄を見せ、中身を `text` に打ち替える。 */
+/** 「選んだ地物」の欄をスクロールして名前か種別の欄を表示し、内容を `text` に書き換える。 */
 export async function typeIntoProperty(
   ctx: ScenarioContext,
   which: 'name' | 'kindLabel',
@@ -281,7 +281,7 @@ export async function expandInLedger(ctx: ScenarioContext, featureId: string, op
   await expect(row).toHaveAttribute('aria-expanded', 'true');
 }
 
-/** 一覧の行の名前（`exact`）から、その地物の id を読む（行が 1 つに決まること。読むだけ）。 */
+/** 一覧の行の名前（`exact`）から、その地物の id を取得する（行が 1 つに決まること。読み取りのみ）。 */
 export async function featureIdInLedger(ctx: ScenarioContext, name: string): Promise<string> {
   const row = ctx.page.locator('[data-testid^="feature-list-item-"]').filter({ has: ctx.page.getByText(name, { exact: true }) });
   await expect(row).toHaveCount(1);
@@ -324,9 +324,12 @@ export async function drillHole(
 
 /** {@link mergeOnMap} の指定。 */
 export interface MergeOnMapOptions {
-  /** 地図で押して結ぶ対象に選ぶ所（押す順。最初の地物が「引き継ぎ元の地物」の既定になる）。 */
+  /**
+   * 地図上でクリックして結合対象として選ぶ位置（クリックする順。最初の地物が「引き継ぎ元の地物」の
+   * 既定値になる）。
+   */
   readonly picks: readonly { readonly at: WorldPos; readonly label: string }[];
-  /** 板の「引き継ぎ元の地物」に出ているはずの地物の名前（最初に押した地物）。 */
+  /** パネルの「引き継ぎ元の地物」に表示されているはずの地物の名前（最初にクリックした地物）。 */
   readonly inheritFromName: string;
 }
 

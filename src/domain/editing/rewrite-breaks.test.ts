@@ -143,7 +143,8 @@ describe('速さ — 頂点の多い境に頂点を 1 つ入れる', () => {
     };
     const [p, q] = [border[N / 2]!, border[N / 2 + 1]!];
     const middle = v('m', (p.coordinate.lon + q.coordinate.lon) / 2, (p.coordinate.lat + q.coordinate.lat) / 2);
-    // 実行機が混むと 1 回の値は大きくぶれるので、3 回のうち最も速い値で比べる。控えが効かないように、記録は毎回作る。
+    // 実行環境が混み合うと 1 回の値は大きくぶれるので、3 回のうち最も速い値で比べる。控えが効かないように、記録は
+    // 毎回作る。
     const times = [1, 2, 3].map(() => {
       const histories = [
         history('A', [v('a1', 0, 40), v('a0', 0, 0)], false),

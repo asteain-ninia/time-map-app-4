@@ -69,7 +69,7 @@ export function resolveFilteredDisplay(
   for (let i = 0; i < cache.length; i += 1) {
     const entry = cache[i]!;
     if (entry.resolution === resolution && entry.filter === filter) {
-      // 最も最近使われた位置へ移す。描画と当たり判定の両方が現在の組を参照するため。
+      // 直近で使われた位置へ移す。描画と当たり判定の両方が現在の組を参照するため。
       if (i !== cache.length - 1) {
         cache.splice(i, 1);
         cache.push(entry);
@@ -110,7 +110,7 @@ export function computeFilteredDisplay(
       id: shape.featureId,
       kind,
       depth: areaDepth(shape.featureId),
-      // 種別（FR-40 のラベル）ごとの 3 つの切り替えが見る軸。未設定の場合は空文字にする。
+      // 種別（FR-40 のラベル）ごとの 3 つの切り替えで参照する軸。未設定の場合は空文字にする。
       kindLabel: source?.kindLabel ?? '',
     };
     const verdict = resolveFeatureDisplay(filter, meta, true);

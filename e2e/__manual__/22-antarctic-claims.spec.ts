@@ -216,7 +216,7 @@ recordScenario(SAMPLE_ID, {
     await ctx.click(save, { label: '1961年6月23日に錨を作成して保存' });
     await expect(save).toBeDisabled();
     await ctx.pause(1200);
-    // 選んだ地物は表示の条件から外れても描かれるので、見え方を変える前に選びを外す。
+    // 選んだ地物は表示条件から外れても描かれるので、見え方を変える前に選択を解除する。
     await ctx.press('Escape', { label: '選びを外す' });
     await expect(active).toHaveText('');
 

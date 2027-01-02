@@ -22,7 +22,7 @@ export interface RevealableWindow {
 }
 
 /**
- * ウィンドウを前に出す。最小化されていると `focus` だけでは出てこないので、先に `restore` を
+ * ウィンドウを前面に出す。最小化されていると `focus` だけでは復帰しないので、先に `restore` を
  * 呼ぶ。
  */
 export function revealWindow(window: RevealableWindow): void {

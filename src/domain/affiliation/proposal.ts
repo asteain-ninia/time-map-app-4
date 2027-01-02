@@ -64,13 +64,13 @@ export const AFFILIATION_STATUS = {
   Rejected: 'rejected',
 } as const;
 
-/** 検査を通った案。書き換えた後の地物の全部と、変わった地物の id を持つ。 */
+/** 検査を通った案。書き換えた後のすべての地物と、変更された地物の id を持つ。 */
 export interface AffiliationProposal {
   /** 移す地物（選んだ地物そのもの。集約地物なら、その下位領域は一緒に移るので載らない）。 */
   readonly targetIds: readonly FeatureId[];
   /** 適用後の面情報集合 (入力順を可能な限り保持、新規地物は末尾)。 */
   readonly nextFeatures: readonly Feature[];
-  /** 新しく作った直轄領が使う新しい頂点。無ければ空。確定が、直轄領の歴史の錨へ入れる。 */
+  /** 新しく作った直轄領が使う新しい頂点。無ければ空。確定時に、直轄領の歴史の錨へ入れる。 */
   readonly newVertices: readonly Vertex[];
   /** 新しく作った上位領域と直轄領の id。 */
   readonly createdIds: readonly FeatureId[];
@@ -283,7 +283,7 @@ export interface BuildProposalOptions {
   /** 新しい上位領域の期間。省略すると、移す地物の期間を全部含む期間にする。 */
   readonly newAggregateStart?: number;
   readonly newAggregateEnd?: number;
-  /** 確定の年の頂点の表。直轄領の形を作るのと、集約地物の形を作れるかの検査に使う。 */
+  /** 確定の年の頂点の表。直轄領の形を作る処理と、集約地物の形を作れるかの検査に使う。 */
   readonly vertexStore: VertexStore;
   /**
    * 利用者が付けた直轄領の名前。空なら「<元の名前> 直轄領」にする（`directDomainName`）。
@@ -388,7 +388,7 @@ export function buildAffiliationProposalForTargets(
   });
   if (!validation.ok) {
     const forest = buildForest(inSlice);
-    // 和を作れなかった地物。違反した地物の下にある上位領域のこともある。
+    // 和を作れなかった地物。違反した地物の下位にある上位領域の場合もある。
     const rejectedUnions = validation.violations.map(({ kind, featureIds }) => {
       if (kind !== HIERARCHY_VIOLATION.ShapeUnresolved) return undefined;
       const area = resolveFeatureArea(forest, validationStore, featureIds[0]!);

@@ -25,7 +25,7 @@ import { JunctionVertexDeleteError } from '../domain/editing/junction-delete-ref
 import { ShareLandingCollapseError } from '../domain/editing/share-landing-refusal';
 import { APP_STRINGS } from './shell/strings';
 
-// アプリの診断ログに結ぶ口。画面を持たないドメイン検査はこれを持たなくても動く。
+// アプリの診断ログに接続する窓口。画面を持たないドメイン検査はこれがなくても動作する。
 let unexpectedCommitErrorReporter: ((error: unknown) => void) | undefined;
 
 /** アプリの1つの診断ログへ確定の例外を渡す。アプリを閉じるときは解除する。 */
@@ -114,7 +114,7 @@ export function rejectionOfThrow(error: unknown): RejectedResult {
       detail: error.message,
     };
   }
-  // 利用者が直せる既知の断りは上で返した。想定外だけ、原因を診断ログに残す。
+  // 利用者が直せる既知の拒否は上で返した。想定外のものだけ、原因を診断ログに残す。
   try {
     unexpectedCommitErrorReporter?.(error);
   } catch {

@@ -324,7 +324,8 @@ describe('referenceName (FR-98) — 参照名は 1 件の任意共有フィー�
     ];
     fc.assert(
       fc.property(
-        // 前後の空白は正規化で落ちるので、落ちない名前だけを種にする（空白だけは「付いていない」）。
+        // 前後の空白は正規化で除去されるので、除去されない名前だけを入力にする（空白だけは
+        // 「付いていない」）。
         fc.string({ minLength: 1, maxLength: 40 }).filter((s) => s.trim() === s && s.length > 0),
         fc.array(fc.integer({ min: 0, max: transitions.length - 1 }), { maxLength: 8 }),
         (name, steps) => {

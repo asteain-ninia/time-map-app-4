@@ -191,7 +191,7 @@ function* groupedInteriorSteps(
   return [{ outer: canonicalOuter ?? outer, holes }];
 }
 
-/** 始点・向き・実際の座標まで比較する。格子の鍵だけを比較して記録を変えてはいけない。 */
+/** 始点・向き・実際の座標まで比較する。格子のキーだけを比較して記録を変えてはいけない。 */
 function rawRingEquals(a: WorldRing, b: WorldRing): boolean {
   return a.kind === b.kind &&
     (a.kind !== WORLD_RING_KIND.Circling || (b.kind === WORLD_RING_KIND.Circling && a.poleSide === b.poleSide)) &&

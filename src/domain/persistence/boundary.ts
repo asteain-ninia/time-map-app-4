@@ -99,7 +99,8 @@ export function parseManifest(input: unknown): ParseResult {
     message: MSG_INVALID,
   });
   const found: ParseIssue[] = [];
-  // Zod には途中でやめる指定が無いので、誤りの文を作るたびに呼ばれる所で数えて抜ける。
+  // Zod には途中で中断する指定が無いので、エラー文を作るたびに呼ばれる処理の中で件数を数えて
+  // 抜ける。
   const errorMap: z.ZodErrorMap = (issue, ctx) => {
     found.push({ path: [...(issue.path ?? [])], message: ctx.defaultError });
     if (found.length >= MAX_PARSE_ISSUES) throw new TooManyIssues();

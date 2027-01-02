@@ -20,11 +20,11 @@ export interface RecordCommitOptions {
   /** コマンドがすでに自動配色を含むか。真なら配色し直さない。 */
   readonly recolored?: boolean | undefined;
   /**
-   * 合体（結合）で 1 つになった対象の地物。「どの年にも存在しなくなった集約地物」の文で
+   * 合体（結合）で 1 つになった対象の地物。「どの年にも存在しなくなった集約地物」の文面では
    * 数えない。
    */
   readonly mergedAwayIds?: readonly FeatureId[] | undefined;
-  /** 存続期間の編集で編集した地物。どの年にも存在しなくなったときの文で、理由を言わない。 */
+  /** 存続期間の編集で編集した地物。どの年にも存在しなくなったときの文面で、理由を示さない。 */
   readonly editedFeatureId?: FeatureId | undefined;
 }
 

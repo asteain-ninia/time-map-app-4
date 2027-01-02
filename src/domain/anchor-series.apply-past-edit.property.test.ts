@@ -26,7 +26,7 @@ import { timePointYear, timePointYearMonth, type TimePoint } from './time/time-p
 
 const CAL = getCalendar('gregorian');
 
-/** 書いた系列の全部を並べ直す書き方（壊れた系列が通る道と同じ決まり）。 */
+/** 書いた系列のすべてを並べ直す書き方（壊れた系列が通る処理経路と同じ規則）。 */
 function editByNormalizing(series: AnchorSeries, at: TimePoint, make: (r: Resolution) => ReturnType<typeof makeAnchor>): AnchorSeries {
   const existing = series.entries.map((e) => compare(e.start, at, CAL) === 0).lastIndexOf(true);
   const target = series.entries[existing];
@@ -119,7 +119,8 @@ describe('applyPastEdit の系列の書き方', () => {
             seen.push(r);
             return makeAnchor(seed);
           };
-          // 2 つの書き方は同じ錨の物から始め、触らない錨が同じ物のままかも比べる。
+          // 2 つの書き方は同じ歴史の錨のオブジェクトから始め、変更しない歴史の錨が同じ
+          // オブジェクトのままかも比較する。
           const reference = editByNormalizing(actual, at, make);
           const next = applyPastEdit(actual, at, make, CAL, 'userEdit');
           expect(seen[1]).toEqual(seen[0]);
@@ -132,7 +133,8 @@ describe('applyPastEdit の系列の書き方', () => {
           expected = editByNormalizing(expected, at, make);
           actual = next;
           expect(actual).toEqual(expected);
-          // 書いた後の系列の引き方も、並べ直した系列と同じ（覚えた並びが古くならない）。
+          // 書き込み後の系列の参照結果も、並べ直した系列と同じ（キャッシュされた並びが
+          // 古くならない）。
           for (const y of [year - 1, year, year + 1, 300]) {
             expect(resolveAt(actual, timePointYear(y), CAL)).toEqual(resolveAt({ entries: [...reference.entries] }, timePointYear(y), CAL));
           }

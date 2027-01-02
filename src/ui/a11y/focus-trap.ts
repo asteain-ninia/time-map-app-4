@@ -135,7 +135,8 @@ function useRestoreFocus(
       if (isFocusLost()) placeTabStart(chain);
     });
   }, [returnsToOpener]);
-  // 毎回の描き直しのあとで、根が現れた／消えた瞬間を見る（常に載っている板にも効く）。
+  // 毎回の再描画のあとで、ルート要素が現れた／消えた瞬間を検知する（常にマウントされている要素にも
+  // 効く）。
   useLayoutEffect(() => {
     const open = isOpen();
     if (open && !openRef.current) {

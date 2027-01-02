@@ -7,7 +7,7 @@ import type { StoreApi } from 'zustand/vanilla';
 import type { DraftGate, SessionStore } from '../state/store';
 
 export function useDraftGate<S>(store: StoreApi<SessionStore<S>>, gate: DraftGate): void {
-  // 確認処理はマウントのあいだ 1 回だけ登録する。読む値はレンダーごとに ref で最新へ。
+  // 確認処理はマウントのあいだ 1 回だけ登録する。参照する値はレンダーごとに ref で最新に更新する。
   const latest = useRef(gate);
   latest.current = gate;
   useEffect(() => store.getState().addDraftGate((proceed, retainTool, reason, approvalOnly) => latest.current(proceed, retainTool, reason, approvalOnly)), [store]);

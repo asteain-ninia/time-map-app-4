@@ -81,7 +81,7 @@ export function hasAnyDraft(drafts: DraftKinds): boolean {
 
 interface ReplacementGuard extends DraftKinds {
   readonly purpose: GuardPurpose;
-  /** 読んだ同じ文書・下書きか。変わったら呼び出し側が理由を出し、中止する。 */
+  /** 読み込んだときと同じ文書・下書きかどうか。変わっている場合は呼び出し側が理由を表示して中止する。 */
   readonly isCurrent: () => boolean;
 }
 

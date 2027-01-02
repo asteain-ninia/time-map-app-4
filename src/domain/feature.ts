@@ -387,8 +387,8 @@ export function visibleFeatureName(feature: Pick<Feature, 'id' | 'attributes'>):
   return name;
 }
 
-// ここから下の `with…` は、地物の種類を変えずに 1 つの欄を書き換える。`undefined` を渡すと、
-// 任意の欄は無くなる。
+// ここから下の `with…` は、地物の種類を変えずに 1 つの項目を書き換える。`undefined` を渡すと、
+// 任意の項目は削除される。
 
 /**
  * 所属を書き換える。`undefined` は、上位領域が無くなったために最上位にすることを表し、利用者が

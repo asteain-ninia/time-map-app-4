@@ -78,7 +78,7 @@ export interface ToolInputBridgeProps extends ToolCameraPassthrough {
     clientY: number;
     ctrlKey?: boolean;
   }) => void;
-  /** ポインタが地図を出た（カーソルを追う仮の頂点と辺を消す道具だけ渡す）。 */
+  /** ポインタが地図から出たときの処理（カーソルを追う仮の頂点と辺を消すツールだけ渡す）。 */
   readonly onMapPointerLeave?: () => void;
 }
 

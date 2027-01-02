@@ -55,7 +55,7 @@ export function publishSampleFiles(files: ScenarioFiles, sampleId: string): void
 
 /** 見本の始まりのファイルの置き場（どちらも `files.workDir` の下）。 */
 export interface SampleStart {
-  /** 生成器が書いたまま、アプリで開かない控え。「変わっていないはずの年」を比べる元。 */
+  /** 生成器が書き出したまま、アプリで開かない控え。「変わっていないはずの年」の比較元。 */
   readonly pristinePath: string;
   /** アプリで開く写し。画面の題にこの名前（`<見本の id>.gimoza`）が出る。 */
   readonly openedPath: string;
@@ -235,14 +235,14 @@ export interface SavedSample {
   readonly pristine: DomainProject;
 }
 
-/** ファイルを読み、アプリが開くときと同じ読み込み時の検査（ZIP と Zod）を通して領域の値にする。 */
+/** ファイルを読み込み、アプリが開くときと同じ読み込み時の検査（ZIP と Zod）を通してドメインの値に変換する。 */
 export function readProjectFile(path: string): DomainProject {
   const loaded = loadTmapBytes(basename(path), readFileSync(path));
   if (!loaded.ok) throw new Error(`${path} を読めない: ${'message' in loaded ? loaded.message : loaded.reason}`);
   return manifestToProject(loaded.manifest);
 }
 
-/** 検査（録画の後）: 保存したファイルと、比べる元の始まりのファイルを読む。 */
+/** 検査（録画の後）: 保存したファイルと、比較元の初期ファイルを読み込む。 */
 export function readSavedSample(files: ScenarioFiles, sampleId: string): SavedSample {
   return {
     report: verifySampleBytes(readFileSync(files.savedPath), undefined),

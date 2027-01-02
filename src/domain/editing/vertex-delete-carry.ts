@@ -204,7 +204,7 @@ const ringsOnSameLand = (rings: readonly Ring[], from: RemovedFromRing, store: V
     })
     .map((r) => r.id);
 
-/** 錨の輪が、元の土地が分かれた片か、利用者が描いた飛び地かを見分ける材料。 */
+/** 錨の輪が、元の土地が分割された一部か、利用者が描いた飛び地かを見分けるための情報。 */
 interface RingOrigin {
   /** 元の土地から引き継いだと数える頂点。`ringId` は、T で頂点を外した輪。 */
   readonly inherited: (ringId: RingId) => ReadonlySet<VertexId>;
@@ -221,7 +221,7 @@ interface RingOrigin {
 interface PieceTrail {
   /** 頂点を外した片のうち、切り離されたと確かめた（{@link leftByCession}）ものの番号。 */
   readonly rings: Map<DeletedCarry, Set<RingId>>;
-  /** このモジュールの頭の 3・4 で外した材料。輪が壊れるか、新しい重なりができる錨で止める。 */
+  /** このモジュールの冒頭にある 3・4 で除外したもの。輪が壊れるか、新しい重なりが生じる錨で処理を止める。 */
   readonly guarded: Set<DeletedCarry>;
 }
 
@@ -428,13 +428,13 @@ interface SubdomainGuard {
   /** `domain` から `carry` を外すと、ファイルの頭の a〜c のどれかに当たるか。 */
   readonly keeps: (domain: Feature, carry: DeletedCarry, store: VertexStore) => boolean;
   /**
-   * T の直前に `was` だった輪が、いまの `rings` になったのは、
-   * 下位領域を描いたためだけではないか。
+   * T の直前に `was` だった輪が、現在の `rings` になった理由が、下位領域を
+   * 描いたためだけではないかを判定する。
    */
   readonly redrawn: (rings: readonly RingOutline[], was: RingOutline) => boolean;
 }
 
-/** 国自身の錨。下位領域とは比べず、T の直前と違う輪は、利用者が描き直したものと数える。 */
+/** 国自身の錨。下位領域とは比べず、T の直前と違う輪は利用者が描き直したものとみなす。 */
 const NO_GUARD: SubdomainGuard = { keeps: () => false, redrawn: () => true };
 
 /**
@@ -704,8 +704,8 @@ function breaksSubdomains(
 }
 
 /**
- * 錨 `before` を `after` にすると、`featureId` の輪が新しく自分と交わるか、入れ子が崩れるか
- * （ファイルの頭の d）。
+ * 錨 `before` を `after` に変更すると、`featureId` の輪に新たな自己交差や入れ子の崩れが
+ * 生じるかどうか（ファイルの冒頭の d）。
  */
 function breaksRings(before: AnchorEntry, after: AnchorEntry, featureId: FeatureId): boolean {
   const areaOf = ({ anchor: { snapshot } }: AnchorEntry) => {
@@ -800,7 +800,7 @@ function redrawnBesides(
   const had = new Set(before.values());
   if (now.some((p) => before.has(p.id) && before.get(p.id) !== keyOf(p))) return true;
   if (now.some((p) => !had.has(keyOf(p)) && !subdomains.points.has(keyOf(p)!) && !oldCorners.has(cornerKey(p.id, p.coordinate!)))) return true;
-  // 180 度の線をまたぐ下位領域は、点のある側で輪を連続の経度にそろえてから見る。
+  // 180 度の線をまたぐ下位領域は、点のある側で輪を連続した経度にそろえてから判定する。
   const covered = ({ lon, lat }: WorldCoordinate): boolean => subdomains.lands.some((land) => {
     if (land?.kind !== 'planar') return false;
     const shape = alignMultiPolygon(land.shape, lon);
@@ -823,7 +823,7 @@ export function carryVertexDeleteIntoLaterAnchors(
   countryId?: FeatureId,
 ): readonly FeatureHistory[] {
   if (carries.length === 0) return histories;
-  // 新しい T 字は面情報の境にしかできない（継ぎ目の検出は面情報だけを見る）。
+  // 新しい T 字は面情報の境界にしかできない（継ぎ目の検出は面情報だけを対象とする）。
   const createsTJunction = (before: readonly FeatureHistory[], after: readonly FeatureHistory[]): boolean =>
     newTJunctionWithin(before, after, rewriteScopeOf(before, after, calendar), calendar);
   // なくなった輪を先に外す。穴と外周の角を一度に削除したとき、まだ残っている穴が外周の外へ出ると

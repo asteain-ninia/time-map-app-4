@@ -497,7 +497,7 @@ describe(`affiliation — cycle attempts are always rejected (seed=${SEED4})`, (
           `cycle commit: re-parented ${x.id} under its descendant ${d}`,
         ).not.toBe('proposal');
 
-        // 移すのは X そのものなので、子孫の下へ入れる形はいつも循環として断られる。
+        // 移すのは X そのものなので、子孫の下へ入れる操作は常に循環として拒否される。
         if (result.status === 'rejected') expect(result.kind).toBe(AFFILIATION_REJECT.Cycle);
       }),
       { seed: SEED4, numRuns: 600 },

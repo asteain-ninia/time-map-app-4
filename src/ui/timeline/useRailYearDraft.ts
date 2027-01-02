@@ -27,7 +27,7 @@ export interface RailYearDraftOptions {
   readonly onJumpTime: (point: TimePoint, onMoved: () => void, onNavigationKept: () => void) => string | null;
   /** 入れた文字が読めないときの文を、状態行に出す。 */
   readonly onRefuse: (message: string) => void;
-  /** 読み込み・新規作成で動く世代の印。動いたら、年の欄の打ちかけを捨てる。 */
+  /** 読み込み・新規作成で変わる値。変わったら、年の入力欄の入力途中の内容を破棄する。 */
   readonly projectLoadNonce: number;
 }
 
@@ -49,7 +49,7 @@ export interface RailYearDraft {
   /** 日本語変換の口。年・月・日の欄は、同時に 1 つしか変換できない。 */
   readonly composition: Pick<ImeComposition, 'handlers' | 'isComposing'>;
   readonly patch: (next: Partial<YmdDraft>, options?: { readonly ymd?: boolean }) => void;
-  /** 打ちかけの年月日へ移る。正しい要求なら真を返し、`onMoved` は年が動いたときだけ走る。 */
+  /** 入力途中の年月日へ移動する。正しい要求なら真を返し、`onMoved` は年が変わったときだけ実行される。 */
   readonly confirm: (onMoved: () => void) => boolean;
 }
 
@@ -91,7 +91,7 @@ export function useRailYearDraft(options: RailYearDraftOptions): RailYearDraft {
     setRefusal(null);
   }, [projectLoadNonce]);
 
-  // 描き直しと同時に合わせる。遅れると、年が動いた直後に打った文字を上書きする。
+  // 再描画と同時に合わせる。遅れると、年が変わった直後に入力した文字を上書きする。
   useLayoutEffect(() => {
     if (dirty) return;
     setEditing({ draft: draftFromTimePoint(currentTime), ymdTouched: false });
@@ -138,7 +138,8 @@ export function useRailYearDraft(options: RailYearDraftOptions): RailYearDraft {
       setJumps((n) => n + 1);
       onMoved();
     }, () => {
-      // 右欄の［元の場所に戻る］では入力を今の年へ合わせる。道具の［続ける］では打った年を残す。
+      // 右欄の［元の場所に戻る］では入力を現在の年へ合わせる。ツールの［続ける］では入力した年を
+      // 残す。
       setDirty(false);
       setJumps((n) => n + 1);
     });

@@ -48,7 +48,7 @@ export interface RepairDialogProps {
   readonly unresolved?: boolean;
   readonly zIndex?: number;
   /**
-   * 地物を名前で呼ぶための参照先（{@link buildRepairNamer}）。無ければ、報告の名前の欄だけを
+   * 地物の名前を取得するための参照先（{@link buildRepairNamer}）。無ければ、報告の名前の欄だけを
    * 使う。
    */
   readonly namer?: RepairNamer | undefined;

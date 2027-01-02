@@ -105,7 +105,7 @@ export function createAddHostPorts(
   canvas.style.height = '100%';
   mount.appendChild(canvas);
 
-  // 大きさは、キャンバスの四角から測る。座標の変換と同じ要素を使い、ずれないようにする。
+  // 大きさは、キャンバスの矩形から測る。座標の変換と同じ要素を使い、ずれないようにする。
   const initialRect = canvas.getBoundingClientRect();
   const widthCss = initialRect.width || canvas.clientWidth || mount.clientWidth || 0;
   const heightCss = initialRect.height || canvas.clientHeight || mount.clientHeight || 0;
@@ -156,7 +156,7 @@ export function createAddHostPorts(
     baseMap.ensureBaseMap();
     // 地物は 1 度だけ取り出し、数えるのも描くのも同じものを使う。
     const committed = options.committedFeatures();
-    // 地物が変わったら、名前の位置の覚えを捨てる。地図の移動と拡大では、地物は変わらない。
+    // 地物が変わったら、記録していた名前の位置を破棄する。地図の移動と拡大では、地物は変わらない。
     if (lastNamedFeatures !== committed) { nameRelocations.clear(); lastNamedFeatures = committed; }
     const camera = renderer.getCamera();
     const viewport = renderer.getViewport();

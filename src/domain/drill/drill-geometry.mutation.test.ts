@@ -15,7 +15,7 @@ import { ATTRS, COLOR, centralRegion, unitSquare } from './fixtures';
 const at = (points: readonly (readonly [number, number])[]): WorldCoordinate[] =>
   points.map(([lon, lat]) => createCoordinate(lon, lat));
 
-/** 輪の並びから面と頂点の置き場を作る。`side` を付けた輪は世界を一周する輪になる。 */
+/** 輪の並びから面と頂点ストアを作る。`side` を付けた輪は世界を一周する輪になる。 */
 function face(
   id: string,
   rings: readonly { readonly points: readonly (readonly [number, number])[]; readonly holeOf?: number; readonly side?: 'north' | 'south' }[],
@@ -48,7 +48,7 @@ describe('checkDrillable — 変異検査で残った判定', () => {
   });
 
   it('頂点の無い穴の輪を持つ面は、細い部分ではなく形が壊れていると断る', () => {
-    // 集合演算が例外で断る形。不変条件の違反は付いてこないので、細さの理由にはしない。
+    // 集合演算が例外を発生させる形状。不変条件の違反を伴わないため、細さの理由にはしない。
     const { feature, store } = face('broken', [
       { points: [[0, 0], [10, 0], [10, 10], [0, 10]] },
       { points: [], holeOf: 0 },

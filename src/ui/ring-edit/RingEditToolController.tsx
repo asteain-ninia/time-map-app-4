@@ -151,7 +151,7 @@ export interface RingEditToolControllerProps<S> {
   readonly onDraftDiscarded?: ((count: number) => void) | undefined;
   /** 年の移動・設定の補正・読み込みで捨てたものを報せる口。 */
   readonly onDraftLost?: DraftLostHandler | undefined;
-  /** 一覧で別の地物を選んで下書きを片付けたあとに視点を合わせる口。 */
+  /** 一覧で別の地物を選んで下書きを片付けたあとに視点を合わせるコールバック。 */
   readonly onFocusSelection?: (() => void) | undefined;
   /** 選択を変更すると確認が必要になる下書きがあるかを通知する。確認画面の表示中は地図を動かさないため。 */
   readonly onDraftHeldChange?: ((held: boolean) => void) | undefined;
@@ -165,7 +165,7 @@ export interface RingEditToolControllerProps<S> {
   readonly style?: RingEditStyle | undefined;
 }
 
-/** 最後の外周を消すときの文。後の年の記録で再び現れるなら、その年も言う（1-8 と同じ形）。 */
+/** 最後の外周を消すときの文。より新しい年の記録で再び現れるなら、その年も示す（1-8 と同じ形）。 */
 function lastTerritoryLine(at: string, reappearsLabel: string | null): string {
   return reappearsLabel === null
     ? PROPERTY_STRINGS.ringDeleteLineLastTerritory(at)
@@ -254,7 +254,8 @@ export function RingEditToolController<S>(
       ring.releaseTarget();
       unpromoteOwnTarget();
     },
-    // 年の移動の［破棄する］は頂点列だけ。対象を掴んだまま（居ない年なら下の見張りが手放す）。
+    // 年の移動の［破棄する］は頂点列だけを破棄する。対象は選択したままにする（存在しない年なら下の
+    // 監視処理が解除する）。
     onDiscardForTimeMove: ring.discardDraftVertices,
     onDraftDiscarded: props.onDraftDiscarded,
     onDraftLost: props.onDraftLost,
@@ -385,7 +386,7 @@ export function RingEditToolController<S>(
   const onToggleSubMode = useCallback(() => {
     if (ringIsBoardOpen()) return;
     if (ringAdding && ring.canConfirm) {
-      // 持ち替えと同じ確認を使う。道具は降りず、承認してから削除側へ切り替える。
+      // ツール切り替えと同じ確認を使う。ツールは終了せず、承認してから削除側へ切り替える。
       store.getState().runAfterDraftSettled(toggleSubMode, true, DISCARD_REASON.Action);
       return;
     }
@@ -683,7 +684,7 @@ export function RingEditToolController<S>(
                       : PROPERTY_STRINGS.ringDeleteLineShape(ringKindLabel(ring.pendingDelete.ringKind)),
                   ],
             },
-            // 下位領域を全て失って自動で消える上位領域（H2）。行が無ければ器は群を出さない。
+            // 下位領域を全て失って自動で消える上位領域（H2）。行が無ければ群を表示しない。
             {
               testId: 'auto',
               heading: PROPERTY_STRINGS.impactHeadingAuto,

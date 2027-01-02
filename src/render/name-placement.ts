@@ -38,7 +38,7 @@ export const NAME_LAYOUT = {
 
 export type NameLayout = (typeof NAME_LAYOUT)[keyof typeof NAME_LAYOUT];
 
-/** 置いた 1 字。位置は名前のまん中からの距離で、字の大きさに対する比（y は下向き）。 */
+/** 配置した 1 字。位置は名前の中央からの距離で、字の大きさに対する比（y は下向き）。 */
 export interface PlacedGlyph {
   readonly text: string;
   readonly x: number;
@@ -121,7 +121,7 @@ function seatLines(
   maxGap: number,
 ): BlockSeat | null {
   const { width, height, cell, distance } = grid;
-  /** そのますを中心に、左右へ同じだけ伸ばせる長さ（度）。土地の境に近すぎるますは -1。 */
+  /** そのマスを中心に、左右へ同じだけ伸ばせる長さ（度）。土地の境界に近すぎるマスは -1。 */
   const room = new Float64Array(width * height);
   const upper = new Int32Array(lines.length);
   const lower = new Int32Array(lines.length);

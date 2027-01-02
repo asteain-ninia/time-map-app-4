@@ -27,7 +27,7 @@ export function SurveyOptionBar<S>(props: SurveyOptionBarProps<S>): null {
   const lineCount = survey.lines.length;
   const hasDraft = survey.draft !== null;
 
-  // 帯を持つ / 手放す。持った瞬間に中身は空へ戻る（前の道具の確定ボタンを持ち越さない）。
+  // 帯を占有 / 解放する。占有した瞬間に中身を空へ戻す（前のツールの確定ボタンを持ち越さない）。
   useEffect(() => {
     if (!active) return;
     const owner = {};

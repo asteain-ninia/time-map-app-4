@@ -67,7 +67,10 @@ const isOutside = (p: WorldCoordinate, area: WorldArea): boolean => locateInWorl
 const pointWithin = (piece: WorldPiece): WorldCoordinate =>
   isCircling(piece) ? circlingLabelPoint(piece) : (interiorPoint(oneTurnRings([piece])[0]!) ?? piece.outer.points[0]!);
 
-/** 開いた線が、土地にある極を 2 度以上通るか。極は 1 つの点なので、そこで自分と触れる。 */
+/**
+ * 開いた線が、土地にある極を 2 度以上通るかどうかを判定する。極は 1 つの点なので、2 度通るとそこで
+ * 線自身と接する。
+ */
 const passesPoleTwice = (points: readonly WorldCoordinate[], area: WorldArea): boolean =>
   [POLE_LAT, -POLE_LAT].some((pole) =>
     points.filter(({ lat }, i) => lat === pole && points[i - 1]?.lat !== pole).length > 1 && !isOutside(createCoordinate(0, pole), area));
@@ -76,7 +79,7 @@ const passesPoleTwice = (points: readonly WorldCoordinate[], area: WorldArea): b
 const segmentsOf = (points: readonly WorldCoordinate[]): (readonly [WorldCoordinate, WorldCoordinate])[] =>
   points.slice(1).map((to, i) => [points[i]!, to]);
 
-/** 開いた線が、面の中か海岸線の上で自分と交わるか触れるか。1 周離れた所どうしも見る。 */
+/** 開いた線が、面の中または海岸線の上で自身と交わるか接するかどうかを判定する。1 周離れた箇所どうしも調べる。 */
 function crossesItselfInside(points: readonly WorldCoordinate[], area: WorldArea): boolean {
   const segments = segmentsOf(points);
   return segments.some(([a, b], i) =>
@@ -183,9 +186,9 @@ function divideManyPieces(area: WorldArea, points: readonly WorldCoordinate[]): 
 }
 
 /**
- * 面 `area` を、普通の閉じた線の内側と外側（この順）に分ける。どちらかに土地が無ければ `NotDivided`。穴あけ処理でも
- * 使う。内側と外側は、切り口の座標がそろうように同じ計算で求める（`cutWorldArea`）。組み直して求めることがあるので、
- * 内側と外側の広さの和が元の面の広さと合うかを確かめる。
+ * 面 `area` を、普通の閉じた線の内側と外側（この順）に分ける。どちらかに土地が無ければ `NotDivided` を返す。穴あけ
+ * 処理でも使う。内側と外側は、切り口の座標がそろうように同じ計算で求める（`cutWorldArea`）。組み直して
+ * 求めることがあるので、内側と外側の面積の和が元の面の面積と合うかを確かめる。
  */
 export function divideByLoop(area: WorldArea, points: readonly WorldCoordinate[]): WorldSplit {
   const loop: WorldArea = [{ outer: ordinaryRing(points), holes: [] }];
@@ -230,7 +233,7 @@ export function divideCirclingFace(area: WorldArea, cut: WorldCut): WorldSplit {
   return onceCut && !endsOutside ? failed(WORLD_SPLIT_FAILURE.NotDivided) : divided;
 }
 
-/** 点 `center` を真ん中にした 1 周の範囲の、平らな多角形。画面の下見と、片の方角・番号の位置に使う。 */
+/** 点 `center` を中心にした 1 周分の範囲の、平らな多角形。画面のプレビューと、片の方角・番号の位置の計算に使う。 */
 export function flatOneTurn(area: WorldArea, center: number): GeoMultiPolygon {
   const west = quantizeCoordinate(createCoordinate(center - LONGITUDE_PERIOD / 2, 0)).lon;
   const east = west + LONGITUDE_PERIOD;
