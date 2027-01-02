@@ -98,7 +98,8 @@ export interface SettingsDialogProps {
 export function SettingsDialog(props: SettingsDialogProps): JSX.Element {
   const { store, onClose, canEdit, onRequestBasemapReplace, backupPort, draftStatus } = props;
   const dialog = useSettingsDialog(store, canEdit);
-  const backup = useBackupSettings(backupPort);
+  // 世代の数は、今のプロジェクトのファイルで数える。プロジェクトが替わったら数え直す（B1543）。
+  const backup = useBackupSettings(backupPort, store.projectLoadNonce);
   // 世代を減らす確認の間と、書き込みを待つ間は、画面を操作させず、閉じさせない。その間に入力した
   // 値が、閉じるときに通知なく消えるため。
   const locked = backup.pendingShrink !== null || backup.writing;
@@ -150,9 +151,19 @@ export function SettingsDialog(props: SettingsDialogProps): JSX.Element {
   }, [propertyConsent, drawingConsent]);
 
 
+  // 世代が消える確認を挟んだ［保存］の続き。答えた後に、同じ条件で保存を再開する。
+  const pendingSaveRef = useRef<{
+    readonly approval: NonNullable<typeof propertyConsent> | undefined;
+    readonly discardDrawing: boolean;
+  } | null>(null);
+  // 世代が消える確認に答えたときの世代数の入力。別の確認でやめて保存し直しても、同じ数なら
+  // 確認を繰り返さない（B1541）。数を変えたら合わなくなり、もう一度確認する。
+  const approvedShrinkRef = useRef<string | null>(null);
+
   const saveAndClose = async (
     approval?: NonNullable<typeof propertyConsent>,
     discardDrawing = false,
+    shrinkApproved = false,
   ): Promise<void> => {
     if (approval === undefined && propertyConsent !== null) return;
     if (!discardDrawing && drawingConsent) return;
@@ -182,6 +193,14 @@ export function SettingsDialog(props: SettingsDialogProps): JSX.Element {
         return;
       }
     }
+    // 世代が消える確認は、プロジェクト設定を確定する前に挟む（B1541）。後に挟むと、
+    // 確認でやめてもプロジェクト設定だけ確定済みになり、画面をキャンセルしても戻らない。
+    if (!shrinkApproved && approvedShrinkRef.current !== backup.generationsDraft && backup.dirty && backup.beginShrinkConfirm()) {
+      pendingSaveRef.current = { approval, discardDrawing };
+      setTab(SETTINGS_TAB.Backup);
+      setCloseAfterShrink(true);
+      return;
+    }
     const result = dialog.confirm(approval?.prepared);
     if (result.status === 'property-consent' && result.prepared !== undefined) {
       setPropertyConsent({ prepared: result.prepared, revision });
@@ -198,7 +217,11 @@ export function SettingsDialog(props: SettingsDialogProps): JSX.Element {
     if (backup.dirty) {
       // 書き込みの結果を待ってから閉じる。世代が消えるなら確認を表示し、書き込めなければ理由を
       // 表示して閉じずに残る。
-      const outcome = await backup.apply();
+      const outcome = await backup.apply(
+        shrinkApproved || approvedShrinkRef.current === backup.generationsDraft
+          ? { confirmShrink: true }
+          : undefined,
+      );
       if (outcome === 'closed') return;
       if (outcome === 'needs-confirm') {
         setTab(SETTINGS_TAB.Backup);
@@ -215,15 +238,39 @@ export function SettingsDialog(props: SettingsDialogProps): JSX.Element {
 
   /** 「世代が消える」確認で「この数にする」を選んだときの処理。［保存］から開いた場合は、保存できたら閉じる。 */
   const confirmShrink = useCallback(async () => {
+    const pending = pendingSaveRef.current;
+    if (pending !== null) {
+      // ［保存］の続きを再開する。書き込みは再開した保存の中で行う（B1541）。
+      pendingSaveRef.current = null;
+      approvedShrinkRef.current = backup.generationsDraft;
+      setCloseAfterShrink(false);
+      backup.dismissShrinkConfirm();
+      await saveAndClose(pending.approval, pending.discardDrawing, true);
+      return;
+    }
     const outcome = await backup.apply({ confirmShrink: true });
     if (outcome === 'applied' && closeAfterShrink) onClose();
   }, [backup, closeAfterShrink, onClose]);
 
   /** 「世代が消える」確認でやめる（世代数は保存してある値へ戻る）。 */
   const cancelShrink = useCallback(() => {
+    pendingSaveRef.current = null;
+    approvedShrinkRef.current = null;
     setCloseAfterShrink(false);
     backup.cancelShrink();
   }, [backup]);
+
+  // 世代が消える確認の間にプロジェクトが替わったら、確認を取り下げる（B1545）。消える世代の
+  // 数は前のファイルのもので、保存の続きも前のプロジェクト向けのため。世代数は保存済みの
+  // 値へ戻し、何も確定しない。
+  const seenNonceRef = useRef(store.projectLoadNonce);
+  useEffect(() => {
+    if (seenNonceRef.current === store.projectLoadNonce) return;
+    seenNonceRef.current = store.projectLoadNonce;
+    approvedShrinkRef.current = null;
+    if (backup.pendingShrink !== null) cancelShrink();
+    else pendingSaveRef.current = null;
+  }, [store.projectLoadNonce, backup.pendingShrink, cancelShrink]);
 
   // Esc で閉じ、Tab は画面の中で回る。
   const keepEditingSettings = () => {

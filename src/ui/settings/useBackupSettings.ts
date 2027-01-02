@@ -108,6 +108,13 @@ export interface UseBackupSettings {
   readonly apply: (options?: { readonly confirmShrink?: boolean }) => Promise<BackupApplyOutcome>;
   /** 「世代が消える」確認をキャンセルする。世代数の下書きは保存済みの値に戻る。 */
   readonly cancelShrink: () => void;
+  /**
+   * 世代数を下げていて確認が要るなら、書かずに確認を出して真を返す（B1541）。
+   * 設定の［保存］が、プロジェクト設定を確定する前に確認を挟むために使う。
+   */
+  readonly beginShrinkConfirm: () => boolean;
+  /** 確認だけを閉じる。下書きはそのまま（承認した後の書き込みは `apply` が行う）。 */
+  readonly dismissShrinkConfirm: () => void;
   /** 書かずに検証だけする（ダイアログの［保存］が先に見る）。 */
   readonly validate: () => readonly BackupSettingsField[];
 }
@@ -149,7 +156,14 @@ export function generationsToDelete(count: number, current: number, next: number
   return Math.max(0, count + 1 - next);
 }
 
-export function useBackupSettings(port: BackupSettingsPort | undefined): UseBackupSettings {
+/**
+ * @param basisKey 世代を数える基準のファイルが替わったら変わる値（プロジェクトの読み込み番号）。
+ * 変わったら数え直す。数え直さないと、前のファイルの世代数が残る（B1543）。
+ */
+export function useBackupSettings(
+  port: BackupSettingsPort | undefined,
+  basisKey?: number,
+): UseBackupSettings {
   const [saved, setSaved] = useState<AppPrefs | null>(null);
   const [intervalDraft, setIntervalDraftState] = useState('');
   const [generationsDraft, setGenerationsDraftState] = useState('');
@@ -183,10 +197,7 @@ export function useBackupSettings(port: BackupSettingsPort | undefined): UseBack
   }, []);
 
   useEffect(() => {
-    if (port === undefined) {
-      setGenerations({ kind: 'unavailable' });
-      return;
-    }
+    if (port === undefined) return;
     void port
       .readAppPrefs()
       .then((prefs) => {
@@ -196,10 +207,23 @@ export function useBackupSettings(port: BackupSettingsPort | undefined): UseBack
         setGenerationsDraftState(String(prefs.backupGenerations));
       })
       .catch(() => undefined);
+  }, [port]);
+
+  // 世代の数は、基準のファイルが替わるたびに数え直す（B1543）。古い応答が後から
+  // 届いても、新しい数え直しの結果を上書きしないよう、回ごとに番号を付ける。
+  const countGenRef = useRef(0);
+  useEffect(() => {
+    if (port === undefined) {
+      setGenerations({ kind: 'unavailable' });
+      return;
+    }
+    countGenRef.current += 1;
+    const gen = countGenRef.current;
+    setGenerations({ kind: 'loading' });
     void port
       .countBackups()
       .then((counted) => {
-        if (!aliveRef.current) return;
+        if (!aliveRef.current || countGenRef.current !== gen) return;
         setGenerations(
           counted.basis === 'none'
             ? { kind: 'no-basis' }
@@ -207,9 +231,11 @@ export function useBackupSettings(port: BackupSettingsPort | undefined): UseBack
         );
       })
       .catch(() => {
-        if (aliveRef.current) setGenerations({ kind: 'unavailable' });
+        if (aliveRef.current && countGenRef.current === gen) {
+          setGenerations({ kind: 'unavailable' });
+        }
       });
-  }, [port]);
+  }, [port, basisKey]);
 
   const dirty =
     saved !== null &&
@@ -318,6 +344,21 @@ export function useBackupSettings(port: BackupSettingsPort | undefined): UseBack
     }
   }, [saved]);
 
+  const beginShrinkConfirm = useCallback((): boolean => {
+    if (saved === null || writingRef.current) return false;
+    const result = validateBackupDraft(intervalDraft, generationsDraft);
+    if (!result.ok) return false;
+    const nextGenerations = result.value.backupGenerations;
+    if (nextGenerations >= saved.backupGenerations) return false;
+    setPendingShrink({ keep: nextGenerations, known: shrinkFor(nextGenerations) });
+    setAppliedOnce(false);
+    return true;
+  }, [saved, intervalDraft, generationsDraft, shrinkFor]);
+
+  const dismissShrinkConfirm = useCallback(() => {
+    setPendingShrink(null);
+  }, []);
+
   return {
     saved,
     intervalDraft,
@@ -335,6 +376,8 @@ export function useBackupSettings(port: BackupSettingsPort | undefined): UseBack
     pendingShrink,
     apply,
     cancelShrink,
+    beginShrinkConfirm,
+    dismissShrinkConfirm,
     validate,
   };
 }

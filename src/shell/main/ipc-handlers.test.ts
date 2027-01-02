@@ -79,6 +79,7 @@ function makeDeps(overrides: Partial<IpcDeps> = {}): {
   let pending: PendingLoadEntry | undefined;
   let tokenSeq = 0;
   let loadCommitCount = 0;
+  let backupChoiceCount = 0;
   let issued: ReadonlyMap<string, IssuedBackup> = new Map();
   let restored: string | undefined;
   let candidate: string | undefined;
@@ -113,6 +114,12 @@ function makeDeps(overrides: Partial<IpcDeps> = {}): {
       get: () => loadCommitCount,
       bump: () => {
         loadCommitCount += 1;
+      },
+    },
+    backupChoiceCounter: {
+      get: () => backupChoiceCount,
+      bump: () => {
+        backupChoiceCount += 1;
       },
     },
     backupListing: {
@@ -1401,6 +1408,28 @@ describe('増分 8D: 世代の一覧と、一覧の id でしか開けない口'
       sourceName: 'empty.gimoza',
       entries: [],
     });
+  });
+
+  it('B1544: 元のファイルを選んでいる間に一覧を閉じたら、後から届いた一覧を残さない', async () => {
+    const { deps } = makeDiskDeps();
+    await saveTimes(deps, 2);
+    deps.currentPath.set(undefined);
+    let finishPick: (path: string | undefined) => void = () => {};
+    (deps.dialog.showOpenDialog as ReturnType<typeof vi.fn>).mockImplementationOnce(
+      () =>
+        new Promise<string | undefined>((resolve) => {
+          finishPick = resolve;
+        }),
+    );
+    const pending = handleListBackups(deps, { pickSource: true });
+    // 選んでいる間に一覧を閉じる（画面側は終わりの合図を送る）。
+    handleEndBackupChoice(deps);
+    finishPick(SOURCE);
+    await expect(pending).resolves.toEqual({ basis: 'none' });
+    // 世代の対応表が残ると、その世代が保存の間引きから外れ続ける。
+    expect(deps.backupListing.get().size).toBe(0);
+    expect(deps.listedBackupSource.get()).toBeUndefined();
+    expect(deps.sourceCandidate.get()).toBeUndefined();
   });
 
   it('元のファイルを選ぶのをやめたら basis: none のまま。頼み方の形が違えば選ばせない', async () => {

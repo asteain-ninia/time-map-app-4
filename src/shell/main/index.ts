@@ -375,6 +375,8 @@ let loadCommitCount = 0;
  * 未設定の間、世代一覧の対象と「名前を付けて保存」の既定名に使う。
  */
 let issuedBackups: ReadonlyMap<string, IssuedBackup> = new Map();
+/** 世代の一覧を閉じるたびに増やす。後から届いた一覧を残さないため（B1544）。 */
+let backupChoiceCount = 0;
 let restoredSourcePath: string | undefined;
 /** 世代一覧の対象候補となるファイル（開けなかったもの、または画面で選んだもの）と、数えた地物数の控え。 */
 let backupSourceCandidate: string | undefined;
@@ -575,6 +577,12 @@ function wireIpc(): void {
     pendingLoadPath,
     newLoadToken: () => randomUUID(),
     loadCommitCounter,
+    backupChoiceCounter: {
+      get: () => backupChoiceCount,
+      bump: () => {
+        backupChoiceCount += 1;
+      },
+    },
     backupListing: {
       get: () => issuedBackups,
       set: (listing) => {
