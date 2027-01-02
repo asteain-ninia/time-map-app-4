@@ -106,7 +106,6 @@ interface PreparedLib {
   readonly libMp: LibMultiPolygon;
 }
 const preparedLibCache = new WeakMap<GeoMultiPolygon, PreparedLib>();
-const libBoxCache = new WeakMap<LibMultiPolygon, LibBox | null>();
 
 function prepareLib(mp: GeoMultiPolygon): PreparedLib {
   let cached = preparedLibCache.get(mp);
@@ -123,15 +122,10 @@ function prepareLib(mp: GeoMultiPolygon): PreparedLib {
 
 /** 外接矩形。頂点の無いリングがあれば undefined。 */
 function boxOf(mp: LibMultiPolygon): LibBox | undefined {
-  const cached = libBoxCache.get(mp);
-  if (cached !== undefined) return cached === null ? undefined : cached;
   let [minX, minY, maxX, maxY] = [Infinity, Infinity, -Infinity, -Infinity];
   for (const poly of mp) {
     for (const ring of poly) {
-      if (ring.length === 0) {
-        libBoxCache.set(mp, null);
-        return undefined;
-      }
+      if (ring.length === 0) return undefined;
       for (const [x, y] of ring) {
         if (x < minX) minX = x;
         if (x > maxX) maxX = x;
@@ -140,9 +134,7 @@ function boxOf(mp: LibMultiPolygon): LibBox | undefined {
       }
     }
   }
-  const box = { minX, minY, maxX, maxY };
-  libBoxCache.set(mp, box);
-  return box;
+  return { minX, minY, maxX, maxY };
 }
 
 /**
@@ -1012,55 +1004,40 @@ export function settledCut(
 
 /**
  * 差と共通部分を 1 回の走査で求める。結果は `difference` と `intersection` を別々に呼んだときと同じ。
+ * 入力が空のときや、走査・取り出し・不変条件検査のどれかが失敗したときは、別々に呼んだ結果を返す。
  */
 export function differenceAndIntersection(
   subject: GeoMultiPolygon,
   clip: GeoMultiPolygon,
 ): readonly [BooleanOpResult, BooleanOpResult] {
-  const rejected = (op: BooleanOp): BooleanOpResult => ({
-    status: BOOLEAN_OP_STATUS.Rejected,
-    op,
-    violations: [],
-  });
+  const separately = (): readonly [BooleanOpResult, BooleanOpResult] => [
+    difference(subject, clip),
+    intersection(subject, clip),
+  ];
   let subjectLib: LibMultiPolygon;
   let clipLib: LibMultiPolygon;
   try {
     subjectLib = prepareLib(subject).libMp;
     clipLib = prepareLib(clip).libMp;
   } catch {
-    return [rejected(BOOLEAN_OP.Difference), rejected(BOOLEAN_OP.Intersection)];
+    return separately();
   }
-  if (subjectLib.length === 0) {
-    return [
-      finalizeOk(BOOLEAN_OP.Difference, EMPTY_MULTI_POLYGON, false),
-      finalizeOk(BOOLEAN_OP.Intersection, EMPTY_MULTI_POLYGON, false),
-    ];
-  }
-  if (clipLib.length === 0) {
-    return [
-      runKernelAndConvert(BOOLEAN_OP.Difference, () => libMultiPolygonToGeo(polygonClipping.union(subjectLib))),
-      finalizeOk(BOOLEAN_OP.Intersection, EMPTY_MULTI_POLYGON, false),
-    ];
-  }
+  if (subjectLib.length === 0 || clipLib.length === 0) return separately();
   if (endlessPairs.some(([a, b]) => sameLib(a, subjectLib) && sameLib(b, clipLib))) {
-    return [rejected(BOOLEAN_OP.Difference), rejected(BOOLEAN_OP.Intersection)];
+    return separately();
   }
   let raw: ReturnType<typeof polygonClipping.differenceAndIntersection>;
   try {
     raw = polygonClipping.differenceAndIntersection(subjectLib, clipLib);
-  } catch (error) {
-    if (error instanceof Error && error.message.startsWith('Infinite loop') && !boxesApart(subjectLib, clipLib)) {
-      endlessPairs.unshift([subjectLib, clipLib]);
-      endlessPairs.length = Math.min(endlessPairs.length, ENDLESS_PAIRS);
-    }
-    return [rejected(BOOLEAN_OP.Difference), rejected(BOOLEAN_OP.Intersection)];
+  } catch {
+    return separately();
   }
-  const diffRes = raw.diff.ok
-    ? runKernelAndConvert(BOOLEAN_OP.Difference, () => libMultiPolygonToGeo(raw.diff.geom))
-    : rejected(BOOLEAN_OP.Difference);
-  const interRes = raw.inter.ok
-    ? runKernelAndConvert(BOOLEAN_OP.Intersection, () => libMultiPolygonToGeo(raw.inter.geom))
-    : rejected(BOOLEAN_OP.Intersection);
+  if (!raw.diff.ok || !raw.inter.ok) return separately();
+  const diffGeom = raw.diff.geom;
+  const interGeom = raw.inter.geom;
+  const diffRes = runKernelAndConvert(BOOLEAN_OP.Difference, () => libMultiPolygonToGeo(diffGeom));
+  const interRes = runKernelAndConvert(BOOLEAN_OP.Intersection, () => libMultiPolygonToGeo(interGeom));
+  if (!isOk(diffRes) || !isOk(interRes)) return separately();
   return [diffRes, interRes];
 }
 

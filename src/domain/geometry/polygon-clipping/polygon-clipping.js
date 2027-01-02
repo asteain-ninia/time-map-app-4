@@ -1544,8 +1544,14 @@ class Operation {
 
     if (getBboxOverlap(clip.bbox, subject.bbox) === null) {
       rounder.reset();
+      let diff;
+      try {
+        diff = { ok: true, geom: this.run("difference", subjectGeom, [clipGeom]) };
+      } catch {
+        diff = { ok: false, geom: null };
+      }
       return {
-        diff: { ok: true, geom: this.run("difference", subjectGeom, [clipGeom]) },
+        diff,
         inter: { ok: true, geom: [] }
       };
     }

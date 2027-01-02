@@ -73,6 +73,15 @@ describe('subtractAcrossSeam', () => {
     if (r.kind !== 'ok') throw new Error(r.kind);
     expect(r.shape[0]![0]!.some((q) => q.lon === 10 && q.lat === 0)).toBe(true);
   });
+
+  it('穴が外周からはみ出す引く形でも、外周だけの範囲で写しを判定する', () => {
+    const subject = [[[c(0, 0), c(10, 1), c(9, 11), c(-1, 10)]]];
+    const clip = [[box(20, 0, 30, 10), [c(5, 2.3), c(5, 7.9), c(25, 8.7), c(25, 3.1)]]];
+    const r = subtractAcrossSeam(subject, clip, []);
+    // 外周どうしは離れているため複製は空になり、引かれる側がそのまま残る。
+    if (r.kind !== 'ok') throw new Error(r.kind);
+    expect(r.area).toBeCloseTo(netLonLatArea(subject), 6);
+  });
 });
 
 describe('一直線の片がある形（B409）', () => {

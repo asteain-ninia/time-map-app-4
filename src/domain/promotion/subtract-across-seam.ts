@@ -15,6 +15,7 @@ import {
   referenceLonForMultiPolygon,
   replicateAcrossSeam,
   ringLonExtentCenter,
+  unwrapRingClosed,
 } from '../geo/index';
 import {
   countLongEdgesInMultiPolygon,
@@ -86,28 +87,28 @@ interface MpBounds {
   readonly maxLon: number;
   readonly minLat: number;
   readonly maxLat: number;
+  readonly outerMinLon: number;
+  readonly outerMaxLon: number;
   readonly valid: boolean;
 }
 
-const boundsCache = new WeakMap<GeoMultiPolygon, MpBounds>();
-
 function boundsOfMp(mp: GeoMultiPolygon): MpBounds {
-  const cached = boundsCache.get(mp);
-  if (cached !== undefined) return cached;
   let minLon = Infinity;
   let maxLon = -Infinity;
   let minLat = Infinity;
   let maxLat = -Infinity;
+  let outerMinLon = Infinity;
+  let outerMaxLon = -Infinity;
   let valid = mp.length > 0;
   for (const poly of mp) {
     if (poly.length === 0) {
       valid = false;
       continue;
     }
-    for (const ring of poly) {
+    poly.forEach((ring, r) => {
       if (ring.length === 0) {
         valid = false;
-        continue;
+        return;
       }
       for (const c of ring) {
         if (!Number.isFinite(c.lon) || !Number.isFinite(c.lat)) {
@@ -118,19 +119,17 @@ function boundsOfMp(mp: GeoMultiPolygon): MpBounds {
         if (c.lon > maxLon) maxLon = c.lon;
         if (c.lat < minLat) minLat = c.lat;
         if (c.lat > maxLat) maxLat = c.lat;
+        if (r === 0) {
+          if (c.lon < outerMinLon) outerMinLon = c.lon;
+          if (c.lon > outerMaxLon) outerMaxLon = c.lon;
+        }
       }
-    }
+    });
   }
-  const bounds: MpBounds = { minLon, maxLon, minLat, maxLat, valid };
-  boundsCache.set(mp, bounds);
-  return bounds;
+  return { minLon, maxLon, minLat, maxLat, outerMinLon, outerMaxLon, valid };
 }
 
-const perimeterCache = new WeakMap<GeoMultiPolygon, number>();
-
 function perimeter(mp: GeoMultiPolygon): number {
-  const cached = perimeterCache.get(mp);
-  if (cached !== undefined) return cached;
   let total = 0;
   for (const poly of mp) {
     for (const ring of poly) {
@@ -140,16 +139,14 @@ function perimeter(mp: GeoMultiPolygon): number {
       });
     }
   }
-  perimeterCache.set(mp, total);
   return total;
 }
 
-/** `subject` ごとの揃えた形と正規化済み面積・周長。不変な多角形の繰り返し計算を省く。 */
+/** `subject` ごとの揃えた形。不変な多角形の繰り返し計算を省く。 */
 interface SubjectCacheEntry {
   readonly ref: number;
   readonly aligned: GeoMultiPolygon;
   readonly bounds: MpBounds;
-  normalized?: { readonly ok: false } | { readonly ok: true; readonly area: number; readonly perimeter: number };
 }
 
 const subjectCache = new WeakMap<GeoMultiPolygon, SubjectCacheEntry>();
@@ -178,48 +175,56 @@ function normalizedOf(aligned: GeoMultiPolygon): { readonly ok: false } | { read
 
 const normalizedCache = new WeakMap<GeoMultiPolygon, { readonly ok: false } | { readonly ok: true; readonly area: number; readonly perimeter: number }>();
 
-/** `clip` ごとの基準位置に揃えた形。基準 `ref` との差が 0 周ならそのまま使い回す。 */
+/** `clip` ごとの基準位置に揃えた形。片ごとのずらし周数が一致し、飛び地移動も起きないときだけ使い回す。 */
 interface ClipCacheEntry {
   readonly baseAligned: GeoMultiPolygon;
-  readonly pieceCenters: readonly number[];
+  readonly pieces: readonly { readonly center0: number; readonly baseTurns: number }[];
   readonly hasHoles: boolean;
+  readonly baseExits: boolean;
   readonly bounds: MpBounds;
 }
 
 const clipCache = new WeakMap<GeoMultiPolygon, ClipCacheEntry>();
 
-function alignedClipFor(clip: GeoMultiPolygon, ref: number): GeoMultiPolygon {
+function alignedClipFor(clip: GeoMultiPolygon, ref: number): { readonly aligned: GeoMultiPolygon; readonly bounds: MpBounds } {
   let entry = clipCache.get(clip);
   if (entry === undefined) {
     const baseRef = referenceLonForMultiPolygon(clip);
     const baseAligned = alignMultiPolygon(clip, baseRef);
-    const pieceCenters = baseAligned.map((poly) => ringLonExtentCenter(poly[0] ?? []));
+    const pieces = clip.map((poly) => {
+      const outer = poly[0];
+      if (outer === undefined || outer.length === 0) return { center0: 0, baseTurns: 0 };
+      const center0 = ringLonExtentCenter(unwrapRingClosed(outer));
+      const baseTurns = Math.round((anchorLonToRef(center0, baseRef) - center0) / LONGITUDE_PERIOD);
+      return { center0, baseTurns };
+    });
     const hasHoles = baseAligned.some((poly) => poly.length > 1);
-    entry = { baseAligned, pieceCenters, hasHoles, bounds: boundsOfMp(baseAligned) };
+    const baseExits = baseAligned.some(
+      (piece) =>
+        piece.length > 1 && (piece[0] ?? []).some((c) => c.lon < baseRef - 180 || c.lon > baseRef + 180),
+    );
+    entry = { baseAligned, pieces, hasHoles, baseExits, bounds: boundsOfMp(baseAligned) };
     clipCache.set(clip, entry);
   }
-  const sameTurns = entry.pieceCenters.every(
-    (center) => Math.round((anchorLonToRef(center, ref) - center) / LONGITUDE_PERIOD) === 0,
-  );
   if (
-    sameTurns &&
-    (!entry.hasHoles || (entry.bounds.minLon >= ref - 180 && entry.bounds.maxLon <= ref + 180))
+    !entry.baseExits &&
+    entry.pieces.every(
+      ({ center0, baseTurns }) =>
+        Math.round((anchorLonToRef(center0, ref) - center0) / LONGITUDE_PERIOD) === baseTurns,
+    ) &&
+    (!entry.hasHoles || (entry.bounds.outerMinLon >= ref - 180 && entry.bounds.outerMaxLon <= ref + 180))
   ) {
-    return entry.baseAligned;
+    return { aligned: entry.baseAligned, bounds: entry.bounds };
   }
-  return alignMultiPolygon(clip, ref);
+  const aligned = alignMultiPolygon(clip, ref);
+  return { aligned, bounds: boundsOfMp(aligned) };
 }
 
 /** 写しの複製が不要（0 周目だけがかかり、±1 周目が掛からない）か。 */
-function singleUnshiftedReplica(clip: GeoMultiPolygon, subjectBounds: MpBounds): boolean {
-  if (clip.length === 0 || !subjectBounds.valid) return false;
-  const cb = boundsOfMp(clip);
-  if (!cb.valid) return false;
-  if (cb.maxLon - LONGITUDE_PERIOD >= subjectBounds.minLon) return false;
-  if (cb.minLon + LONGITUDE_PERIOD <= subjectBounds.maxLon) return false;
-  if (clip.length === 1) {
-    return cb.minLon <= subjectBounds.maxLon && cb.maxLon >= subjectBounds.minLon;
-  }
+function singleUnshiftedReplica(clip: GeoMultiPolygon, clipBounds: MpBounds, subjectBounds: MpBounds): boolean {
+  if (clip.length === 0 || !subjectBounds.valid || !clipBounds.valid) return false;
+  if (clipBounds.maxLon - LONGITUDE_PERIOD >= subjectBounds.minLon) return false;
+  if (clipBounds.minLon + LONGITUDE_PERIOD <= subjectBounds.maxLon) return false;
   for (const poly of clip) {
     const outer = poly[0];
     if (outer === undefined || outer.length === 0) return false;
@@ -229,7 +234,7 @@ function singleUnshiftedReplica(clip: GeoMultiPolygon, subjectBounds: MpBounds):
       if (c.lon < west) west = c.lon;
       if (c.lon > east) east = c.lon;
     }
-    if (west > subjectBounds.maxLon || east < subjectBounds.minLon) return false;
+    if (west > subjectBounds.outerMaxLon || east < subjectBounds.outerMinLon) return false;
   }
   return true;
 }
@@ -274,8 +279,9 @@ export function subtractAcrossSeam(
 ): SubtractAcrossSeamResult {
   const sInfo = subjectInfoOf(subject);
   const alignedSubject = sInfo.aligned;
-  const alignedClip = alignedClipFor(clip, sInfo.ref);
-  const noReplication = singleUnshiftedReplica(alignedClip, sInfo.bounds);
+  const cInfo = alignedClipFor(clip, sInfo.ref);
+  const alignedClip = cInfo.aligned;
+  const noReplication = singleUnshiftedReplica(alignedClip, cInfo.bounds, sInfo.bounds);
   const replicatedClip = noReplication ? alignedClip : replicateAcrossSeam(alignedClip, alignedSubject);
   const restored = clipBoundaryPoints !== undefined && clipBoundaryPoints.length > 0
     ? differenceWithClipBoundary(alignedSubject, replicatedClip, clipBoundaryPoints)
@@ -300,6 +306,8 @@ export function subtractAcrossSeam(
       rest,
       trimming ? settledIntersection : intersection,
       trimming ? undefined : sharedZeroInter,
+      sInfo.bounds,
+      cInfo.bounds,
     );
   // 残す面の元の頂点を戻した形も、検算を通ったときだけ使う。通らなければ、戻す前の差分を使う。
   const restoredOk =
@@ -506,9 +514,11 @@ export function commonPartsAcrossSeam(
   clip: GeoMultiPolygon,
   intersect: typeof intersection = intersection,
   zeroTurnInter?: ReturnType<typeof intersection>,
+  subjectBounds?: MpBounds,
+  clipBounds?: MpBounds,
 ): GeoMultiPolygon[] | undefined {
-  const sBounds = boundsOfMp(subject);
-  const cBounds = boundsOfMp(clip);
+  const sBounds = subjectBounds ?? boundsOfMp(subject);
+  const cBounds = clipBounds ?? boundsOfMp(clip);
   const parts: GeoMultiPolygon[] = [];
   for (const turn of [-LONGITUDE_PERIOD, 0, LONGITUDE_PERIOD]) {
     if (turn === 0 && zeroTurnInter !== undefined) {
@@ -542,8 +552,9 @@ export function commonPartsInFrameOf(subject: GeoMultiPolygon, clip: GeoMultiPol
 }
 
 /**
- * 面 = 差分 + 共通部分 を確かめる。差分の計算の誤りを見つけるため、共通部分は別に計算する。古い
- * データの、断片が重なった面で失敗しないよう、面は正規化してから測る。
+ * 面 = 差分 + 共通部分 を確かめる。差分の計算の誤りを見つけるため、共通部分の面積と合算して比べる
+ * （0 周目の共通部分は、複製が不要な通常経路では差分と同じ走査から取り出す）。古いデータの、
+ * 断片が重なった面で失敗しないよう、面は正規化してから測る。
  */
 function differenceAddsUp(
   subject: GeoMultiPolygon,
@@ -551,10 +562,12 @@ function differenceAddsUp(
   diff: GeoMultiPolygon,
   intersect: typeof intersection,
   zeroTurnInter?: ReturnType<typeof intersection>,
+  subjectBounds?: MpBounds,
+  clipBounds?: MpBounds,
 ): boolean {
   const normalized = normalizedOf(subject);
   if (!normalized.ok) return false;
-  const commons = commonPartsAcrossSeam(subject, clip, intersect, zeroTurnInter);
+  const commons = commonPartsAcrossSeam(subject, clip, intersect, zeroTurnInter, subjectBounds, clipBounds);
   if (commons === undefined) return false;
   const removed = commons.reduce((sum, common) => sum + netLonLatArea(common), 0);
   return areasMatchWithinRounding(
