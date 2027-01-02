@@ -28,6 +28,7 @@ import {
   existenceIndexOf,
   existenceIntervals,
   existingChildIntervals,
+  sameIntervals,
   type ExistenceIndex,
 } from '../hierarchy/existence';
 import type { FeatureId } from '../ids';
@@ -149,7 +150,8 @@ function createResultReader(
 }
 
 /**
- * 確定が所属を書き換える区間（adoptions）のうち、直轄領でない下位領域の存在区間の変化。
+ * 確定が所属を書き換える区間（adoptions）のうち、直轄領でない下位領域の存在区間の変化。書き換える
+ * 区間に一度も存在しない下位領域は扱わない。
  * 国 A から国 B への移動があっても、両方が結合結果に入る区間は一つにつないでから調べる。
  * 結合の対象そのものの変化は別の予告なので、ここでは扱わない。
  *
@@ -167,6 +169,12 @@ function adoptedChildChanges(
   existenceAfter: (id: FeatureId) => readonly TimeInterval[],
 ): readonly { readonly at: TimePoint; readonly change: MergeChildChange; readonly formerParent?: FeatureId }[] {
   const { calendar } = index;
+  const afterCache = new Map<FeatureId, readonly TimeInterval[]>();
+  const afterOf = (id: FeatureId): readonly TimeInterval[] => {
+    let intervals = afterCache.get(id);
+    if (intervals === undefined) afterCache.set(id, (intervals = existenceAfter(id)));
+    return intervals;
+  };
   const targetIds = new Set(targets);
   const adopted = new Map<FeatureId, TimeInterval[]>();
   for (const { fromId, childIds, during } of later.adoptions) {
@@ -174,7 +182,7 @@ function adoptedChildChanges(
     for (const { childId, span } of index.pointingAt.get(fromId) ?? []) {
       if (!children.has(childId) || targetIds.has(childId) || span.directDomainOf !== undefined) continue;
       const intervals = intersectIntervals(
-        intersectIntervals([span.interval], [during], calendar), existenceIntervals(index, childId), calendar,
+        intersectIntervals([span.interval], [during], calendar), afterOf(childId), calendar,
       );
       if (intervals.length === 0) continue;
       const list = adopted.get(childId);
@@ -188,12 +196,6 @@ function adoptedChildChanges(
     index.spansOf.get(id)?.find((span) => insideAny(time, [span.interval], calendar));
   const spanBefore = (id: FeatureId, time: TimePoint) =>
     index.spansOf.get(id)?.find((span) => before(span.interval, time));
-  const afterCache = new Map<FeatureId, readonly TimeInterval[]>();
-  const afterOf = (id: FeatureId): readonly TimeInterval[] => {
-    let intervals = afterCache.get(id);
-    if (intervals === undefined) afterCache.set(id, (intervals = existenceAfter(id)));
-    return intervals;
-  };
   const existsAt = (id: FeatureId, time: TimePoint): boolean => insideAny(time, afterOf(id), calendar);
   const existsBefore = (id: FeatureId, time: TimePoint): boolean =>
     afterOf(id).some((iv) => before(iv, time));
@@ -259,27 +261,54 @@ function createOccupiedReader(
 ): (id: FeatureId) => readonly TimeInterval[] {
   const { calendar } = index;
   const known = new Map<FeatureId, readonly TimeInterval[]>();
-  const walking = new Set<FeatureId>();
+  /** `id` から下へたどれる、まだ求めていない地物の区間をまとめて求め、`known` に入れる。 */
+  const solveBelow = (id: FeatureId): void => {
+    const current = new Map<FeatureId, readonly TimeInterval[]>();
+    const childrenOf = new Map<FeatureId, ReturnType<typeof existingChildIntervals>>();
+    const read = (featureId: FeatureId): readonly TimeInterval[] => known.get(featureId) ?? current.get(featureId) ?? [];
+    const step = (featureId: FeatureId): readonly TimeInterval[] => {
+      const asOneLand = (index.spansOf.get(featureId) ?? []).filter((s) => s.kind !== FEATURE_KIND.Aggregate).map((s) => s.interval);
+      const withChildren = (childrenOf.get(featureId) ?? []).flatMap(({ childId, interval }) => {
+        const counted = intersectIntervals([interval], read(childId), calendar);
+        const member = memberIn.get(childId);
+        if (member === undefined || (inside && !endingIds.has(childId))) return counted;
+        return (inside ? intersectIntervals : subtractIntervals)(counted, member, calendar);
+      });
+      return mergeIntervals(
+        [...asOneLand, ...intersectIntervals(mergeIntervals(withChildren, calendar), aggregateRecordIntervals(index, featureId), calendar)],
+        calendar,
+      );
+    };
+    let looped = false;
+    const visit = (featureId: FeatureId): void => {
+      if (known.has(featureId) || current.has(featureId)) return;
+      if (childrenOf.has(featureId)) {
+        looped = true;
+        return;
+      }
+      const children = existingChildIntervals(index, featureId);
+      childrenOf.set(featureId, children);
+      for (const { childId } of children) visit(childId);
+      current.set(featureId, step(featureId));
+    };
+    visit(id);
+    // 2 つの地物の上下は年によって入れ替わることがあるので、正しい記録でも、たどっている途中の地物に
+    // 戻る。そのときは、変わらなくなるまで繰り返す。地物ごとにたどり直すと、上位領域がいくつもある
+    // 地物を道の数だけ計算し、段が増えるごとに倍々に遅くなる。
+    for (let changed = looped; changed; ) {
+      changed = false;
+      for (const [featureId, before] of current) {
+        const next = step(featureId);
+        if (sameIntervals(next, before, calendar)) continue;
+        current.set(featureId, next);
+        changed = true;
+      }
+    }
+    for (const [featureId, intervals] of current) known.set(featureId, intervals);
+  };
   const occupied = (id: FeatureId): readonly TimeInterval[] => {
-    const done = known.get(id);
-    if (done !== undefined) return done;
-    // 所属が輪になった壊れた記録でも止まるように、たどっている地物を覚える。
-    if (walking.has(id)) return [];
-    walking.add(id);
-    const asOneLand = (index.spansOf.get(id) ?? []).filter((s) => s.kind !== FEATURE_KIND.Aggregate).map((s) => s.interval);
-    const withChildren = existingChildIntervals(index, id).flatMap(({ childId, interval }) => {
-      const counted = intersectIntervals([interval], occupied(childId), calendar);
-      const member = memberIn.get(childId);
-      if (member === undefined || (inside && !endingIds.has(childId))) return counted;
-      return (inside ? intersectIntervals : subtractIntervals)(counted, member, calendar);
-    });
-    walking.delete(id);
-    const out = mergeIntervals(
-      [...asOneLand, ...intersectIntervals(mergeIntervals(withChildren, calendar), aggregateRecordIntervals(index, id), calendar)],
-      calendar,
-    );
-    known.set(id, out);
-    return out;
+    if (!known.has(id)) solveBelow(id);
+    return known.get(id) ?? [];
   };
   return occupied;
 }
@@ -430,11 +459,13 @@ export function planMergeLaterEvents(
   const returns = targets.flatMap((featureId) => {
     const stints = occupiedOutside(featureId);
     if (!ending.has(featureId)) {
-      // 下位領域として続く末端地物が、結果地物の中で終わった後、外で現れる最初の年。結果地物の下に
-      // 戻る年は、選択の案内（{@link planMergeAbsenceCrossings}）で表示するので含めない。
-      const [firstEnd] = endsBelow(featureId);
-      if (firstEnd === undefined) return [];
-      const back = stints.find((iv) => compare(iv.start, firstEnd, calendar) >= 0 && !reader.inResultAt(featureId, iv.start));
+      // 下位領域として続く末端地物が、結果地物の中で終わった後、外で現れる最初の年。終わった後に
+      // 結果地物の下へ戻っていれば、その後に外へ移って終わり、また現れても、合体による戻りではない。
+      // 結果地物の下に戻る年は、選択の案内（{@link planMergeAbsenceCrossings}）で表示する。
+      const [back] = endsBelow(featureId).flatMap((t) => {
+        const next = stints.find((iv) => compare(iv.start, t, calendar) >= 0);
+        return next === undefined || reader.inResultAt(featureId, next.start) ? [] : [next];
+      });
       return back === undefined ? [] : [{ featureId, at: back.start }];
     }
     const leftAt = later.leaving.get(featureId)?.at(-1)?.end;
