@@ -102,7 +102,7 @@ describe('存続期間の［保存］で、上位領域が一部の年に存在�
     await enterYear(app, 'N-0', 'end', 1100);
     await app.click('save-button');
     expect(linesOf(SAVE)).toEqual([
-      '下位領域 1 件（州 a）は、1100年以降、この地物の下位領域から外れて最上位になります',
+      '下位領域 1 件（州 a）は、1100年以降、この地物から外れて最上位になります',
       '集約地物「連合」は下位領域がなくなるため、1100年で終了します',
     ]);
     await app.click(`${SAVE}-confirm`);

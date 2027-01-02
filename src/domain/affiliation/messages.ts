@@ -23,7 +23,7 @@ export const MSG_AFFILIATION_CYCLE =
 
 /** 新しい上位領域が、その年に存在しない。 */
 export const MSG_AFFILIATION_PARENT_MISSING =
-  '移動先の面情報が見つからないため、所属変更できません。';
+  '新しい上位領域の面情報が見つからないため、所属変更できません。';
 
 /** 対象が対象時刻に存在しない。 */
 export const MSG_AFFILIATION_TARGET_MISSING =
@@ -31,7 +31,7 @@ export const MSG_AFFILIATION_TARGET_MISSING =
 
 /** 選んだ地物が、下位領域を 1 つも持たない集約地物だけ（その年に存在しないので移せない）。 */
 export const MSG_AFFILIATION_TARGET_KIND =
-  '下位領域を 1 つも持たない集約地物は、所属変更できません。';
+  '下位領域を 1 つも持たない集約地物は、この年に存在しないため所属変更できません。';
 
 /**
  * 選んだ地物が、どれももう新しい上位領域のすぐ下にある。書くと、中身の同じ歴史の錨が
@@ -51,7 +51,7 @@ export function msgAffiliationAlreadyTop(names: readonly string[]): string {
  * （`parent-cycle-refusal.ts`）。`year` はそうなる最初の年で、名前はどちらも確定の年のもの。
  */
 export function msgAffiliationParentCycle(year: string, target: string, destination: string): string {
-  return `${year}から「${destination}」が「${target}」の下位領域になるため、「${target}」を「${destination}」の下位領域にはできません。別の上位領域を選んでください。`;
+  return `${year}から「${destination}」が「${target}」に属するため、「${target}」は「${destination}」の下位領域にできません。別の上位領域を選んでください。`;
 }
 
 /** 断りの文に並べる名前の数（残りは件数で言う）。 */

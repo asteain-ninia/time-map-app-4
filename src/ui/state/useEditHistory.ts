@@ -275,7 +275,7 @@ export function useUndoRedoCommands({
     const runUndo = (): void => {
       // ツールに戻せる点がある間は、メニューの「元に戻す」も Ctrl+Z と同じくその点を戻す。
       if (undoToolPoint()) return;
-      // 測量の線を消した直後の Ctrl+Z は、その線を戻す。地物の取り消しへ回すと、関係のない直前の
+      // 測量線を消した直後の Ctrl+Z は、その線を戻す。地物の取り消しへ回すと、関係のない直前の
       // 編集が気づかないうちに取り消されてしまう。
       if (restoreRemovedSurveyLine()) return;
       // 取り消す操作の名前は、取り消す前に読む。

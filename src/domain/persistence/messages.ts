@@ -12,9 +12,9 @@ export const PERSISTENCE_MESSAGES = {
     'このファイルは現在のバージョンでは対応していない形式です。読み込みを中止しました。',
   invalid: 'ファイルの内容が壊れているか、形式が正しくありません。読み込みできませんでした。',
 
-  preSaveOrphanOne: (name: string): string => `持ち主のない歴史が 1 件あります（${name}）`,
+  preSaveOrphanOne: (name: string): string => `対応する地物がない歴史が 1 件あります（${name}）`,
   preSaveOrphanMany: (count: number, name: string): string =>
-    `持ち主のない歴史が ${count} 件あります（${name} ほか）`,
+    `対応する地物がない歴史が ${count} 件あります（${name} ほか）`,
   preSaveDanglingOne: (name: string): string =>
     `存在しない上位領域を参照している地物が 1 件あります（${name}）`,
   preSaveDanglingMany: (count: number, name: string): string =>
@@ -25,7 +25,7 @@ export const PERSISTENCE_MESSAGES = {
     `保存を中止しました: ${heads}。このまま保存すると、開き直したときに地物が失われます。直前の操作を Ctrl+Z で取り消してから保存してください。`,
 
   preSaveLeafWithChildren: (name: string, year: string): string =>
-    `${quoted(name)}は、${year}に単独の面のまま下位領域を持っています → 次回開くときに、修復方法を確認します（既定では直轄領を作成し、下位領域と直轄領を集約する地物にします）`,
+    `${quoted(name)}は、${year}に単独の面のまま下位領域を持っています → 次回開くときに、修復方法を確認します（既定では直轄領を作成し、下位領域と直轄領の集約地物にします）`,
   /** 同じ形で、直轄領を作れない（読み込みの修復の既定が「そのまま残す」になる）とき。 */
   preSaveLeafWithChildrenKept: (name: string, year: string): string =>
     `${quoted(name)}は、${year}に単独の面のまま下位領域を持っています → 次回開くときに、修復方法を確認します（直轄領を自動生成できない形のため、既定ではそのまま残します）`,
@@ -33,7 +33,7 @@ export const PERSISTENCE_MESSAGES = {
     `${name.trim() === '' ? unnamedAggregate : `集約地物「${name}」`}には、どの年にも下位領域がありません`,
   preSaveNeverExistsDirectDomain: (name: string, parentName: string): string =>
     `${quoted(name)}は${quoted(parentName)}の直轄領ですが、${quoted(parentName)}が下位領域を持つ年には、この直轄領の記録がありません`,
-  preSaveNeverExistsAsk: ' → 次回開くときに、対処方法を確認します（既定ではそのまま残します）',
+  preSaveNeverExistsAsk: ' → 次回開くときに、修復方法を確認します（既定ではそのまま残します）',
   preSaveTopologyOther: (name: string, year: string): string =>
     `${quoted(name)}と上位領域の関係が、${year}で矛盾しています → 次回開くときに、修復方法を確認します`,
 
@@ -58,7 +58,7 @@ export const PERSISTENCE_MESSAGES = {
   repairDropOrphanHistory:
     '対応する地物がない歴史を、含まれる地物の記録ごと読み込みから除外します（ほかに歴史がない地物は、地物自体も削除されます）。',
   repairMaterializeOrphanHistory:
-    '対応する地物がない歴史に残っている地物を、地物ごとの歴史へ移動します（地物は削除しません）。同じ年に地物自身の歴史と矛盾する記録は、地物自身の歴史を残して破棄します。移動した地物の上位領域が存在しない場合は、最上位に変更します。',
+    '対応する地物がない歴史に残っている地物を、地物ごとの歴史へ移動します（地物は削除しません）。同じ年に矛盾する記録がある場合は、地物自身の歴史を残して移動元の記録を破棄します。移動した地物の上位領域がない場合は、最上位に変更します。',
   repairDropDuplicateOwnerHistories:
     '同一地物を所有する歴史が複数あるとき、先頭の歴史のみを残して重複分を読み込みから除外します。',
   repairReconcileVertexCoordinate:

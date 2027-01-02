@@ -64,7 +64,7 @@ export const REPARENT_STRINGS = {
   parentNone: '最上位へ（独立）',
   /** 解体の行き方。選択肢には無い操作なので、案内する。 */
   parentDismantleNote:
-    '解体（集約地物を廃止し、下位領域をすべて最上位に移動）は、集約地物を選び、右サイドバー下段「選んだ地物」の「○年で終了する」（その年から）または右クリックメニューの「すべての年から削除」（すべての年）から行います。',
+    '集約地物の解体は、対象を選び右サイドバー下段「選んだ地物」の「○年で終了する」（その年から）か、右クリックメニューの「すべての年から削除」（すべての年）で行います。下位領域はすべて最上位に移動します。',
   /** 既存から選ぶときの木の読み上げ名。 */
   parentExistingPickLabel: '上位領域にする地物',
   /** 地図で選択した上位領域を、一覧を閉じたまま出す行。 */
@@ -95,14 +95,14 @@ export const REPARENT_STRINGS = {
     `${FEATURE_NAME_TEXT.quoted(ownerName)}は自身の形を持っているため、下位領域に含めなかった残りの領域が 1 件追加されます。名前はここで変更できます。`,
   /** 移動先がほかの年に持つ直轄領を、使い回すことの予告。付けた名前は、その年からの改名になる。 */
   directDomainReuseNotice: (ownerName: string, directDomainName: string, thisTime: string): string =>
-    `${FEATURE_NAME_TEXT.quoted(ownerName)}は自身の形を持っているため、下位領域に含めなかった残りの領域は、ほかの年にも存在する直轄領「${directDomainName}」になります。名前を変更すると、${thisTime}からの改名として記録されます。`,
+    `${FEATURE_NAME_TEXT.quoted(ownerName)}は自身の形を持つため、下位領域以外の残りの領域は、ほかの年にも存在する直轄領「${directDomainName}」になります。名前を変えると、${thisTime}からの改名として記録されます。`,
   /** 残りの領域は空になることもある。計算は確定に任せ、名前は先に聞く。 */
   affiliationRemainderNotice: '残りの領域が生じる場合に備え、直轄領の名前を指定できます。',
   affiliationRemainderPreview: (ownerName: string, name: string, reused: boolean): string =>
     `${FEATURE_NAME_TEXT.quoted(ownerName)}は形を持たない集約地物に変更されます。残りの領域が生じる場合は、${reused ? 'ほかの年の直轄領を引き継ぎ、' : '新しい直轄領を作成し、'}名前は「${name}」になります。`,
   /** 確定を試して、残りの領域が生じると分かったとき。 */
   affiliationRemainderExists: (ownerName: string, name: string, reused: boolean): string =>
-    `${FEATURE_NAME_TEXT.quoted(ownerName)}は形を持たない集約地物に変更されます。残りの領域は${reused ? 'ほかの年の直轄領を引き継ぎ' : '新しい直轄領になり'}、名前は「${name}」になります。`,
+    `${FEATURE_NAME_TEXT.quoted(ownerName)}は形を持たない集約地物に変更されます。残りの領域は${reused ? 'ほかの年の直轄領を引き継ぎ' : '新しい直轄領になり'}、名前は「${name}」です。`,
   /** 確定を試して、その年に直轄領ができないと分かったとき。 */
   affiliationRemainderNone: (ownerName: string, thisTime: string): string =>
     `${FEATURE_NAME_TEXT.quoted(ownerName)}は形を持たない集約地物に変更されます。${thisTime}には、残りの領域は生じません。`,
@@ -134,12 +134,12 @@ export const REPARENT_STRINGS = {
     `${year}の記録の名前を「${oldName}」から「${name}」に変更します。`,
   previewRecolorRecord: (line:string):string => `自動配色で、${line}`,
   previewRecordsUnchanged: '追加・削除・変更される記録はありません。',
-  previewRecordsChecking: '確定前後の記録の差分を確認しています。',
+  previewRecordsChecking: 'この変更で変わる記録を確認しています。',
   previewRecordsStale: '記録または選択内容が変更されました。最新の内容を確認してください。',
-  previewRecordsUnavailable: '記録の差分を確認できませんでした。確定時に理由を確認できます。',
+  previewRecordsUnavailable: '変わる記録を確認できませんでした。理由は確定時に表示されます。',
   /** 試した確定が、重なりの解決で止まるとき。 */
   previewRecordsNeedOverlapResolution:
-    'この変更で、ほかの地物と重なる年があります。確定すると、重なりの解決に進みます。記録の差分は、残す地物を選択した後に決まります。',
+    'この変更で、ほかの地物と重なる年があります。確定すると、重なりの解決に進みます。変わる記録は、残す地物を選択した後に決まります。',
   /** 重なりの解決で終わる年を言い切れず、終了の予告を省くとき。 */
   previewEndMayChangeWithOverlap: '残す地物の選び方によって、終わる年が変わることがあります。',
   /**
@@ -208,7 +208,7 @@ export const REPARENT_STRINGS = {
   previewDirectDomainLandLoss: '直轄領を移動するため、元の上位領域が狭くなります。',
   /** 直轄領ができるときの予告。 */
   previewDirectDomain: (ownerName: string, directDomainName: string): string =>
-    `${FEATURE_NAME_TEXT.quoted(ownerName)}は形を持たない集約地物に変更され、現在の形は新しい末端地物「${directDomainName}」へ移動します。`,
+    `${FEATURE_NAME_TEXT.quoted(ownerName)}は形を持たない集約地物に変更され、現在の形は新しい直轄領「${directDomainName}」へ移動します。`,
   /** 移動先がほかの年に持つ直轄領を使い回すときの予告。名前を変えないとき。 */
   previewDirectDomainReuse: (ownerName: string, directDomainName: string): string =>
     `${FEATURE_NAME_TEXT.quoted(ownerName)}は形を持たない集約地物に変更され、現在の形はほかの年にも存在する直轄領「${directDomainName}」へ移動します。`,

@@ -78,7 +78,7 @@ async function opened(byUser: boolean, project = world(byUser)): Promise<AppBenc
   await app.flush();
   return app;
 }
-const LINE = '「国」は1000年から1200年まで末端地物に戻るため、直轄領「御料地」に設定した名前・種別は、その期間分が削除されます';
+const LINE = '「国」は1000年から1200年まで、末端地物に戻るため、直轄領「御料地」に設定した名前・種別は、その期間分が削除されます';
 const lookAt = (app: AppBench, year: number): readonly unknown[] => {
   const at = (id: string) => featureByIdAt(app.store.getState().domain, timePointYear(year), fid(id));
   return [at('P')?.kind, at('d')?.attributes.name];

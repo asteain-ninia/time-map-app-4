@@ -223,7 +223,7 @@ describe('国を選んで所属を変えると、予告も確定も「国を残�
     const before = moved(moved(ROOT, ['W'], parentExisting(fid('P')), 0), ['U'], parentExisting(fid('P')), 2000);
     const h = open(before, 1500, ['A'], REPARENT_CHOICE.Existing, 'U');
     expect(screen.getByTestId('reparent-options-ineligible').textContent).toBe(
-      `2000年から「${U}」が「${A}」の下位領域になるため、「${A}」を「${U}」の下位領域にはできません。別の上位領域を選んでください。`,
+      `2000年から「${U}」が「${A}」に属するため、「${A}」は「${U}」の下位領域にできません。別の上位領域を選んでください。`,
     );
     expect(h.confirmButton).toBeDisabled();
   });

@@ -625,7 +625,7 @@ describe('錨編集: 上位領域', () => {
     );
     const result = edit(root, 'x', 1000, { parent: 'newer' });
     expect(result.status).toBe(PROCESS_STATUS.Rejected);
-    expect(result).toMatchObject({ message: '移動先の面情報が見つからないため、所属変更できません。' });
+    expect(result).toMatchObject({ message: '新しい上位領域の面情報が見つからないため、所属変更できません。' });
   });
 
   it('形を持つ末端が上位領域になる形では、選んだ錨の期間だけ直轄領ができる', () => {

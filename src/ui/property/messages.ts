@@ -268,7 +268,7 @@ export const PROPERTY_STRINGS = {
    * 言わない。
    */
   promotedChildren: (count: number, names: string, range: string): string =>
-    `下位領域 ${String(count)} 件（${names}）は、${range}、この地物の下位領域から外れて最上位になります`,
+    `下位領域 ${String(count)} 件（${names}）は、${range}、この地物から外れて最上位になります`,
   promotedDescendants: (parent: string, count: number, names: string, range: string): string =>
     `${FEATURE_NAME_TEXT.quoted(parent)}の下位領域 ${String(count)} 件（${names}）は、${range}、最上位の地物として存在します`,
   /**
@@ -326,7 +326,7 @@ export const PROPERTY_STRINGS = {
   endChildrenKeep: '下位領域は残す',
   endChildrenTogether: '下位領域も同じ年に終わらせる',
   /** 終了年を変えずに上の選択だけを変えるボタン。 */
-  endChildrenButton: '下位領域も終了するかを変更',
+  endChildrenButton: '下位領域の終了設定を変更',
   /** 上のボタンを押しても、どちらを選んでも同じ結果になるとき。 */
   endChildrenNoDifference: 'この終了年まで存在する下位領域がないため、変更できません',
   endChildrenEnds: (count: number, names: string, year: string, returns: string | null): string =>
@@ -342,7 +342,7 @@ export const PROPERTY_STRINGS = {
   directDomainInputsHeading: '直轄領から削除される内容',
   directDomainInputColor: '色',
   directDomainInputsLost: (parentName: string, name: string, range: string, inputs: string): string =>
-    `${FEATURE_NAME_TEXT.quoted(parentName)}は${range}末端地物に戻るため、直轄領${FEATURE_NAME_TEXT.quoted(name)}に設定した${inputs}は、その期間分が削除されます`,
+    `${FEATURE_NAME_TEXT.quoted(parentName)}は${range}、末端地物に戻るため、直轄領${FEATURE_NAME_TEXT.quoted(name)}に設定した${inputs}は、その期間分が削除されます`,
   /** 上位領域がどの年にも存在しなくなり、直轄領の記録が一緒に無くなる区間の分。 */
   directDomainInputsLostWithOwner: (parentName: string, name: string, range: string, inputs: string): string =>
     `${FEATURE_NAME_TEXT.quoted(parentName)}がどの年にも存在しなくなるため、直轄領${FEATURE_NAME_TEXT.quoted(name)}の${inputs}（${range}）は削除されます`,
@@ -364,10 +364,10 @@ export const PROPERTY_STRINGS = {
    * 末端地物にした（`source` が `following`）。形の直し方も言う。
    */
   intervalLeafPeriodFollowing: (from: string, to: string): string =>
-    `${from}から${to}までは、${to}の下位領域を合わせた形をコピーした末端地物にしました。形は${from}に移動すると編集できます。`,
+    `${from}から${to}までは、${to}の下位領域を合わせた形をコピーし、この地物を末端地物にしました。形は${from}に移動すると編集できます。`,
   /** 終わりを延ばした期間に、直前の年の形を写した（`source` が `preceding`）。 */
   intervalLeafPeriodPreceding: (from: string, to: string): string =>
-    `${from}から${to}までは、${from}直前の下位領域を合わせた形をコピーした末端地物にしました。形は${from}に移動すると編集できます。`,
+    `${from}から${to}までは、${from}直前の下位領域を合わせた形をコピーし、この地物を末端地物にしました。形は${from}に移動すると編集できます。`,
   /**
    * 集約地物の歴史の錨が、下位領域の無い年へ広がるとき。`from` は、下位領域の無い集約地物になる
    * 最初の年。頭に `intervalEditFailedPrefix` が付く。
@@ -386,14 +386,14 @@ export const PROPERTY_STRINGS = {
    * 年の上位領域の名前。「輪」「循環参照」は用語集に無いので使わない。
    */
   intervalParentBelowSelf: (year: string, name: string): string =>
-    `${year}に、この地物と「${name}」が互いの下位領域になってしまいます。先に所属変更でどちらかの所属を変更してください。`,
+    `${year}に、この地物と「${name}」が互いの下位領域になってしまいます。先にどちらかの所属変更を行ってください。`,
   /**
    * 集約地物の歴史の錨の開始を後ろへ動かしても、前の年に下位領域があるので集約地物のままで、
    * 記録が変わらない。`year` は動かした先の年。失敗ではないので、頭に
    * `intervalEditFailedPrefix` を付けない。
    */
   intervalStartChangesNothing: (year: string): string =>
-    `開始年を${year}に変更しても、その前の年もこの地物は下位領域を持つため、同じ内容の歴史の錨が増えるだけです。開始年は変更しませんでした。`,
+    `開始年を${year}に変更しても、それより古い年もこの地物は下位領域を持つため、同じ内容の歴史の錨が増えるだけです。開始年は変更しませんでした。`,
   /**
    * 編集で、1 枚の面の年の上位領域が下位領域を持つことになるが、直轄領を持つ集約地物に作り
    * 替えられない（`domain/affiliation/leaf-parent-settle.ts`）。形を求められないときと、
@@ -506,20 +506,20 @@ export const PROPERTY_STRINGS = {
   anchorDeleteLineRecord: (start: string, changes?: string): string =>
     `${start}から始まる、この地物の状態の記録が 1 件削除されます${changes === undefined ? '' : `（${changes}）`}`,
   anchorDeleteLineFallback: (at: string): string =>
-    `${at}からは、1 つ前の記録の状態が継続します（形・名前・種別・上位領域）`,
+    `${at}からは、1 つ古い記録の状態が継続します（形・名前・種別・上位領域）`,
   /** 1 つ古い記録は 1 枚の面だが、下位領域があるので、消しても集約地物のまま続くとき。 */
   anchorDeleteLineStaysAggregate: (at: string): string =>
     `${at}からも下位領域を持つ集約地物のままで、名前・種別・上位領域は 1 つ古い記録の内容になります（土地の外形は下位領域から決まります）`,
   /** 最初の歴史の錨を消すとき。1 つ前の記録が無いので、次の歴史の錨の年まで存在しなくなる。 */
   anchorDeleteLineFirst: (startsAt: string): string =>
-    `最初の記録のため、1 つ前の状態がありません。この地物は${startsAt}から始まり、それより前の年には存在しなくなります（地図・一覧ともに表示されません）`,
+    `最初の記録のため、1 つ古い記録がありません。この地物は${startsAt}から始まり、それより古い年には存在しなくなります（地図・一覧ともに表示されません）`,
   /** 地物の載っている最後の歴史の錨を消して、どの年にも存在しなくなるとき。 */
   anchorDeleteLineGone: 'この記録を削除すると、この地物はどの年にも存在しなくなります',
   /** 1 つ前の記録が先に終わっていて、消した年から存在しなくなるとき（1-3）。 */
   anchorDeleteLineGap: (at: string, reappearsAt: string | null): string =>
     reappearsAt === null
-      ? `1 つ前の記録は${at}より前に終了しているため、${at}以降、この地物は存在しなくなります`
-      : `1 つ前の記録は${at}より前に終了しているため、${at}から、この地物は存在しなくなります（${reappearsAt}の記録から再び存在します）`,
+      ? `1 つ古い記録は${at}より前に終了しているため、${at}以降、この地物は存在しなくなります`
+      : `1 つ古い記録は${at}より前に終了しているため、${at}から、この地物は存在しなくなります（${reappearsAt}の記録から再び存在します）`,
   /**
    * 消す前からその年に存在せず、存在する年も変わらないとき。歴史の錨はあるのに存在しない年なら、
    * その理由（`derivedAbsenceCause` の文）も言う。
@@ -543,7 +543,7 @@ export const PROPERTY_STRINGS = {
   anchorDeleteRange: (from: string, to: string | null): string => (to === null ? `${from}以降` : `${from}から${to}まで`),
   /** 消す記録に終わりが打たれていて、1 つ前の記録がその終わりを引き継ぐとき。 */
   anchorDeleteLineEndKept: (end: string): string =>
-    `この記録の終了年（${end}）は 1 つ前の記録に引き継がれ、${end}で終了する状態は変わりません`,
+    `この記録の終了年（${end}）は 1 つ古い記録に引き継がれ、${end}で終了する状態は変わりません`,
   /** 消す記録に終わりが打たれていて、消すと終わりの年が変わるとき（1-3）。 */
   anchorDeleteLineEndChanged: (before: string | null, after: string | null): string =>
     after === null
@@ -684,7 +684,7 @@ export const PROPERTY_TEXT = {
   editTargetMissingAtTime: '編集対象が表示中の年に存在しません。',
   attributeEditFailed: '属性の編集を適用できませんでした。',
   /** 存続期間を直せないとき。 */
-  intervalWouldBeEmpty: '地物には少なくとも 1 つの歴史の錨が必要なため、最後の錨は削除できません。',
+  intervalWouldBeEmpty: '地物には少なくとも 1 つの歴史の錨が必要なため、最後の歴史の錨は削除できません。',
   intervalAnchorNotFound: '対象の歴史の錨が見つかりません。',
   /** 同じ値を置き直した（継続中の歴史の錨で［継続中にする］など）。 */
   intervalNoChange: '値が変更されていないため、存続期間は変わりません。',
@@ -705,16 +705,16 @@ export const PROPERTY_TEXT = {
    * （`domain/affiliation/aggregate-leaf-period.ts`）。
    */
   intervalLeafPeriodShapeUnresolved:
-    '延長した期間には下位領域がないため、隣接する年の下位領域を合わせた形の末端地物として扱いますが、その形を作成できませんでした。',
+    '延長した期間には下位領域がないため、隣接する年の下位領域を合わせた形の末端地物として扱います。ただし、その形を作成できませんでした。',
   /** 開始を動かした期間に、写す形の元になる下位領域がもう存在する。 */
   intervalLeafPeriodChildrenPresent:
-    '延長した期間には下位領域がないため、隣接する年の下位領域を合わせた形の末端地物として扱いますが、その期間にはこの上位領域の下位領域がすでに存在し、形が重なります。その地物をこの上位領域の下位領域にする年で、所属変更をやり直してください。',
+    '延長した期間には下位領域がないため、隣接する年の下位領域を合わせた形の末端地物として扱います。しかし、その期間にはこの上位領域の下位領域がすでに存在し、形が重なります。その地物をこの上位領域の下位領域にする年で、所属変更をやり直してください。',
   /**
    * 終わりを延ばした期間に、写す形の元になる下位領域が、ほかの上位領域の下や最上位でまだ
    * 存在する。
    */
   intervalLeafPeriodFormerChildrenPresent:
-    '延長した期間には下位領域がないため、直前の年の下位領域を合わせた形の末端地物として扱いますが、その期間には元の下位領域が別の上位領域の下や最上位に存在し、形が重なります。延長した期間もこの上位領域の下位領域とする場合は、所属変更でその地物をこの上位領域の下位領域に戻してください。',
+    '延長した期間には下位領域がないため、直前の年の下位領域を合わせた形の末端地物として扱います。しかし、その期間には元の下位領域が別の上位領域の下や最上位に存在し、形が重なります。延長した期間もこの上位領域の下位領域にしたい場合は、所属変更でその地物を戻してください。',
   intervalEndNotAfterStart: '終了は開始より後にしてください。',
   intervalEndBeyondNextEnd: '終了は次の歴史の錨の開始より前にしてください。',
   /**

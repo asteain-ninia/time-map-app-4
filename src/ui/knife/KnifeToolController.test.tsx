@@ -282,7 +282,7 @@ describe('KnifeToolController — target select → cut → confirm (受け入�
       gone = true;
       fireEvent.click(screen.getByTestId('knife-confirm-cut'));
     }
-    expect(screen.getByTestId('knife-message').textContent).toBe('対象面の形状を取得できませんでした。');
+    expect(screen.getByTestId('knife-message').textContent).toBe('対象の末端地物の形状を取得できませんでした。');
     expect(screen.getByTestId('knife-message').textContent).toBe(SPLIT_REJECT_TEXT.unresolvable);
     expect(h.startProcess).not.toHaveBeenCalled();
     h.unmount();

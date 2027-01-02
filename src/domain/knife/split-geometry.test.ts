@@ -84,7 +84,7 @@ describe('checkSplittable — rejection cases (受け入れ基準4)', () => {
     expect(res).toEqual({
       status: SPLIT_CHECK_STATUS.NotSplittable,
       reason: SPLIT_REJECT.Unresolvable,
-      message: '対象面の形状を取得できませんでした。',
+      message: '対象の末端地物の形状を取得できませんでした。',
     });
   });
 

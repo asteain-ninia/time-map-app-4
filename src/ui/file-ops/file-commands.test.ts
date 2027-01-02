@@ -476,7 +476,7 @@ describe('newProjectCommand / quitGuard (FR-107 / FR-03)', () => {
       }),
     );
     expect(ok).toBe(false);
-    expect(notify).toHaveBeenCalledWith('確認後にプロジェクトや未確定の変更が更新されたため、終了を中止しました。');
+    expect(notify).toHaveBeenCalledWith('確認後にプロジェクトや未確定の変更が更新されたため、終了を中止しました。もう一度操作してください。');
     expect(notify).toHaveBeenCalledOnce();
   });
 

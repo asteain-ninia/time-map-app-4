@@ -453,7 +453,7 @@ describe('MergeOptionsDialog — 親が後の年に居なくなる予告（B146�
   ] as const;
 
   it('既存の上位領域を選んだときだけ、予告が出る', () => {
-    const notice = vi.fn((id: FeatureId) => (id === asFeatureId('leaf-a') ? '上位領域「leaf-a」は1600年で終了して存在しなくなるため、その年も所属先にこの上位領域を指定している地物は最上位になります' : null));
+    const notice = vi.fn((id: FeatureId) => (id === asFeatureId('leaf-a') ? '上位領域「leaf-a」は1600年で終了して存在しなくなるため、その年もこの上位領域を所属先に指定している地物は最上位になります' : null));
     render(
       <MergeOptionsDialog
         parentTree={EMPTY_PARENT_TREE}
@@ -468,7 +468,7 @@ describe('MergeOptionsDialog — 親が後の年に居なくなる予告（B146�
     );
     expect(screen.queryByTestId('merge-parent-absence-notice')).toBeNull();
     fireEvent.click(screen.getByTestId('merge-parent-existing'));
-    expect(screen.getByTestId('merge-parent-absence-notice').textContent).toContain('その年も所属先にこの上位領域を指定している地物は最上位になります');
+    expect(screen.getByTestId('merge-parent-absence-notice').textContent).toContain('その年もこの上位領域を所属先に指定している地物は最上位になります');
     fireEvent.change(screen.getByTestId('merge-parent-existing-pick'), { target: { value: 'leaf-b' } });
     expect(screen.queryByTestId('merge-parent-absence-notice')).toBeNull();
   });
@@ -556,7 +556,7 @@ describe('MergeOptionsDialog — 置き場が集約地物と直轄領に変わ�
     fireEvent.click(screen.getByTestId('merge-parent-existing'));
     fireEvent.change(screen.getByTestId('merge-parent-existing-pick'), { target: { value: 'leaf-c' } });
     expect(screen.getByTestId('merge-direct-domain').textContent).toContain(
-      `名前を変更すると、${thisTime}からの改名として記録されます。`,
+      `名前を変えると、${thisTime}からの改名として記録されます。`,
     );
     fireEvent.change(screen.getByTestId('merge-direct-domain-name'), { target: { value: '新王領' } });
     expect(screen.getByTestId('merge-direct-domain-notice').textContent).toContain(

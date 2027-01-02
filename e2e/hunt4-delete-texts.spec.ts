@@ -58,7 +58,7 @@ test('1-3: 最初の錨を消す板は、次の錨の年から始まると言い
     const gone = page.getByTestId('anchor-delete-impact-gone');
     await expect(gone).toContainText('最初の記録のため');
     await expect(gone).toContainText('2000年から始まり');
-    await expect(gone).not.toContainText('1 つ前の記録の状態が継続します');
+    await expect(gone).not.toContainText('1 つ古い記録の状態が継続します');
     await page.getByTestId('anchor-delete-impact-confirm').click();
     await expect(page.getByTestId('anchor-delete-impact')).toHaveCount(0);
     await expect(page.getByTestId('statusbar-result')).toContainText('歴史の錨の削除を実行しました');
@@ -95,7 +95,7 @@ test('1-3: 2 本目の錨を消す板は、今までどおり 1 つ前の姿が�
     await clickSidebarInFront(page.locator('[data-testid^="anchor-interval-summary-"]').last());
     await clickSidebarInFront(page.locator('[data-testid^="anchor-interval-delete-"]:not([data-testid*="reason"])').last());
     const gone = page.getByTestId('anchor-delete-impact-gone');
-    await expect(gone).toContainText('1 つ前の記録の状態が継続します');
+    await expect(gone).toContainText('1 つ古い記録の状態が継続します');
     await expect(gone).not.toContainText('最初の記録のため');
     await page.getByTestId('anchor-delete-impact-cancel').click();
   } finally {

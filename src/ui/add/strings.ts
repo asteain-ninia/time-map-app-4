@@ -45,11 +45,11 @@ export const ADD_STRINGS = {
       case 'tool':
         return '保存中のため、ツールを切り替えませんでした。保存が終わってから、もう一度切り替えてください。';
       case 'time':
-        return '保存中のため、年を移動しませんでした。もう一度移動してください。';
+        return '保存中のため、年を移動しませんでした。保存が終わってから、もう一度移動してください。';
       case 'lock':
-        return '保存中のため、「閲覧のみ」へ切り替えませんでした。もう一度切り替えてください。';
+        return '保存中のため、「閲覧のみ」へ切り替えませんでした。保存が終わってから、もう一度切り替えてください。';
       case 'other':
-        return '保存中のため、操作を実行できませんでした。もう一度行ってください。';
+        return '保存中のため、操作を実行できませんでした。保存が終わってから、もう一度行ってください。';
     }
   },
   // 重なりで止まったとき。「空間的な競合」は内部の語なので使わない。
@@ -134,10 +134,10 @@ export const ADD_STRINGS = {
   polesAdjacentRefused:
     '北極の頂点と南極の頂点が隣り合い、極へ向かう経線が決まらないため、確定できません。北極と南極の間に頂点を配置してください。',
   polesUnclosedRefused:
-    '北極か南極に触れる輪郭が世界を一周し、囲む範囲が決まらないため、確定できません。北極か南極に配置する頂点を 1 か所だけにしてください。北極から南極まで届く面で、両側が同じ広さのときは、頂点を少しずらしてください。',
+    '北極か南極に触れる輪郭が世界を一周し、範囲が決まらないため確定できません。極に置く頂点は 1 か所だけにしてください。北極から南極まで届く面で両側が同じ広さなら、頂点を少しずらしてください。',
   /** 2 点の経度が同じで、一周する向きが決まらない。 */
   sameLongitudeRefused:
-    '2 つの頂点の経度が同じため、一周の輪郭にできません。どちらかを取り消すか、経度の違う場所に頂点を追加してください。',
+    '2 つの頂点の経度が同じため、一周の輪郭にできません。どちらかの頂点を取り消すか、経度の違う場所に頂点を追加してください。',
 
   /** 吸着の予告。 */
   snapPreview: (name: string): string => `「${name}」の頂点に合わせます`,
@@ -154,7 +154,7 @@ export const ADD_STRINGS = {
   gridSnapLabel: 'グリッド',
 
   carveEndNotice: (end: string): string => `新しい地物は${end}で終了します。`,
-  carveMayEndEarlier: 'より古い年で重なりが見つかったときは、その解決のしかたによって、もっと早く終了することがあります。',
+  carveMayEndEarlier: 'より古い年で重なりが見つかったときは、その解決のしかたによって、もっと早い年で終了することがあります。',
   /** 年代は「いま見ている年」を継ぐ。何年に記録されるかを押す前に見せる。 */
   eraFromCurrent: (year: string): string => `年代: ${year}（表示中の年から存在する地物として記録します）`,
 } as const;
@@ -179,7 +179,7 @@ export function shapeRejectionMessage(rejection: ShapeRejection): string {
     case SHAPE_REJECT.NoArea:
       return ADD_STRINGS.noAreaRefused;
     case SHAPE_REJECT.RepeatedSharedLineVertex:
-      return '線情報の隣り合う頂点が同じ位置にあります。最後に配置した点を取り消すなどして修正してください。';
+      return '線情報の隣り合う頂点が同じ位置にあります。最後に配置した頂点を取り消すなどして修正してください。';
     case SHAPE_REJECT.LongEdge:
       return ADD_STRINGS.longEdgeRefused;
     case SHAPE_REJECT.PolePoint:

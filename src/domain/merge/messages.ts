@@ -12,7 +12,7 @@ export const MSG_MERGE_TOO_FEW =
 
 /** 合体する地物が、その年に存在しない。 */
 export const MSG_MERGE_NOT_PRESENT =
-  '対象時間に存在しない面情報が含まれているため、結合できません。';
+  'その年に存在しない面情報が含まれているため、結合できません。';
 
 /** 対象に点情報・線情報が含まれている。 */
 export const MSG_MERGE_NOT_AREA =
@@ -32,7 +32,7 @@ export const MSG_MERGE_UNION_REJECTED =
  * 結合では利用者が頂点を足せないので、「別の組み合わせで結合する」と案内する。
  */
 export const MSG_MERGE_LONG_EDGE =
-  '結合後の形が世界を半周以上するため、保存できません（1 辺で経度 180 度以上）。別の組み合わせで結合してください。';
+  '結合後の形に世界を半周以上ある辺ができるため、保存できません（1 辺で経度 180 度以上）。別の組み合わせで結合してください。';
 
 /** プロパティ引き継ぎ元の指定が不正。 */
 export const MSG_MERGE_INHERIT_SOURCE =
@@ -61,7 +61,7 @@ export function mergeRejectMessage(kind: MergeRejectKind): string {
  * 新しい上位領域を挟むときも同じ文を使う。
  */
 export function msgMergeParentCycle(year: string, name: string): string {
-  return `結合後の地物を「${name}」の下位領域にすると、${year}に「${name}」自身がその下位領域に含まれてしまうため、設定できません。別の上位領域を選んでください。`;
+  return `結合後の地物を「${name}」の下位領域にすると、${year}に「${name}」自身が結合後の地物の下位領域に含まれてしまうため、設定できません。別の上位領域を選んでください。`;
 }
 
 /** 合体した年より新しい `year` に、主体 `names` を合わせた形を作れない。名前は合体した年のもの。 */

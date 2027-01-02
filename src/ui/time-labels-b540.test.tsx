@@ -99,13 +99,13 @@ describe('追加・分割・穴あけの、記録する年と年代の文（B540
       const app = await openAt([Y(-500), JULY_15], Y(1000));
       await enter(app);
       expect(app.text('add-form-body')).toContain('新しい地物は1200年7月15日で終了');
-      expect(app.text('add-form-body')).not.toContain('もっと早く終了することがあります');
+      expect(app.text('add-form-body')).not.toContain('もっと早い年で終了することがあります');
     });
 
     it(`${tool}の保存前に、途中の年の形が違えば、もっと早く終わりうることも知らせる（B254）`, async () => {
       const app = await openAt([Y(-500), Y(1100), JULY_15], Y(1000), 1);
       await enter(app);
-      expect(app.text('add-form-body')).toMatch(/新しい地物は1200年7月15日で終了.*もっと早く終了することがあります/);
+      expect(app.text('add-form-body')).toMatch(/新しい地物は1200年7月15日で終了.*もっと早い年で終了することがあります/);
     });
   }
 });

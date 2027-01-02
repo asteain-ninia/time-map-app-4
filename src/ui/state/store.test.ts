@@ -1874,7 +1874,7 @@ const TOOL_MODE_OPERATIONS: Readonly<Record<string, OperationEntry>> = {
   },
   surveyClear: { why: '同上。', run: (s) => s.getState().surveyClear() },
   surveyRemoveLine: {
-    why: '同上（増分 8C。測量の線を 1 本消すだけで、道具にもモードにも触らない）。',
+    why: '同上（増分 8C。測量線を 1 本消すだけで、道具にもモードにも触らない）。',
     run: (s) => s.getState().surveyRemoveLine(1),
   },
   surveyRestoreRemovedLine: {

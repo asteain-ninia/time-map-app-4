@@ -31,7 +31,7 @@ export const DRILL_REJECT_MESSAGE: Readonly<Record<DrillRejectKind, string>> = {
   [DRILL_REJECT.TooThin]:
     '末端地物または指定領域に幅がほとんどない部分があるため、穴をあけられません。細い部分から離して指定し直してください。',
   [DRILL_REJECT.Unresolvable]:
-    '対象面の形状を取得できませんでした。',
+    '対象の末端地物の形状を取得できませんでした。',
   [DRILL_REJECT.WorldCircling]:
     '世界を一周する輪郭を持つ面情報の穴あけを計算できませんでした。指定領域を変更してください。',
   [DRILL_REJECT.RegionCirclesWorld]:

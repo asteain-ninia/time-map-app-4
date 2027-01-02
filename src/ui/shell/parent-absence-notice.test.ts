@@ -71,7 +71,7 @@ describe('parentAbsenceNotice', () => {
     const text = parentAbsenceNotice(histories([[3400, 3600]]), asFeatureId('P'), '北州', at, [asFeatureId('A')], calendar);
     expect(text).toBe(PARENT_ABSENCE_STRINGS.parentEnds('北州', { label: '3600年', that: 'その年' }, null));
     expect(text).toContain('「北州」');
-    expect(text).toContain('その年も所属先にこの上位領域を指定している地物は最上位になります');
+    expect(text).toContain('その年もこの上位領域を所属先に指定している地物は最上位になります');
     expect(text).not.toContain('再び存在');
   });
 
@@ -87,7 +87,7 @@ describe('parentAbsenceNotice', () => {
       [timePointYearMonthDay(3600, 9, 1), null],
     ] as const;
     const text =
-      '上位領域「北州」は3600年3月1日で終了して存在しなくなるため、3600年3月1日も所属先にこの上位領域を指定している地物は最上位になります。' +
+      '上位領域「北州」は3600年3月1日で終了して存在しなくなるため、3600年3月1日もこの上位領域を所属先に指定している地物は最上位になります。' +
       '3600年9月1日に上位領域が再び存在するため、3600年9月1日も所属先にこの上位領域を指定している地物はその下位領域になります';
     for (const notice of [parentAbsenceNotice, mergeParentAbsenceNotice]) {
       expect(notice(histories(spans), asFeatureId('P'), '北州', at, [asFeatureId('A')], calendar)).toBe(text);
@@ -118,7 +118,7 @@ describe('parentAbsenceNotice', () => {
 describe('mergeParentAbsenceNotice', () => {
   it('所属変更と同じく、親を指す地物に限って最上位になると言う（B395）', () => {
     const text = mergeParentAbsenceNotice(histories([[3400, 3600]]), asFeatureId('P'), '北州', at, [asFeatureId('A')], calendar);
-    expect(text).toContain('その年も所属先にこの上位領域を指定している地物は最上位になります');
+    expect(text).toContain('その年もこの上位領域を所属先に指定している地物は最上位になります');
     expect(text).not.toContain('その年から最上位になります');
   });
 });

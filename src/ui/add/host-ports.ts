@@ -68,7 +68,7 @@ export interface AddHostPorts {
   drawAdd(primitives: readonly DrawPrimitive[]): void;
   /** 分割ツールの図形を描く。 */
   drawKnife(primitives: readonly DrawPrimitive[]): void;
-  /** 測量の線を描く。ほかのツールの図形とは別に持つので、空の配列を渡すまで残る。 */
+  /** 測量線を描く。ほかのツールの図形とは別に持つので、空の配列を渡すまで残る。 */
   drawSurvey(primitives: readonly DrawPrimitive[]): void;
   /** 一覧でチェックした地物の印を描く。空の配列で消える。 */
   drawMarked(primitives: readonly DrawPrimitive[]): void;

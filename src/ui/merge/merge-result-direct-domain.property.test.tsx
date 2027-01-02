@@ -181,7 +181,7 @@ function check(seed: number): void {
         const [kind, parent] = key.split(':');
         const names = ids.sort().slice(0, 2).map((id) => `「${actualName(id)}」`).join('') +
           (ids.length > 2 ? ` ほか ${String(ids.length - 2)} 件` : '');
-        if (kind === 'moved') return `${names}が「${actualName(parent!)}」の下へ移り、結合後の地物の下位領域から外れます。`;
+        if (kind === 'moved') return `${names}が「${actualName(parent!)}」の下位領域へ移り、結合後の地物の下位領域から外れます。`;
         if (kind === 'topLevel') return `${names}が最上位の地物になり、結合後の地物の下位領域から外れます。`;
         if (kind === 'ended') return `下位領域${names}が終了します。`;
         return `${names}が結合後の地物の下位領域に加わります。`;

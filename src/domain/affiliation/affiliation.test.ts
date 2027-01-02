@@ -595,7 +595,7 @@ describe('受け入れ基準5: 移す地物・複数対象・単一アンドゥ�
     expect(r.status).toBe(AFFILIATION_STATUS.Rejected);
     if (r.status !== AFFILIATION_STATUS.Rejected) return;
     expect(r.kind).toBe(AFFILIATION_REJECT.ParentMissing);
-    expect(r.message).toContain('移動先の面情報が見つからない');
+    expect(r.message).toContain('新しい上位領域の面情報が見つからない');
     expect(r.message).not.toContain('「」');
   });
 

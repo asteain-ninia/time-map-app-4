@@ -25,7 +25,7 @@ export const DRILL_STRINGS = {
   /** 集約地物を押したとき。 */
   notLeaf: '集約地物のため、穴をあけられません。末端地物を選択してください。',
   /** 途中で対象が無くなったとき（年を動かした・消した）。 */
-  targetGone: '対象の面が見つかりませんでした。',
+  targetGone: '対象の面情報が見つかりませんでした。別の末端地物を選び直してください。',
   /** 対象の欄の頭に出す段階。「1/3」だけだと「3 件中 1 件」と読めるので、「手順」を付ける。 */
   stage: (step: number): string => `手順 ${String(step)}/${String(DRILL_STEP_COUNT)}`,
 } as const;

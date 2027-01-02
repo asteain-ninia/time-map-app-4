@@ -62,19 +62,19 @@ describe('preSaveBlockMessage — 止める理由の内訳', () => {
   it('持ち主のない歴史だけが 1 件なら、その 1 件として言う（存在しない上位領域の話は出さない）', () => {
     const problems: PreSaveProblem[] = [{ kind: PRE_SAVE_PROBLEM.OrphanHistory, featureId: fid('gone') }];
     const message = preSaveBlockMessage(problems, nameOf);
-    expect(message).toContain('持ち主のない歴史が 1 件あります（名前-gone）');
+    expect(message).toContain('対応する地物がない歴史が 1 件あります（名前-gone）');
     expect(message).not.toContain('存在しない上位領域');
     expect(message).not.toContain('ほか');
   });
 
-  it('持ち主のない歴史が 2 件と、存在しない上位領域を指す地物が 1 件なら、それぞれの件数で言う', () => {
+  it('対応する地物がない歴史が 2 件と、存在しない上位領域を指す地物が 1 件なら、それぞれの件数で言う', () => {
     const problems: PreSaveProblem[] = [
       { kind: PRE_SAVE_PROBLEM.OrphanHistory, featureId: fid('gone1') },
       { kind: PRE_SAVE_PROBLEM.OrphanHistory, featureId: fid('gone2') },
       { kind: PRE_SAVE_PROBLEM.DanglingParent, featureId: fid('child'), parentId: fid('gone-parent') },
     ];
     const message = preSaveBlockMessage(problems, nameOf);
-    expect(message).toContain('持ち主のない歴史が 2 件あります（名前-gone1 ほか）');
+    expect(message).toContain('対応する地物がない歴史が 2 件あります（名前-gone1 ほか）');
     expect(message).toContain('存在しない上位領域を参照している地物が 1 件あります（名前-child）');
   });
 });

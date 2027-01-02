@@ -13,7 +13,7 @@ vi.mock('./state/store', async (load) =>
 );
 afterEach(() => vi.restoreAllMocks());
 
-const REFUSAL = '分断線で面が 2 つに分かれていません。面の外から中を通って外へ引くか、飛び地を分けるときは描き始めにつないで囲んでください。';
+const REFUSAL = '分断線で面が 2 つに分かれていません。面の外から中を通って外へ引くか、飛び地を分けるときは最初の点の円をクリックして囲んでください。';
 const MAIN = box(-40, -20, -10, 20);
 const ISLAND = box(20, -10, 40, 10);
 const root = (app: AppBench) => app.store.getState().domain;

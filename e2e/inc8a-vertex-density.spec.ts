@@ -201,18 +201,18 @@ test.describe('頂点の候補一覧・理由と［拡大］・矩形の枠・�
       await setVertexMarkerCap(page, 3);
       try {
         const next = page.getByTestId('option-bar-next-step');
-        await expect(next).toContainText('頂点が 4 あり、上限 3 のため頂点の印を表示していません。拡大すると表示されます。');
+        await expect(next).toContainText('頂点が 4 あり、上限（3）を超えているため頂点の印を表示していません。拡大すると表示されます。');
         await expect.poll(async () => (await primitiveCounts(page)).handle).toBe(0);
         const zoom = page.getByTestId('option-bar-next-action-handle-cap-zoom');
         await expect(zoom).toHaveText('拡大');
         await zoom.click();
         await expect.poll(async () => (await vertexHandlePositions(page)).length).toBeGreaterThan(0);
-        await expect(next).not.toContainText('上限 3');
+        await expect(next).not.toContainText('上限（3）');
         // 鍵が閉じているときは印をもともと描かないので、理由も出さない。
         await page.getByTestId('map-fit-all').click();
-        await expect(next).toContainText('上限 3');
+        await expect(next).toContainText('上限（3）');
         await page.getByTestId('mode-view').click();
-        await expect(next).not.toContainText('上限 3');
+        await expect(next).not.toContainText('上限（3）');
       } finally {
         await setVertexMarkerCap(page, 2000);
       }
@@ -457,7 +457,7 @@ test.describe('Escape・上限のズーム・一覧の止め方・行と地図�
           await page.keyboard.press('Control+=');
           await expect.poll(async () => (await liveCamera(page)).zoom > beforeZoom || (await atLimit())).toBe(true);
         }
-        await expect(next).toContainText('頂点が 4 あり、上限 3 のため頂点の印を表示していません。これ以上拡大できません。');
+        await expect(next).toContainText('頂点が 4 あり、上限（3）を超えているため頂点の印を表示していません。これ以上拡大できません。');
         await expect(next).not.toContainText('拡大すると表示されます');
         await expect(page.getByTestId('option-bar-next-action-handle-cap-zoom')).toHaveCount(0);
         // この四角だけの「全体表示」は上限まで拡大されるので、縮小で確かめる。
@@ -655,13 +655,13 @@ test.describe('実データ（デーレ界）の密度で頂点を狙う（V9）
       await selectByName(page, 'ヴィオニア大陸付近の領域01');
       await page.getByTestId('map-fit-all').click();
       const next = page.getByTestId('option-bar-next-step');
-      await expect(next).toContainText('頂点が 2,231 あり、上限 2,000 のため頂点の印を表示していません。拡大すると表示されます。');
+      await expect(next).toContainText('頂点が 2,231 あり、上限（2,000）を超えているため頂点の印を表示していません。拡大すると表示されます。');
       await expect.poll(async () => (await vertexHandlePositions(page)).length).toBe(0);
       await page.getByTestId('option-bar-next-action-handle-cap-zoom').click();
       await expect.poll(async () => (await vertexHandlePositions(page)).length, {
         timeout: 20_000,
       }).toBeGreaterThan(0);
-      await expect(next).not.toContainText('上限 2,000');
+      await expect(next).not.toContainText('上限（2,000）');
       const target = await handleNearMapCentre(page);
       await grabTargetedVertex(page, target, 'inward');
     });
@@ -676,7 +676,7 @@ test.describe('実データ（デーレ界）の密度で頂点を狙う（V9）
       await page.getByTestId('map-fit-all').click();
       const next = page.getByTestId('option-bar-next-step');
       const zoomAction = page.getByTestId('option-bar-next-action-handle-cap-zoom');
-      await expect(next).toContainText('上限 2,000');
+      await expect(next).toContainText('上限（2,000）');
 
       await page.getByTestId('survey-toggle').click();
       await expect(page.getByTestId('survey-input-layer')).toBeVisible();
