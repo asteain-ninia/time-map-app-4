@@ -530,20 +530,25 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
     });
   }, []);
 
-  // 上位領域の既定。置いた点をすべて含み、土地が重なる面のうち、選べるいちばん内側のもの。
-  const defaultParentId = useMemo(() => {
-    if (draft === null || !parentSelectableFor(draft.kind) || facesContaining === undefined) return null;
-    if (draft.kind === ADD_TOOL_KIND.Face && draft.circlingSide !== undefined && draft.joinedHoles === undefined) return null;
+  // 描いた所を含む上位領域。置いた点をすべて含み、土地が重なる面のうち、選べるもの。
+  // いちばん内側のものが上位領域の既定になる。
+  const containingParentIds = useMemo(() => {
+    if (draft === null || !parentSelectableFor(draft.kind) || facesContaining === undefined) return [];
+    if (draft.kind === ADD_TOOL_KIND.Face && draft.circlingSide !== undefined && draft.joinedHoles === undefined) return [];
     const known = new Set((parentCandidates ?? []).map((c) => c.featureId));
-    return facesContaining(draftLookupCoordinates(draft), joinedFaceShape(draft)).find((id) => known.has(id)) ?? null;
+    return facesContaining(draftLookupCoordinates(draft), joinedFaceShape(draft)).filter((id) => known.has(id));
   }, [parentCandidates, facesContaining, draft]);
+  const defaultParentId = containingParentIds[0] ?? null;
 
-  // 持ち越した選択を含め、描いた所の上位領域以外を選んだら元の形を使う。
+  // 持ち越した選択を含め、描いた所を含む上位領域のどれを選んでも、その土地で切り取る
+  // （B1530。州から国へ選び直しても国の範囲は広がらない）。含まない上位領域を
+  // 選んだら元の形を使う。
   const selected = session === null ? undefined : chosenParentOf(session.parent);
   const crop = useMemo(() => {
-    if (draft === null || defaultParentId === null || selected !== defaultParentId || parentLand === undefined) return undefined;
-    return cropToParent(draft, parentLand(defaultParentId));
-  }, [draft, defaultParentId, selected, parentLand, parentCandidates]);
+    if (draft === null || selected === null || selected === undefined || parentLand === undefined) return undefined;
+    if (!containingParentIds.includes(selected)) return undefined;
+    return cropToParent(draft, parentLand(selected));
+  }, [draft, containingParentIds, selected, parentLand]);
   const cropMessage = crop?.kind === 'empty' ? ADD_STRINGS.noParentLand
     : crop?.kind === 'failed' ? ADD_STRINGS.cropFailed : null;
 

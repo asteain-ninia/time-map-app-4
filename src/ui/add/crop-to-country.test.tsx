@@ -383,6 +383,24 @@ describe('国の土地だけに州を描く（B743）', () => {
     expect(draw(project([oneYear(coastWith(10.01))]), filled).result.current.defaultParentId).toBe(F('P'));
   });
 
+  it('州の中に描いた面の上位領域を州から国へ選び直しても、国の土地で切り取る（B1530）', () => {
+    // 国 P は L 字の州 S1 だけを持つ。三角の角はすべて S1 の中にあるが、斜辺は国の外の
+    // くぼみを通る。既定の上位領域は S1 で、P に選び直しても国の範囲は広がらない。
+    const root = project([
+      hist('P', [{ year: 1000, features: [aggOf('P')], vertices: [] }]),
+      oneYear(face('S1', { at: [[0, 0], [10, 0], [10, 4], [4, 4], [4, 10], [0, 10]] }, [], [], { parent: 'P' })),
+    ]);
+    const tool = draw(root, [[2, 8], [2, 2], [8, 2]], ['P', 'S1']);
+    expect(tool.result.current.defaultParentId).toBe(F('S1'));
+    tool.choose('P');
+    // 三角の面積18から、くぼみにはみ出した部分（面積2）を除いた形で予告する。
+    expect(worldLandDeg2(tool.result.current.croppedArea!)).toBeCloseTo(16);
+    expect(tool.save()?.status).toBe(PROCESS_STATUS.ConflictsPending);
+    const state = tool.keep('C');
+    expect(worldLandDeg2(landAt(state, 'C')!)).toBeCloseTo(16);
+    expect(sameWorldLand(country(state), country(root))).toBe(true);
+  });
+
   it.each([
     ['湖', face('P', box(0, 0, 40, 40), [box(10, 10, 30, 30)]), box(5, 5, 35, 35).at],
     ['一周する国の湖', face('P', circle(0, N), [box(10, 10, 30, 30)]), box(5, 5, 35, 35).at],
