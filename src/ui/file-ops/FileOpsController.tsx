@@ -1105,6 +1105,10 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
     // （利用者の操作を止めないため）。
     return api.onAutoSaveTick(() => {
       if (opInFlightRef.current) return;
+      // 保存の操作が進んでいる間（名前を付けて保存の画面を開いている間を含む）に来た合図は、
+      // 待たせずに見送る（B1532）。並ばせると、キャンセルした直後に元のファイルへ書いてしまう。
+      // 次の時刻に保存する。
+      if (ports.savePending()) return;
       // 保存前の確認画面で応答を待っている間は書き込まない（確認結果より先に処理を進めない）。
       if (preSaveWaitingRef.current) return;
       // この文書でまだ保存できていない間や、未確定の保存先には書き込まない。状態行の「最終保存」の

@@ -857,6 +857,55 @@ describe('自動保存ティックの購読 (FR-108 / 受け入れ基準 3 — B
     await waitFor(() => expect(api.save).toHaveBeenCalledTimes(1));
     expect(api.saveAs).toHaveBeenCalledTimes(1);
   });
+
+  it('名前を付けて保存の画面を開いている間に来た自動保存は見送り、キャンセル直後に元のファイルへ書かない（B1532）', async () => {
+    const store = makeStore();
+    const registry = new CommandRegistry();
+    let fireTick: (() => void) | null = null;
+    let finishSaveAs: ((res: SaveResponse) => void) | null = null;
+    let saveAsCalls = 0;
+    const api = makeApi({
+      onAutoSaveTick: vi.fn((l: () => void) => { fireTick = l; return () => {}; }),
+      saveAs: vi.fn((): Promise<SaveResponse> => {
+        saveAsCalls += 1;
+        if (saveAsCalls === 1) return Promise.resolve({ ok: true, path: '/tmp/p.gimoza' });
+        return new Promise((resolve) => { finishSaveAs = resolve; });
+      }),
+    });
+    render(<FileOpsController store={store} registry={registry} api={api} calendar={CAL} />);
+
+    await act(async () => { registry.dispatch(COMMAND_ID.FileSaveAs); });
+    await waitFor(() => expect(api.saveAs).toHaveBeenCalledTimes(1));
+    await act(async () => {
+      store.getState().updateProjectSetting('gridVisible', false);
+    });
+
+    // 保存先の画面を開いたまま、自動保存の時刻が来る。
+    await act(async () => { registry.dispatch(COMMAND_ID.FileSaveAs); });
+    await waitFor(() => expect(api.saveAs).toHaveBeenCalledTimes(2));
+    await act(async () => { fireTick!(); });
+    // キャンセルする。待っていた自動保存が元のファイルへ書いてはいけない。
+    await act(async () => { finishSaveAs!({ ok: false, reason: 'cancelled' }); });
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+    expect(api.save).not.toHaveBeenCalled();
+
+    // 次の時刻には、変更が自動保存される。
+    await act(async () => { fireTick!(); });
+    await waitFor(() => expect(api.save).toHaveBeenCalledTimes(1));
+
+    // 保存が成功した後も、その後の変更の自動保存は止まらない。
+    await act(async () => {
+      store.getState().updateProjectSetting('gridVisible', true);
+    });
+    await act(async () => { registry.dispatch(COMMAND_ID.FileSaveAs); });
+    await waitFor(() => expect(api.saveAs).toHaveBeenCalledTimes(3));
+    await act(async () => { finishSaveAs!({ ok: true, path: '/tmp/q.gimoza' }); });
+    await act(async () => {
+      store.getState().updateProjectSetting('gridVisible', false);
+    });
+    await act(async () => { fireTick!(); });
+    await waitFor(() => expect(api.save).toHaveBeenCalledTimes(2));
+  });
 });
 
 describe('変更の無い上書き保存は書かない', () => {
