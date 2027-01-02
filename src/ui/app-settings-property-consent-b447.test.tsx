@@ -155,7 +155,7 @@ describe('右サイドバーの入力を捨てることになる時間軸の範�
     expect(app.text('app-can-undo')).toBe('1');
   });
 
-  it('世代数の確認で設定が閉じないときも、設定の下に確認は立たない', async () => {
+  it('世代が消える確認に答えてから右サイドバーの入力を捨てるかを聞き、設定の下に確認は立たない', async () => {
     const app = await mount(timePointYear(1500));
     await typeName(app);
     await openSettings(app);
@@ -165,8 +165,14 @@ describe('右サイドバーの入力を捨てることになる時間軸の範�
       fireEvent.change(screen.getByTestId('settings-backup-generations'), { target: { value: '3' } });
     });
     await app.click('settings-save');
-    await app.click('settings-property-discard');
     expect(app.has('backup-shrink')).toBe(true);
+    expect(app.has('settings-property-consent')).toBe(false);
+    expect(maxYear(app)).toBe(FULL_MAX);
+    await app.click('backup-shrink-confirm');
+    expect(app.has('settings-property-consent')).toBe(true);
+    expect(maxYear(app)).toBe(FULL_MAX);
+    await app.click('settings-property-discard');
+    expect(app.has('settings-dialog')).toBe(false);
     expect(maxYear(app)).toBe(1100);
     expect(app.has('draft-discard-confirm')).toBe(false);
   });
