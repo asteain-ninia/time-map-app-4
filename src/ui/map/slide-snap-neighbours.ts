@@ -657,7 +657,7 @@ function placedPiece(near: NearTerminal, p: number, dx: number): PlacedPiece {
 export function createNeighboursQuery(
   ctx: NeighboursContext,
 ): (preview: WorldCoordinate, session: DragSession) => SlideSnapNeighbours {
-  // 1 回のドラッグ中は、(root, time) で決まる材料を使い回す。毎フレーム作り直すと、件数に比例して
+  // 1 回のドラッグ中は、(root, time) で決まるデータを使い回す。毎フレーム作り直すと、件数に比例して
   // 遅くなる。
   const memo = createNeighboursBuildMemo();
 
@@ -1039,8 +1039,8 @@ export function createNeighboursQuery(
             // {@link wholeTurnsOver} や `bboxesIntersect` は使わない。
             for (const dx of setTurns) {
               if (box.minX > pb.maxX + dx || box.maxX < pb.minX + dx) continue;
-              // `push(...piece.edges)` にしない。辺が数千本あると、引数の配列を作るのが重く、
-              // 引数の数の上限にも届きうる。
+              // `push(...piece.edges)` にしない。辺が数千本あると、引数の配列を作る処理が重く、
+              // 引数の数の上限に達することもある。
               if (dx === 0) {
                 for (const e of piece.edges) cEdges.push(e);
                 if (piece.candidate !== undefined) cCandidates.push(piece.candidate);
