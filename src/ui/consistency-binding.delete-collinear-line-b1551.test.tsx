@@ -80,4 +80,42 @@ describe('B1551 線の一直線上の共有頂点の削除', () => {
     expect(citedAt(app.root, 'M', 1000)).toEqual(['a', 'b', 'g', 'c']);
     expect(issues(app.root)).toEqual([]);
   });
+
+  it('端で引く線が同居しても、途中で引く線の後の年の記録から消える。端の線には残る', () => {
+    const W = verts([['a', 0, 0], ['b', 10, 0], ['c', 20, 0], ['d', 10, 10]]);
+    const root = project([
+      hist('L', [
+        { year: 0, features: [lineOf('L', ['a', 'b', 'c'])], vertices: W },
+        { year: 2500, features: [lineOf('L', ['a', 'b', 'c'])], vertices: W },
+      ]),
+      hist('M', [
+        { year: 0, features: [lineOf('M', ['a', 'b', 'c'])], vertices: W },
+        { year: 2500, features: [lineOf('M', ['a', 'b', 'c'])], vertices: W },
+      ]),
+      hist('K', [{ year: 0, features: [lineOf('K', ['b', 'd'])], vertices: W }]),
+    ]);
+    const app = new VanishApp(root);
+    expect(app.deleteVertices('L', 1500, ['b']).status).toBe('committed');
+    expect(citedAt(app.root, 'M', 1600)).toEqual(['a', 'c']);
+    expect(citedAt(app.root, 'M', 2600)).toEqual(['a', 'c']);
+    expect(citedAt(app.root, 'K', 2600)).toEqual(['b', 'd']);
+    expect(citedAt(app.root, 'M', 1000)).toEqual(['a', 'b', 'c']);
+  });
+
+  it('同じ記録に途中と端の線が同居しても、途中の線の後の年の記録から消える', () => {
+    const W = verts([['a', 0, 0], ['b', 10, 0], ['c', 20, 0], ['d', 10, 10]]);
+    const both = [lineOf('M', ['a', 'b', 'c']), lineOf('K', ['b', 'd'])];
+    const root = project([
+      hist('L', [{ year: 0, features: [lineOf('L', ['a', 'b', 'c'])], vertices: W }]),
+      hist('M', [
+        { year: 0, features: both, vertices: W },
+        { year: 2500, features: both, vertices: W },
+      ]),
+    ]);
+    const app = new VanishApp(root);
+    expect(app.deleteVertices('L', 1500, ['b']).status).toBe('committed');
+    expect(citedAt(app.root, 'M', 1600)).toEqual(['a', 'c']);
+    expect(citedAt(app.root, 'M', 2600)).toEqual(['a', 'c']);
+    expect(citedAt(app.root, 'K', 2600)).toEqual(['b', 'd']);
+  });
 });
