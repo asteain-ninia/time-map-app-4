@@ -21,8 +21,8 @@ import type { SnapMark } from './snap-mark';
 import type { DomainProject } from './persistence/serialize';
 
 /**
- * 元の頂点を使い回してよければ真。`alone` は、同じ座標に別の id の頂点が無いとき
- * 真（{@link createMergeVertexReuseCheck} だけが見る）。
+ * 元の頂点を使い回してよければ真。`alone` は、同じ座標に別の id の頂点が無いとき真
+ * （{@link createMergeVertexReuseCheck} だけが参照する）。
  */
 export interface VertexReuseCheck {
   (vertex: Vertex, alone: boolean): boolean;

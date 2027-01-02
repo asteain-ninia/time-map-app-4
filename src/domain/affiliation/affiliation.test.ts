@@ -58,7 +58,7 @@ const COLOR = createColorInfo(true, '#111111', '#222222', '#333333');
 /** {@link leaf} で置いた頂点（地物の id ごと）。同じ id は同じ場所に置く。 */
 const placed = new Map<string, ReturnType<typeof createVertex>[]>();
 
-/** 1 度四方の末端。id ごとに離れた場所へ置くので、ほかの末端と重ならない。 */
+/** 1 度四方の末端地物。id ごとに離れた場所へ置くので、ほかの末端地物と重ならない。 */
 function leaf(id: string, name = id, s = 0, e = 100, parent?: string): LeafFeature {
   let vertices = placed.get(id);
   if (vertices === undefined) {
@@ -115,7 +115,7 @@ function opts(extra: Partial<BuildProposalOptions> = {}): BuildProposalOptions {
   };
 }
 
-/** 提案の次の状態のうち、記録には在るがその年に存在しない集約地物（下位領域が居ない）。 */
+/** 提案の次の状態のうち、記録にはあるがその年に存在しない集約地物（下位領域がない）。 */
 const absentIds = (features: readonly Feature[]): string[] => absentAggregates(features).map((f) => String(f.id));
 
 function expectProposal(r: ReturnType<typeof buildAffiliationProposalForTargets>): AffiliationProposal {
@@ -182,7 +182,7 @@ describe('受け入れ基準1: 単一フローで全操作種別 (対応表)', (
     // 全下位領域が親なしへ。
     expect(parentOf(p.nextFeatures, 'c1')).toBeUndefined();
     expect(parentOf(p.nextFeatures, 'c2')).toBeUndefined();
-    // 元集約 A は記録を消さない。下位領域が居ないので、その年に存在しないと読む（問 2）。
+    // 元の集約地物 A は記録を消さない。下位領域がないので、その年に存在しないとみなす（問 2）。
     expect(p.nextFeatures.find((f) => f.id === fid('A'))).toBe(features[0]);
     expect(absentIds(p.nextFeatures)).toEqual(['A']);
   });
@@ -595,7 +595,7 @@ describe('受け入れ基準5: 移す地物・複数対象・単一アンドゥ�
     expect(r.status).toBe(AFFILIATION_STATUS.Rejected);
     if (r.status !== AFFILIATION_STATUS.Rejected) return;
     expect(r.kind).toBe(AFFILIATION_REJECT.ParentMissing);
-    expect(r.message).toContain('移動先の面情報が見つからない');
+    expect(r.message).toContain('新しい上位領域の面情報が見つからない');
     expect(r.message).not.toContain('「」');
   });
 
@@ -656,7 +656,7 @@ describe('受け入れ基準5: 移す地物・複数対象・単一アンドゥ�
       opts({ vertexStore: store }),
     );
     const p = expectProposal(r);
-    // 確定後状態を vertexStore 付きで再検証しても ok (形状検査込みで全不変条件を満たす)。
+    // 確定後の状態を vertexStore 付きで再検証しても ok になる（形状検査込みで全不変条件を満たす）。
     expect(validateHierarchy(standingInSlice(p.nextFeatures), { vertexStore: store }).ok).toBe(true);
     expect(parentOf(p.nextFeatures, 'c')).toBe(fid('B'));
   });
@@ -792,8 +792,8 @@ describe('受け入れ基準7: 純粋性・種別ラベル非関与', () => {
         );
         expect(selfR.status).toBe(AFFILIATION_STATUS.Rejected);
 
-        // (2) 対象の子孫を新親に → 必ず循環で拒否。親 (子を持つ最上位) を対象に、
-        //     その子を新親に指定する。
+        // (2) 対象の子孫を新しい親に指定する → 必ず循環で拒否される。親（子を持つ最上位）を
+        // 対象に、その子を新しい親に指定する。
         const parentWithChild = forest.roots.find((rid) => forest.childOf.has(rid));
         if (parentWithChild !== undefined) {
           const child = forest.childOf.get(parentWithChild) as FeatureId;

@@ -1,5 +1,5 @@
-// 不具合を探す探索。線の追加（描いている途中でグリッドへの吸着を切り替え、頂点を取り消す）、点の追加、頂点の移動と
-// 取り消し、中心の経度の変更、右クリックのメニュー、歴史の錨の一覧を通す。異常は失敗にせず、記録して続ける
+// 不具合を探す探索テスト。線の追加（描いている途中でグリッドへの吸着を切り替え、頂点を取り消す）、点の追加、頂点の
+// 移動と取り消し、中心経度の変更、右クリックメニュー、歴史の錨の一覧を実行する。異常は失敗にせず、記録して続ける
 // （explore-probes.ts）。
 
 
@@ -88,9 +88,9 @@ test.describe('BUGHUNT R2 — line/point add / vertex edit-move / longitude shif
       });
       const cx = areaScene.cx;
       const cy = areaScene.cy;
-      // 折れ線・点・逃がしの位置も half から導く（面との位置関係を保ったまま縮む）。
+      // 折れ線・点・逃がしクリックの位置も half から決める（面との位置関係を保ったまま縮小する）。
       const zig = (v: number): number => Math.round((v * areaHalf) / 150);
-      // 点は面の右上の外側。地図の内側に必ず収まるよう、余白の内側へ丸め込む。
+      // 点は面の右上の外側。地図の内側に必ず収まるよう、余白の内側に収める。
       const pointX = Math.min(b.x + b.width - SCENE_MARGIN, cx + zig(300));
       const pointY = Math.max(b.y + SCENE_MARGIN, cy - zig(200));
       // メニューを閉じるための「何も無いところ」。面より上、地図の内側。
@@ -253,7 +253,7 @@ test.describe('BUGHUNT R2 — line/point add / vertex edit-move / longitude shif
         expect(beforeVertices.size).toBe(4);
         if (await armEditTool(page, 'vertex')) {
           await shot(page, 'vertex-tool-armed');
-          // 保存した角を、現在のカメラから画面へ写す。描画時の吸着を無視しない。
+          // 保存した角の座標を、現在のカメラ位置から画面座標へ変換する。描画時の吸着を無視しない。
           const corners = await Promise.all([...beforeVertices].map(async ([id, pos]) => ({ id, ...(await worldToClient(page, pos)) })));
           const target = corners.reduce((a, b) =>
             Math.hypot(a.x - (cx-areaHalf), a.y - (cy-areaHalf)) <= Math.hypot(b.x - (cx-areaHalf), b.y - (cy-areaHalf)) ? a : b);

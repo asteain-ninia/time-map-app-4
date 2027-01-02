@@ -84,7 +84,7 @@ export function Sidebar(props: SidebarProps): JSX.Element {
   const [focused, setFocused] = useState<SidebarSection>(initialSection);
   /** 仕切りで決めた上段の高さ（px）。null なら既定の割合。 */
   const [topHeight, setTopHeight] = useState<number | null>(listHeight);
-  // 設定ファイルを読み終えたときと、書けずに元の値へ戻ったときに合わせる。
+  // 設定ファイルを読み終えたときと、書き込めずに元の値へ戻ったときに値を合わせる。
   useEffect(() => {
     setTopHeight(listHeight);
   }, [listHeight]);

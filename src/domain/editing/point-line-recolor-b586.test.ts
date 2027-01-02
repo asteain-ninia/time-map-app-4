@@ -1,4 +1,4 @@
-// 自動配色は点と線に許可を記録せず、直接の書き込み口からも配色しない。
+// 自動配色は点と線に許可を記録せず、直接の書き込み処理からも配色しない。
 import { describe, expect, it } from 'vitest';
 import { createColorInfo } from '../attributes';
 import { carriedAttributesOf, changedCarriedAttributes, CARRIED_ATTRIBUTE } from './carry-forward';

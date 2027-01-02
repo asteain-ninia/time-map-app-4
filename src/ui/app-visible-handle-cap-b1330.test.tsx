@@ -99,7 +99,7 @@ describe('B1330 表示中の頂点数と上限の案内',()=>{
   it.each([10,5])('%i個の上限：画面外で選んだ6点は視野内5点を消さない',async cap=>{
     const {app,observation}=await setup(cap);
     await selectWest(app);
-    await waitFor(()=>expect(capNotice(app)).toContain(`上限 ${cap}`));
+    await waitFor(()=>expect(capNotice(app)).toContain(`上限（${cap}）`));
     await zoomCentre(app);
     await waitFor(()=>expect(observation.frame()?.zoom).toBeGreaterThanOrEqual(12));
     // 画面外6点は選択のまま。実描画器へ渡る5個の頂点ハンドルを確かめる。
@@ -107,14 +107,14 @@ describe('B1330 表示中の頂点数と上限の案内',()=>{
     expect(observation.frame()?.centre).toBe(0);
     expect(lons(observation.handles().filter(h=>h.ring!==undefined))).toEqual(WEST);
     expect.soft(lons(visible(observation.handles()))).toEqual(CENTRE);
-    expect(capNotice(app)).not.toContain(`上限 ${cap}`);
+    expect(capNotice(app)).not.toContain(`上限（${cap}）`);
   });
   it('上限4では画面内5点をまとめて省き、案内にも画面内の5点だけを数える',async()=>{
     const {app,observation}=await setup(4);
     await selectWest(app);await zoomCentre(app);
     await waitFor(()=>expect(observation.frame()?.zoom).toBeGreaterThanOrEqual(12));
     expect(lons(visible(observation.handles()))).toEqual([]);
-    expect(capNotice(app)).toContain('頂点が 5 あり、上限 4');
+    expect(capNotice(app)).toContain('頂点が 5 あり、上限（4）');
     expect(app.store.getState().selection.vertexIds.size).toBe(6);
   });
   it('上限0でも実際の頂点ドラッグ中は動かした点の輪が出る',async()=>{
@@ -130,7 +130,7 @@ describe('B1330 表示中の頂点数と上限の案内',()=>{
   it('画面内11点なら上限10で未選択の印を全て省き、選択中は残す',async()=>{
     const {app,observation}=await setup(10);
     await selectWest(app);
-    await waitFor(()=>expect(capNotice(app)).toContain('上限 10'));
+    await waitFor(()=>expect(capNotice(app)).toContain('上限（10）'));
     await waitFor(()=>expect(lons(observation.handles())).toEqual(WEST));
     expect(observation.handles().every(h=>h.ring!==undefined)).toBe(true);
   });
@@ -138,6 +138,6 @@ describe('B1330 表示中の頂点数と上限の案内',()=>{
     const {app,observation}=await setup(10);
     await zoomCentre(app);
     await waitFor(()=>expect(lons(observation.handles())).toEqual(CENTRE));
-    expect(capNotice(app)).not.toContain('上限 10');
+    expect(capNotice(app)).not.toContain('上限（10）');
   });
 });

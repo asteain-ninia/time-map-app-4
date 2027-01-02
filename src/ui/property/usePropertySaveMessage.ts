@@ -1,4 +1,5 @@
-// 右サイドバーの、保存の失敗・検査・歴史の錨の削除の断りを、1 つのメッセージ欄に出す。
+// 右サイドバーで、保存の失敗・検査・歴史の錨の削除を断られたときの文を、1 つのメッセージ欄に
+// 表示する。
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 export function usePropertySaveMessage(projectLoadNonce: number) {
@@ -15,7 +16,10 @@ export function usePropertySaveMessage(projectLoadNonce: number) {
   useEffect(() => {
     if (messageBox !== null) messageRef.current?.scrollIntoView?.({ block: 'nearest' });
   }, [messageBox]);
-  /** ［この錨を削除］の断り。取り下げるのは自分が出した文だけにし、保存の断りは残す。 */
+  /**
+   * ［この錨を削除］が拒否されたときのメッセージ。取り下げるのは自分が出した文だけにし、保存の拒否
+   * メッセージは残す。
+   */
   const deleteRefusalRef = useRef<string | null>(null);
   const showDeleteRefusal = useCallback((text: string | null): void => {
     const shown = deleteRefusalRef.current;

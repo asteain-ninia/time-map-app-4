@@ -42,7 +42,7 @@ export const RAIL_STRINGS = {
   laneEmptyNoSelection: '地物を選択すると、歴史の錨がここに表示されます',
   /** 歴史の錨が時間軸の左端にしか無いとき。左端の年は設定で変わる。 */
   laneEmptyOnlyOrigin: (origin: string): string =>
-    `現在は${origin}から始まる歴史の錨が 1 つだけです。年を移動して編集すると、その年の歴史の錨がここに表示されます。`,
+    `現在は${origin}から始まる歴史の錨が 1 つだけです。別の年に移動して編集すると、その年の歴史の錨がここに表示されます。`,
   /** 選んだ地物に、歴史の錨が 1 つも無いとき。 */
   laneEmptyNoAnchors: 'この地物の歴史の錨はまだありません',
 
@@ -119,7 +119,7 @@ export const RAIL_STRINGS = {
 
   /** 範囲の外の年を打ったとき。年は動かさない。 */
   outOfRange: (year: string, min: string, max: string): string =>
-    `${year}は時間軸の範囲（${min}〜${max}）外のため、移動できません。範囲を広げるか、範囲内の年を入力してください。`,
+    `${year}は時間軸の範囲（${min}〜${max}）外のため、移動できません。設定で範囲を広げるか、範囲内の年を入力してください。`,
   /** 送りが端を越えたとき。端まで動かして、そう言う。 */
   stepClampedTo: (edge: string): string =>
     `時間軸の端（${edge}）へ移動しました。これより先へは移動できません。範囲を広げるには設定を開いてください。`,
@@ -131,8 +131,8 @@ export const RAIL_STRINGS = {
     `時間軸の端（${edge}）に達したため、再生を停止しました。範囲を広げるには設定を開いてください。`,
   /** 前後の錨が無いとき（`[` `]` が端で止まる）。 */
   noPreviousAnchor:
-    'これより前に歴史の錨はありません。次の錨へは ] で移動できます。',
-  noNextAnchor: 'これより後に歴史の錨はありません。前の錨へは [ で移動できます。',
+    'これより前に歴史の錨はありません。次の歴史の錨へは ] で移動できます。',
+  noNextAnchor: 'これより後に歴史の錨はありません。前の歴史の錨へは [ で移動できます。',
   /** 地物を選んでいないのに錨ジャンプを押したとき。 */
   noSelectionForAnchorJump: '地物を選択すると、その地物の歴史の錨の間を移動できます。',
   /** 戻れる年が無いとき（Alt+←）。 */
@@ -160,21 +160,21 @@ export const RAIL_STRINGS = {
   menuFitAll: '全体表示',
   menuReasonSoleAnchor: '地物の記録がすべて失われるため、最後の 1 つの歴史の錨は削除できません。',
   menuReasonNoOtherAnchor: 'ほかに歴史の錨がないため、写せる項目がありません。',
-  menuReasonStartTargetUnavailable: 'この地物はその年に表示されないため、開始年の欄を開けません。',
+  menuReasonStartTargetUnavailable: 'この地物はこの錨の年に表示されないため、開始年の欄を開けません。',
   menuReasonViewOnly: '「閲覧のみ」のため、編集できません。編集ロックを解除してください。',
   /** その錨の年に地物が現れたばかりで、そこで終わらせると何も残らない（既存の経路が断る形）。 */
   menuReasonEndAtRunStart:
     'この地物はこの錨の年から存在するため、同じ年で終了することはできません。',
-  /** 上と同じ理由を、月日つきの歴史の錨で言う形（同じ年のより新しい日には終了できる）。 */
+  /** 上と同じ理由を、月日つきの歴史の錨で表す形（同じ年のより新しい日には終了できる）。 */
   menuReasonEndAtRunStartOn: (at: string): string =>
     `この地物は${at}から存在するため、${at}で終了することはできません。`,
   /** その歴史の錨の年に、地物が存在しない（下位領域が 1 つも存在しない集約地物など）。 */
   menuReasonEndAtAbsent: 'この地物はこの錨の年には存在しないため、この年で終了することはできません。',
   menuReasonEndAtAbsentOn: (at: string): string =>
     `この地物は${at}には存在しないため、${at}で終了することはできません。`,
-  menuReasonNoSelection: '地物を選択すると、その年に歴史の錨を作成できます。',
+  menuReasonNoSelection: '地物を選択すると、この年に歴史の錨を作成できます。',
   menuReasonAnchorExists: 'すでにこの年に歴史の錨があります。',
   /** もう右端まで出ていて、右へ動かせない。 */
   menuReasonRightEndShown:
-    'すでに時間軸の右端まで表示しているため、表示範囲を移動できません。時間軸を拡大してから選択してください。',
+    'すでに時間軸の右端まで表示しているため、表示範囲を移動できません。時間軸を拡大してからもう一度選んでください。',
 } as const;

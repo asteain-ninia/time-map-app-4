@@ -115,18 +115,18 @@ paths:
 ### 5.61 下端に固定した部品は、器が低いと上の中身を覆う（`position: sticky` の裏面）
 - 正しい道: 「見出し／本文／保存列」を重ねず縦 flex に並べる。コンテナは `height: 100%` の縦 flex、見出しと保存列は `flex: 0 0 auto`、本文だけ `flex: 1 1 auto; overflow-y: auto` にする。本文に操作部品 1 つぶんの `min-height`（`.property-panel__body` は 28px）を持たせる。3 段の合計がコンテナを超えるウィンドウでは、本文のスクロールをやめて、見出しと本文、それでも足りなければ 3 段の全体をスクロールする（`usePanelScroll.ts` の `data-scroll`）。スクロール領域はどの場合も 1 つにする（本文と外側のコンテナの両方に残すと、スクロールバーが 2 本並び、入力中の欄が隠れる。B585）。外側のコンテナは `overflow-y: auto` のまま、全体をスクロールさせる領域として残す。
 - 誤った道の兆候: `position: sticky` で重ねたままコンテナの最小高さを決めて凌ぐ（固定部品の高さが中身で変わると、錨の無い年に名前欄がどのスクロール位置でも押せなかった）。「行が見える」下限を「押せる」下限と取り違える。コンテナに `padding-bottom` を追加する（sticky は余白の内側に貼り付くので覆いが残る）。`scroll-padding-bottom` を追加する（`scrollIntoView({ block: 'center' })` の中央が上の見出しの中へずれる）。可変の行を 1 行に固定して済ませる（保存列で守れなかった）。重ねるのをやめただけで本文の最小高さが無い（覆われなくても本文の高さが無くなる）。`force: true` でクリックして済ませる。
-- 確かめ方: `src/ui/property/property-layout.test.ts`（3 段の flex、重ねない、`::after` の余白が無い）、`e2e/inc4-ledger.spec.ts`「錨の無い年で保存列が育っても、名前欄は本文の中に出て押せる」（1280×800 / 1366×768 / 800×600）、`e2e/b585-property-scroll.spec.ts`（入力中の欄が見えることと、スクロール領域の数）。固定部品がいちばん高くなる状態・最も低いコンテナで `elementFromPoint` が自分を返すかと、本文の高さを測る。低い本文の中の部品を押すときは `e2e/helpers.ts` の `clickSidebarInFront`（前面に出るまで動かして押す）と `openPropertySection`（表示されなければ実測値を添えて失敗させる）。
+- 確かめ方: `src/ui/property/property-layout.test.ts`（3 段の flex、重ねない、`::after` の余白が無い）、`e2e/inc4-ledger.spec.ts`「錨の無い年で保存列が育っても、名前欄は本文の中に出て押せる」（1280×800 / 1366×768 / 800×600）、`e2e/b585-property-scroll.spec.ts`（入力中の欄が見えることと、スクロール領域の数）。固定部品がいちばん高くなる状態・最も低いコンテナで `elementFromPoint` が対象要素自身を返すかどうかと、本文の高さを測る。低い本文の中の部品を押すときは `e2e/helpers.ts` の `clickSidebarInFront`（前面に出るまで動かして押す）と `openPropertySection`（表示されなければ実測値を添えて失敗させる）。
 
 ### 5.67 共通の既定を反転したら、その既定の **副作用**に寄りかかっていた側を全部探す
 - 正しい道: 既定値を変えるときは、その関数の JSDoc とコメントを全文検索し、「〜も一緒にやる」「〜を兼ねる」「subsumes」「ついでに」のような言葉で依存している側を探す。依存していた側に明示的に処理を書かせ、副作用へ戻さない。その処理の内容は「自分が触ったものだけ戻す」にする（ツールのキャンセルは `unpromoteOwnTarget` で自分が昇格させた対象だけを元の選択へ戻す）。
-- 誤った道の兆候: 既定値の反転で 1 本だけ失敗したテストを「古いから直す」で片付ける（仕様の更新か依存の露出かを 1 本ずつ分ける）。依存の直し方として各コントローラのキャンセルで `clearSelection()` を呼ぶ（この直し方は別の不具合を起こした: 頂点の選択も道具が触っていない地物の選択もまとめて解除され、戻した）。
-- 確かめ方: `src/ui/state/store.ts` の `setActiveTool`（ツールを切り替えても選択を解除しない）と `src/ui/state/store.test.ts`。反転前に成功していた検査のうち失敗したものを 1 本ずつ読む。名前で追えないので grep は言葉で行う。
+- 誤った道の兆候: 既定値の反転で 1 本だけ失敗したテストを「古いから直す」で片付ける（仕様の更新か依存が表面化したものかを 1 本ずつ分ける）。依存の解消として各コントローラのキャンセルで `clearSelection()` を呼ぶ（この直し方は別の不具合を起こした: 頂点の選択もツールが扱っていない地物の選択までまとめて解除されたため、元に戻した）。
+- 確かめ方: `src/ui/state/store.ts` の `setActiveTool`（ツールを切り替えても選択を解除しない）と `src/ui/state/store.test.ts`。反転前に成功していた検査のうち失敗したものを 1 本ずつ読む。テスト名だけでは追えないため、語句で grep する。
 - 検査: 一部だけ。ツールのコントローラがセッション全体の `clearSelection()` を直接呼ぶ形は、`src/test-support/test-lesson-b94.test.ts` の「§5.67」が失敗する。ほかの副作用への依存は手動で確認する。
 
 ### 5.68 同時に載っている兄弟が「自分の担当でないもの」を空へ戻すと、あとに置かれたものほど強くなる
 - 正しい道: 同じ器へ複数の部品が押し込むときは、空へ戻す処理を effect の本体ではなく後片付け関数で行う（React は 1 コミットの中で全部の後片付け → 全部の再実行の順に実行される）。後片付けは自分が書いたぶんにだけ適用し（`optionBar.clearChromeIfMine(writer)`）、器が持ち直されたら押し直す（`epoch` を effect の依存に入れる）。器の側に持ち主（`claim`）と代（`epoch`）を持たせ、押し込みと取り下げの非対称をなくす。
 - 誤った道の兆候: 「自分が降りているなら器を空へ戻す」（構えていない道具の `setCommit([])` がナイフの確定ボタンを消去した）。無条件で器を空へ戻す後片付け。各部品のローカルの印（`pushedRef`）だけで「自分のぶんを戻す」（試して戻した: 木の後ろの道具から前の道具へ持ち替えると次の一手と確定欄が空になった）。後片付けへ移しただけで代を確認しない（試して足りなかった: 道具は `active` が次のコミットで偽になるので、次の持ち主の押し込みを踏み消した）。1 つだけ載せた単体の検査。
-- 確かめ方: `src/ui/shell/useToolBarChrome.ts`、`src/ui/shell/option-bar.ts`、`src/ui/shell/option-bar.test.ts`（`clearChromeIfMine`）、`src/ui/map/HandleCapNotice.survey.test.tsx`、`e2e/inc5-shell.spec.ts`の「対象欄と帯が残る」持ち替え総当たり。すべてを同時にマウントした状態で、値を設定した直後に別の部品を再レンダーさせる。
+- 確かめ方: `src/ui/shell/useToolBarChrome.ts`、`src/ui/shell/option-bar.ts`、`src/ui/shell/option-bar.test.ts`（`clearChromeIfMine`）、`src/ui/map/HandleCapNotice.survey.test.tsx`、`e2e/inc5-shell.spec.ts` の「対象欄と帯が残る」（ツール切り替えの総当たり）。すべてを同時にマウントした状態で、値を設定した直後に別のコンポーネントを再レンダーさせる。
 
 ### 5.69 「入り切らないものを畳む」判断で、畳んだ結果によって幅が変わる器を測らない
 - 正しい道: 畳む判断は中身に依らない上限幅で行う。外側のコンテナの内寸から、幅の決まった区画・部品どうしのすき間・必ず残す区画の幅を引いた残りが上限幅で、必ず 1 回で収束する。上限幅をコンテナの `max-width` として実際に適用する（計算上の見積もりだけだと「次の一手」が 160px の見込みに 189〜204px 取り、設定欄が上限幅より狭くなった）。`ResizeObserver` はウィンドウ幅に追随する外側のコンテナを監視する。
@@ -136,7 +136,7 @@ paths:
 ### 5.70 同じ打鍵で出した確認を、同じ打鍵で閉じると輪になる
 - 正しい道: 「連打すれば必ず素の状態へ戻る」と保証した打鍵では、板を出した理由によって振る舞いを分ける。外部で起きたことが原因（年が動いた・別の対象を選んだ・道具や権限が変わった）なら、その打鍵では取り消して元へ戻す。利用者自身のその打鍵が原因なら、もう一度の打鍵は念押しにあたるため進める。いずれの場合も、逆の選択ができるボタンを板に出しておく。
 - 誤った道の兆候: 利用者の Escape で出た板に対して Escape を押すと「このままにする」が選ばれる（Escape → 開く → Escape → 閉じる → Escape → また開く、の輪になる）。規定どうしが矛盾している（同じ節が「連打で素の状態」を保証していた）。上限を決めずに連打の検査を書いている（輪になっていても「いつかは終わる」と読めてしまう）。
-- 確かめ方: `src/ui/shell/escape-ladder.test.ts`（初期状態の総当たり）、`src/ui/add/AddToolController.test.tsx`（局面ごと・上限 5 回、reason=escape の扱い、道具のダイアログは「このままにする」）、`src/ui/knife/KnifeToolController.test.tsx`、`e2e/inc5-shell.spec.ts`（連打で初期状態）。規定は `docs/ui-redesign/02-設計書.md` §D.4。
+- 確かめ方: `src/ui/shell/escape-ladder.test.ts`（初期状態の総当たり）、`src/ui/add/AddToolController.test.tsx`（状態ごと・上限 5 回、reason=escape の扱い、ツールのダイアログは「このままにする」）、`src/ui/knife/KnifeToolController.test.tsx`、`e2e/inc5-shell.spec.ts`（連打で初期状態に戻る）。規定は `docs/ui-redesign/02-設計書.md` §D.4。
 
 ### 5.71 確認を出すなら、その原因になった遷移を先に済ませてはいけない
 - 正しい道: 「捨てますか」のダイアログを出す瞬間に道具・鍵・年・選択を元へ戻す。遷移は意図だけを保持しておき、「破棄する」と回答されてから実行する。［続ける］では何もしない。ダイアログは `*-modal-root` / `*-backdrop` / `*-dialog` の構造で本物のモーダルにし、バックドロップで入力を遮る（遷移の種類が増えても規則は 1 つ）。
@@ -145,14 +145,14 @@ paths:
 
 ### 5.72 effect の中で自分の状態を畳む部品の後片付けは、1 コミット遅れて次の持ち主を踏み消す
 - 正しい道: 器へ押し込む部品が「降りた」ことを effect で検知する構造（道具・タブ・パネル・通知欄）では、後片付けが 1 コミット遅れる前提で書く。入れた側のローカルな印では「いま誰が持つか」が分からないため、保護用の印は器の側に置く（現在の形は 5.77 の「書いた人」）。
-- 誤った道の兆候: 地物は選択されたままなのに対象欄が「（未選択）」のまま固まり、別の地物を押すまで戻らない（道具の持ち替えで再現）。「代（`epoch`）が同じなら空へ戻す」は押し直しを入れると成り立たなくなる（5.77）。
-- 確かめ方: 持ち替えの総当たりで確認する（N 個の担い手 × M 個の行き先）。1 通りだけでは木の並び順で偶然成功してしまう。5.68 の「押し込み直後に別の部品を再レンダー」も残す。`src/ui/shell/option-bar.test.ts`、`e2e/inc5-shell.spec.ts` の持ち替え総当たり。
+- 誤った道の兆候: 地物は選択されたままなのに対象欄が「（未選択）」のまま固まり、別の地物をクリックするまで戻らない（ツールの切り替えで再現）。「代（`epoch`）が同じなら空へ戻す」は押し直しを入れると成り立たなくなる（5.77）。
+- 確かめ方: ツール切り替えの総当たりで確認する（N 個の担い手 × M 個の行き先）。1 通りだけではツリーの並び順で偶然成功してしまう。5.68 の「押し込み直後に別の部品を再レンダー」も残す。`src/ui/shell/option-bar.test.ts`、`e2e/inc5-shell.spec.ts` のツール切り替えの総当たり。
 - 現在の形は 5.77 を見る。
 
 ### 5.73 入力の置き場を動かしたら、その局面の打鍵を誰が受けるかを配り直す
-- 正しい道: 入力欄を移動する（ダイアログ → 右パネル等）ときは、キー入力の受け取り先を割り当て直す。「キャンセル」の Escape だけは文字入力欄の中でもツールが受け取る。欄は `data-pristine` で入力途中の有無を示し、空なら 1 回で終了し、入力途中なら 1 度確認する。同じ状態を持つ他のツールすべてへ同じ規則を適用し、規則は共有の 1 箇所に置く。ツールごとに書くと、次に配置を動かしたときに再び 1 つだけ適用し忘れる。現在は `src/ui/shell/useToolKeydown.ts` に共通化し、素性入力を持つ道具は `escapeInEditable: true` を渡す。
+- 正しい道: 入力欄を移動する（ダイアログ → 右パネル等）ときは、キー入力の受け取り先を割り当て直す。「キャンセル」の Escape だけは文字入力欄の中でもツールが受け取る。欄は `data-pristine` で入力途中の有無を示し、空なら 1 回で終了し、入力途中なら 1 度確認する。同じ状態を持つ他のツールすべてへ同じ規則を適用し、規則は共有の 1 箇所に置く。ツールごとに書くと、次に配置を動かしたときに再び 1 つだけ適用し忘れる。現在は `src/ui/shell/useToolKeydown.ts` に共通化し、素性入力を持つツールは `escapeInEditable: true` を渡す。
 - 誤った道の兆候: ツールが `isEditableTarget` で先に処理を抜け、グローバルなハンドラもフォーカスの判定で通らないため、Escape を 10 回押しても `tool=edit.knife owner=text` のままになる。修正が 1 か所に閉じていて、移動先の別のツールに適用されていない。
-- 確かめ方: 移動後の状態でキーを上限回数まで連打して初期状態へ戻れるか（5.70 と同形）を、同じ状態を持つツールすべてで確認する。`src/ui/add/AddToolController.test.tsx`、`src/ui/shell/useShortcuts.test.tsx`。面の追加・分割・穴あけのそれぞれの呼び出しが共通のキー判定を使うことも見る。
+- 確かめ方: 移動後の状態でキーを上限回数まで連打して初期状態へ戻れるか（5.70 と同形）を、同じ状態を持つツールすべてで確認する。`src/ui/add/AddToolController.test.tsx`、`src/ui/shell/useShortcuts.test.tsx`。面の追加・分割・穴あけのそれぞれの呼び出しが共通のキー判定を使うことも確認する。
 
 ### 5.74 「予算で畳む」と決めたら、その予算を実際に嵌めるところまでやる
 - 正しい道: 予算を `max-width` として実際に設定し、畳む区画は `flex-shrink: 0` にして余りを隣へ渡す。畳む判断は `max(予算, CSS の min-width)` で行う（`src/ui/shell/OptionBar.tsx` の `Math.max(raw, SETTINGS_MIN_WIDTH)`）。
@@ -160,14 +160,14 @@ paths:
 - 確かめ方: 折りたたみが発生する状態にし（ツールを選択する・測量 ON）、複数のウィンドウ幅で区画と部品の矩形を突き合わせてはみ出し 0 件を確認する。親の `scrollWidth` だけでは足りない（実測: `overflow: hidden` でも右へはみ出す子は数える。設定欄 136px に幅 2000 の子を追加すると 2097。左へはみ出す子と、自分の中で切られて縮む子は数えない）。開くボタン自身もチェック対象に含める。`e2e/inc5-shell.spec.ts` の「面・分ける・測る を構えた」設定欄の検査、`e2e/inc6-rail.spec.ts` の `overflowingChildren`、`src/ui/shell/shell-layout.test.ts`、`src/ui/time/rail-fold.test.ts`。
 
 ### 5.75 打鍵を止める判定は、打鍵ごとに書くと必ず 1 つ漏れる ―― 入口 1 か所で止める
-- 正しい道: 止める理由（ダイアログ・読み取り専用・入力欄のフォーカス）は状態の性質なので、判定関数を 1 つにして `keydown` の先頭で通す（`useToolKeydown` から `toolKeyIgnored` と `confirmBlocksToolKey` を通す。確認中に通すのは Escape だけ）。下書きの確認ダイアログを持つツール（add / knife / drill / ring-edit）は必ず通す。
+- 正しい道: 操作を止める理由（ダイアログ表示中・読み取り専用・入力欄へのフォーカス）は状態の性質であるため、判定関数を 1 つにまとめて `keydown` の先頭で呼び出す（`useToolKeydown` 内で `toolKeyIgnored` と `confirmBlocksToolKey` を呼ぶ。確認中に許可するのは Escape だけ）。下書きの確認ダイアログを持つツール（add / knife / drill / ring-edit）は必ずこの判定を通す。
 - 誤った道の兆候: ツールの `keydown` が Escape のときだけダイアログを確認している（ダイアログの中の `Ctrl+Z` で頂点が減り、`Enter` で形が確定し、［続ける］でも戻らない）。グローバルなイベント振り分けを止めただけで、ツールの window リスナーが受け取っており、ステータス行に「いま使えません」と表示しながら操作が有効になっている。
 - 確かめ方: 状態とキー（Ctrl+Z・Enter・Delete・Backspace）の全組み合わせを確認し、ステータス行の文と実際の結果を突き合わせる。`e2e/inc5-shell.spec.ts`、`src/ui/add/AddToolController.test.tsx`、`src/ui/shell/focus-guard.test.ts`、`src/ui/a11y/modal-registration.test.tsx`。
 
 ### 5.76 器を空へ戻す仕組みを入れたら、押し込む側に「空にされたら押し直す」を持たせる
 - 正しい道: 空にする権限を作ったら埋め直す義務を対で作る。器に「代が変わった」購読口（`subscribeOwner`）を置き、押し込む側は `useOptionBarEpoch` で React の値として読み、押し込みの effect の依存に入れる。中身の購読とは別の口にする（もともと空なら中身の購読は通知されない）。同型: 状態行・通知欄・パンくず。
 - 誤った道の兆候: 道具も点も残っているのに対象欄が「（未選択）」のまま固まり、1.5 秒待っても 1 点追加しても戻らない。「持ち直した側が埋める」案は、中身を知っているのが押し込んだ側だけなので成り立たない。
-- 確かめ方: 器を持ち直させてから、押し込んだ側の状態を一切変えずに中身が戻るか（1 秒後・操作を 1 つ追加した後も）を確認する。`e2e/inc5-shell.spec.ts`、`src/ui/shell/option-bar.test.ts`、`src/ui/map/HandleCapNotice.survey.test.tsx`。
+- 確かめ方: 器を持ち直させてから、値を設定した側の状態を一切変えずに中身が戻るか（1 秒後、および操作を 1 つ追加した後も）を確認する。`e2e/inc5-shell.spec.ts`、`src/ui/shell/option-bar.test.ts`、`src/ui/map/HandleCapNotice.survey.test.tsx`。
 
 ### 5.77 共有の器へ押し込む条件は、自分の state ではなく「店の真実」で決める
 - 正しい道: 押し込みの条件は「自分の `flow` かつ 店がいまこの道具だと言っている」の AND（例 `knifeArmedHoldsBar`）。後片付けは「書いた人」で守る（`setTarget(..., writer)` / `clearTargetIfMine` / `clearChromeIfMine`。考え方は差し込みスロットの token と同じ）。代は押し直しの合図にだけ使う。この組（押し直し・店の真実・書いた人）は一度に入れる。
@@ -197,12 +197,12 @@ paths:
 ### 5.86 「黙って外れる」を直すとき、外す手を消すのではなく、黙るのをやめる
 - 正しい道: 見えない状態（ツールの内部の対象・下書き）は、もう一度押しても外さずに理由を文で表示する（`samePickNotice`）。解除する手段は別に残す（［選択を解除］・Escape による段階的な解除）。画面に状態が出ているもの（マス目・バッジ）はトグルでよい。
 - 誤った道の兆候: 「もう一度押すと解除」が画面のどこにも書かれずに動作する。そのまま次のクリックが「新しい対象」と解釈され、移すつもりだった面が対象から外れる。
-- 確かめ方: 同じ対象を 2 回押して、対象が残ることと理由が画面に出ることを確認する（「1 回で選ばれる」だけでは必ず通る）。`src/ui/reparent/map-pick-drawn.test.tsx`。所属変更の 1 件だけを固定する検査で、トグル全般は確認していない。
+- 確かめ方: 同じ対象を 2 回クリックして、対象が残ることと理由が画面に表示されることを確認する（「1 回で選ばれる」だけでは必ず通る）。`src/ui/reparent/map-pick-drawn.test.tsx`。所属変更の 1 件だけを検証するテストで、トグル全般は確認していない。
 
 ### 5.87 畳んだ節の中へ焦点を置くときは、外側の節から自分で開く ―― 子の effect は親より先に走る
-- 正しい道: 焦点を置く側が祖先の `<details>` を外側まで全部開いてから焦点を置く（`closest('details')` を上へ辿る。`src/ui/property/AnchorList.tsx` の `openWithAncestors`）。親が開く役を持ってもよいが、焦点を置く瞬間の前提にしない。
+- 正しい道: フォーカスを当てる側が、祖先の `<details>` を外側まですべて開いてからフォーカスを当てる（`closest('details')` を上へ辿る。`src/ui/property/AnchorList.tsx` の `openWithAncestors`）。親要素が開く役割を持ってもよいが、フォーカスを当てる時点ではそれを前提にしない。
 - 誤った道の兆候: 「外側は親が開く、内側の焦点は子が置く」と分けて同じ合図で動かす（effect は子が先に実行されるため、畳まれたままの `<details>` に `focus()` しても何も起きず、失敗したことも表に出ない）。単体で開閉と焦点を別々に確認しているため成功する。
-- 確かめ方: 折りたたんだ状態から始めて E2E の `toBeFocused()` を確認する（jsdom は再現しないことがある）。`e2e/inc7-fix-ui.spec.ts`。
+- 確かめ方: 折りたたんだ状態から始めて E2E の `toBeFocused()` を確認する（jsdom では再現しないことがある）。`e2e/inc7-fix-ui.spec.ts`。
 
 ### 5.91 「打ちかけがあるか」を焦点のある欄で判定しない ―― 焦点は押しただけで外れる
 - 正しい道: 欄が入力途中の有無を内容をもとに親側へ通知し（変わったときだけ。`onDirtyChange`）、道具はそれと欄の外の選択（継承先を選び直したか）を合わせて判定する。フォーカスでの判定は残してよいが、それだけに頼らない。
@@ -230,12 +230,12 @@ paths:
 - 確かめ方: 記録を保持する部品をアンマウントして再マウントする単体テスト（`src/ui/property/auto-color-toggle.test.tsx`）と、選択を外す・地物が存在しない年へ移動する →［残す］の E2E テスト（`e2e/inc8e-auto-color-off.spec.ts`）。
 
 ### 5.99 利用者に見える文字列は文言の表から引く ―― ESLint と単体の走査が守る
-- 正しい道: 画面・OS のダイアログ・状態行の文字列は層ごとの表から引く（対象のファイル名は `scripts/ui-text-rule.mjs` の `UI_TEXT_TABLE_FILES`。中核は画面側を参照できないので 1 本にしない）。`○○-strings.ts` / `○○-messages.ts` は何も読み込まない独立の表で、import が循環する箇所に使う。名前や年を埋め込む文は表側を小さな関数にし、数の整形（`String(...)`・`toLocaleString`・`Math.floor`）は呼び出し側に残す。
+- 正しい道: 画面・OS のダイアログ・ステータス行の文字列は層ごとの表から取得する（対象のファイル名は `scripts/ui-text-rule.mjs` の `UI_TEXT_TABLE_FILES`。中核は画面側を参照できないため 1 つにまとめない）。`○○-strings.ts` / `○○-messages.ts` は何も読み込まない独立した表で、import が循環する箇所に使う。名前や年を埋め込む文は表側を小さな関数にし、数値の整形（`String(...)`・`toLocaleString`・`Math.floor`）は呼び出し側に残す。
 - 誤った道の兆候: 部品・処理のファイルに、日本語を含む文字列・テンプレートの部品・JSX の本文、または `aria-label` / `title` / `placeholder` / `alt`（言語を問わず）を直書きする。表どうしの import の循環（型検査で見つからない「初期化前の参照」）。理由の無い `// eslint-disable-next-line no-restricted-syntax`（例外は `-- 理由` 付きで、正規表現の部品・内部の例外文・入力された全角記号の判定など画面に出ない文字だけ）。
 - 確かめ方: `eslint.config.js` の `no-restricted-syntax`（エラー）と `src/ui/shell/ui-text-tables.test.ts`（ソース走査）。文字の範囲・表・除外の一覧は `scripts/ui-text-rule.mjs` の 1 か所だけに書く。用語集の「出さない語」は `FORBIDDEN_TERMS` の理由つき一覧で止める。
 
 ### 5.101 束ねの `.ports` をそのまま渡すと、重なりの検出は空のまま通る
-- 正しい道: 確定は束ねの `startProcess` か `startProcessWithProgress`（どちらも `bindPortsToProposal` が提案の年へ検出を結び直す）と `applyResolutionsWithProgressFor` を通す。前段の検査（世界の外・半周の辺）は、提案を作る `prepareRelease` が行う（`src/domain/editing/edit-flow.ts`、`src/ui/tool-bootstraps.ts` の `createRingEditBootstrap`）。`src/ui/map/mount/hit-test.ts` の編集セッションは、道具ごとの `startProcessFor` で渡す。検出の範囲を絞るなら、変わりうるものの単位で比べる（`src/ui/consistency-overlap-detector.ts` の `introducedOverlapsDetector`。形の変わった面は結果の状態から決める。§5.6 / §5.97）。
+- 正しい道: 確定は束ねの `startProcess` か `startProcessWithProgress`（どちらも `bindPortsToProposal` が提案の年に検出を結び直す）と `applyResolutionsWithProgressFor` を通す。前段の検査（世界の外・半周の辺）は、提案を作る `prepareRelease` が行う（`src/domain/editing/edit-flow.ts`、`src/ui/tool-bootstraps.ts` の `createRingEditBootstrap`）。`src/ui/map/mount/hit-test.ts` の編集セッションは、ツールごとの `startProcessFor` で渡す。検出の範囲を絞るなら、変わりうるものの単位で比べる（`src/ui/consistency-overlap-detector.ts` の `introducedOverlapsDetector`。形の変わった面は結果の状態から決める。§5.6 / §5.97）。
 - 誤った道の兆候: `ports: binding.ports` を確定の入口へ渡す。束ねの `.ports` の `detectSpatial` は空を返す。単体テストも E2E テストも成功したまま、重なる形が記録される（輪郭の道具で 8E まで見逃し、閉じた B84 の根拠にもなった。頂点のドラッグ・面の移動も同じ形で見逃していた＝B98）。「重なりで止まったことが無い」を「止まらなくてよい」と解釈する。
 - 確かめ方: その確定で重なる形を実際に作り、パネルが出ることを E2E テストで確認する。`e2e/inc8e-ring-conflict.spec.ts`（輪郭の道具）、`e2e/inc8e-drag-conflict.spec.ts`（頂点のドラッグ・面の移動・共有頂点・穴と飛び地の頂点）。
 - 検査: 一部だけ。`src/ui` で `ports:` へ束ねの `.ports` をそのまま渡す形と展開して渡す形は、`src/test-support/test-lesson-b94.test.ts` の「§5.101」が失敗する。変数に受けてから渡す形は検出しないので、手動で確認する。
@@ -253,13 +253,13 @@ paths:
 ### 5.111 印を消す変更では、印があったから見えていた選択の持ち越しが、見えないまま残る
 - 正しい道: 「表示を出さない局面」を増やすときは、その表示に対応する状態を「局面を見て持たない」形にし、ストアへ書き込む出口 1 か所で守る（`src/ui/state/store.ts` の `keepVertexRule`。印を描く・つかめる条件と同じ述語 `toolShowsVertexHandles` を読み、持ち替え先の道具だけで決める）。出口で守る前に、その状態を読む側（道具のコントローラ）が実際に使っていないことを検索で確かめる。
 - 誤った道の兆候: 「直前の道具が何だったか」で捨てている。既定の経路でだけ捨て、選択を明示的に渡す経路（`armEditTool`）を素通りしている。「同じ述語だから構造的に起きない」と注記だけある。印があった間は持ち越しが画面に見えていて問題にならず、印を非表示にした途端に、選択中の頂点 1・印 0 となり、Delete で見えない頂点が削除され、Escape に空振りの段が残る状態になった。非表示にした表示を確かめるのに「印が無い」ことだけを確認する検査は、消えていれば必ず通る。
-- 確かめ方: 頂点を掴む道具・道具なしから、持ち替え先の全道具 × 明示の選択あり・なしの総当たりで確認する（`src/ui/state/store.test.ts` の A7）。E2E テストでは状態を持つ道具から経路ごとに抜けて、Delete が別のパネルを出さないことと、Escape の段が増えないことを確認する（`e2e/b114-select-tool.spec.ts`「見えない頂点が残らない」）。
+- 確かめ方: 頂点を掴むツール・ツール未選択の状態から、切り替え先の全ツール × 明示的な選択あり・なしの総当たりで確認する（`src/ui/state/store.test.ts` の A7）。E2E テストでは状態を持つツールから各経路で抜けて、Delete キーで別のパネルが開かないことと、Escape で戻る段階が増えないことを確認する（`e2e/b114-select-tool.spec.ts`「見えない頂点が残らない」）。
 
 ### 5.112 「印を描く」の述語で止めた層に、印ではないものが相乗りしていないか見る
 - 正しい道: 「この道具では印を描かない」と判定条件を変える前に、その条件で描画が止まる層が他に何を描いているかを確認する。同じ条件で制御されているもの（引いている間の輪郭）は別の分岐で残す（`src/ui/map/mount/render.ts` の `buildFeatureMovePreviewPrimitives`）。
 - 誤った道の兆候: `toolShowsVertexHandles` が偽になると `editHandles` は `[]` を返すので、［動かす］で引いている間の輪郭まで消え、離した瞬間に飛んで見える。確定は別の経路なので、離した後の座標を確認する検査は全部成功したまま通る。観測用の項目（`editPreviewActive`）も同じ判定条件を参照していて、一緒に誤った結果になる。
 - 確かめ方: 引いている途中で、描いた線の数（`__E2E__.getPrimitiveCounts().line`）が増えることを確認する（`hasLivePreview` は道具を判定しなくなったので、輪郭が消えても真のままになる）。`e2e/move-tool-and-select-pan.spec.ts`「引いている間は下書きが出て」、`src/ui/map/active-feature-handles.test.ts` の `buildFeatureMovePreviewPrimitives`。
-- 検査: 上記の E2E と単体で、印なしの局面でも移動の下書きの輪郭を描くことを固定する。
+- 検査: 上記の E2E と単体テストで、印なしの局面でも移動の下書きの輪郭を描くことをテストで固定する。
 
 ### 5.126 ファイルの中の文字列を、画像を読み込める CSS の欄へ渡さない
 - 正しい道: ファイルから読み込んだ色は `backgroundColor` に渡す。`backgroundColor` は色しか受け付けない。Content-Security-Policy の `img-src` に `'self'` を入れない。`file:` で開いたページでは、`file://ほかのPC/共有フォルダ` も `'self'` に当たる。

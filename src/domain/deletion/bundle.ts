@@ -11,6 +11,7 @@ import { createAnchorSnapshot } from '../anchor';
 import { createSeriesResolver, withEntrySnapshot, type AnchorEntry } from '../anchor-series';
 import {
   cutDirectDomainWithin, cutDormantDirectDomainRecords, cutOwnedSeries, directDomainIntervalsOf,
+  releaseDirectDomainWithin,
 } from '../affiliation/direct-domain-records';
 import { featurePresence, intersectIntervals, subtractIntervals } from '../affiliation/series-intervals';
 import { dropVacatedAggregates, withAncestors } from '../affiliation/vacated-aggregates';
@@ -272,6 +273,53 @@ function withoutNewlyAppearingDirectDomains(
 }
 
 /**
+ * 記録を切った地物（`parents`）を上位領域とする直轄領のうち、削除の前 `before` は存在していた
+ * のに切った後は存在しない年の記録を、印と所属を外したふつうの最上位の地物にする。
+ * {@link withoutNewlyAppearingDirectDomains} の対である。末端地物の記録が終わる年ちょうどから
+ * 直轄領の記録が始まる形では、記録を切ると直轄領の始まりが上位領域の終わりと合わなくなり、
+ * 読む側は解散と読まなくなる（`hierarchy/existence.ts` の決まり 3 の (c) の後半）ので、
+ * そのまま残すと存在していた面が消えて、どの年にも存在しない記録が残る。削除の前から
+ * 存在しなかった年は変えない（B1518。その年の記録は先に切ってある）。
+ *
+ * 印を外した直轄領を上位領域とする直轄領にも同じことが起きうるので、印を外した直轄領は
+ * `parents` に足して続けて見る。
+ */
+function withDisappearingDirectDomainsReleased(
+  before: readonly FeatureHistory[],
+  after: readonly FeatureHistory[],
+  parents: Set<FeatureId>,
+  calendar: Calendar,
+): readonly FeatureHistory[] {
+  if (parents.size === 0) return after;
+  const was = existenceIndexOf(before, calendar);
+  let out = after;
+  let queue: readonly FeatureId[] = [...parents];
+  while (queue.length > 0) {
+    const now = existenceIndexOf(out, calendar);
+    const releasedChildren = new Set<FeatureId>();
+    for (const parentId of queue) {
+      const childIds = new Set<FeatureId>();
+      for (const { childId, span } of now.pointingAt.get(parentId) ?? []) {
+        if (span.directDomainOf === parentId) childIds.add(childId);
+      }
+      for (const childId of childIds) {
+        const marked = directDomainIntervalsOf(out, childId, parentId, calendar);
+        if (marked.length === 0) continue;
+        const standing = intersectIntervals(marked, existenceIntervals(was, childId), calendar);
+        const disappearing = subtractIntervals(standing, existenceIntervals(now, childId), calendar);
+        if (disappearing.length === 0) continue;
+        const next = releaseDirectDomainWithin(out, childId, disappearing, calendar);
+        if (next !== out) releasedChildren.add(childId);
+        out = next;
+      }
+    }
+    for (const id of releasedChildren) parents.add(id);
+    queue = [...releasedChildren];
+  }
+  return out;
+}
+
+/**
  * `targetId` を全部の年から消した後の系列を組み立てる。どこにも無ければ `null`。
  *
  * 1. 直轄領は、ふつうの面として残す。`targetId` が集約地物でない年の直轄領は存在しなかったので、
@@ -282,10 +330,11 @@ function withoutNewlyAppearingDirectDomains(
  *    （`dropVacatedAggregates`）。一部の年だけ下位領域を失うものは切らない。
  * 4. 消した上位領域を指す所属を外す（`scrubReferencesToVanished`）。
  * 5. 上位領域と一緒に終わったままだった年の記録を切る（{@link withoutEndedRecords}）。切った
- *    地物を上位領域とする直轄領が新しく現れる年も切る
- *    （{@link withoutNewlyAppearingDirectDomains}）。切ると、さらに下の地物や上位領域にも
- *    影響するので、変わらなくなるまで 3 から繰り返す。毎回、記録が短くなるか地物が減るので、
- *    必ず止まる。
+ *    地物を上位領域とする直轄領が新しく現れる年も切り
+ *    （{@link withoutNewlyAppearingDirectDomains}）、逆に存在しなくなる年は印と所属を外して
+ *    ふつうの最上位の地物として残す（{@link withDisappearingDirectDomainsReleased}）。
+ *    切ると、さらに下の地物や上位領域にも影響するので、変わらなくなるまで 3 から繰り返す。
+ *    毎回、記録が短くなるか地物が減るか直轄領の印が減るので、必ず止まる。
  */
 export function deleteFeatureFromHistories(
   histories: readonly FeatureHistory[],
@@ -303,7 +352,9 @@ export function deleteFeatureFromHistories(
   for (let settled = false; !settled;) {
     const endedCut = withoutEndedRecords(live, out, cutParents, calendar);
     for (const id of cutParents) shortened.add(id);
-    const cut = withoutNewlyAppearingDirectDomains(live, endedCut, cutParents, calendar);
+    const cut = withDisappearingDirectDomainsReleased(
+      live, withoutNewlyAppearingDirectDomains(live, endedCut, cutParents, calendar), cutParents, calendar,
+    );
     const vacated = shortened.size === 0
       ? cut
       : dropVacatedAggregates(live, cut, withAncestors(existenceIndexOf(live, calendar), shortened), calendar);

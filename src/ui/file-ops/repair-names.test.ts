@@ -100,7 +100,7 @@ describe('buildRepairNamer', () => {
       detail: 'owner-feature-absent',
     };
     expect(describeInconsistency(inc, namer)).toBe(
-      `${INCONSISTENCY_LABELS[INCONSISTENCY.OrphanHistory]}（対象: 持ち主のない歴史（中の地物: ラヴィエンド・ウィル同君王国、北州、名前のない地物（1000年に作成） ほか 1 件））`,
+      `${INCONSISTENCY_LABELS[INCONSISTENCY.OrphanHistory]}（対象: 対応する地物がない歴史（中の地物: ラヴィエンド・ウィル同君王国、北州、名前のない地物（1000年に作成） ほか 1 件））`,
     );
   });
 

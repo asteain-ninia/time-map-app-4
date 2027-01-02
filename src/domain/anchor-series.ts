@@ -137,7 +137,7 @@ export function createEntryFor(
 }
 
 /**
- * `source` を分けてできた新しい側の記録。中身と終わりの印は `source` から運び、歴史の錨か
+ * `source` を分けてできた新しい側の記録。中身と終わりの印は `source` から引き継ぎ、歴史の錨か
  * 二次錨かは、分けた理由 `reason` で決める。
  */
 export function splitOffEntry(
@@ -151,8 +151,8 @@ export function splitOffEntry(
 }
 
 /**
- * もうある記録 `entry` に、理由 `reason` で書き込んだ後の記録。ユーザーの編集なら歴史の錨にする
- * （二次錨からの昇格）。アプリの都合なら印を変えない。
+ * 既存の記録 `entry` に、理由 `reason` で書き込んだ後の記録。ユーザーの編集なら歴史の錨にする
+ * （二次錨からの昇格）。アプリ側の都合なら印を変えない。
  */
 export function withWriteMark(entry: AnchorEntry, reason: WriteReason): AnchorEntry {
   return isUserWrite(reason) ? withEntrySecondary(entry, false) : entry;
@@ -294,7 +294,7 @@ export function validateSeries(series: AnchorSeries, calendar: Calendar): Valida
     return { ok: false, violations };
   }
 
-  // INV-6: 操作は、id が最初に一致した錨を対象にする。id が重なると、頼んだのと違う錨が変わる。
+  // INV-6: 操作は、id が最初に一致した錨を対象にする。id が重なると、指定したのと違う錨が変わる。
   const firstSeenById = new Map<AnchorId, number>();
   for (let i = 0; i < entries.length; i++) {
     const id = entries[i]!.anchor.id;
@@ -349,7 +349,7 @@ export function normalizeSeries(
   entries: readonly AnchorEntry[],
   calendar: Calendar,
 ): AnchorSeries {
-  // 並べ替えの前に行う。編集した錨は最後に足されるので、後のものが勝つ。
+  // 並べ替えの前に行う。編集した錨は最後に足されるので、後のものが優先される。
   const byId = new Map<AnchorId, AnchorEntry>();
   for (const entry of entries) {
     const earlier = byId.get(entry.anchor.id);
@@ -370,7 +370,7 @@ export function normalizeSeries(
     }
   }
 
-  // 縮める前に落とす。後で落とすと、無くなる錨の開始で、1 つ古い錨が縮んでしまう。
+  // 縮める前に取り除く。後で取り除くと、無くなる錨の開始で、1 つ古い錨が縮んでしまう。
   const valid = deduped.filter(
     (entry) => entry.end === null || compare(entry.start, entry.end, calendar) < 0,
   );
@@ -389,7 +389,7 @@ export function normalizeSeries(
     result.push(end === entry.end ? entry : withEntryEnd(entry, end));
   }
 
-  // 壊れたファイルで、全部の錨が落ちた場合。系列を空にはできないので、最初の錨を残す。
+  // 壊れたファイルで、すべての錨が取り除かれた場合。系列を空にはできないので、最初の錨を残す。
   if (result.length === 0 && deduped.length > 0) {
     const first = deduped[0]!;
     result.push(first.end === null ? first : withEntryEnd(first, null));
@@ -399,9 +399,9 @@ export function normalizeSeries(
 }
 
 /**
- * 同じ id か同じ開始でぶつかった `dropped` の代わりに残す `kept`。`dropped` が歴史の錨なら、
- * `kept` も歴史の錨にする。二次錨と読み違えると、より古い年の編集で書き換わるので、迷う所は
- * 歴史の錨に倒す。
+ * 同じ id か同じ開始で衝突した `dropped` の代わりに残す `kept`。`dropped` が歴史の錨なら、`kept` も
+ * 歴史の錨にする。二次錨と誤判定すると、より古い年の編集で書き換わるため、迷う場合は
+ * 歴史の錨にする。
  */
 function replacing(dropped: AnchorEntry, kept: AnchorEntry): AnchorEntry {
   return dropped.secondary ? kept : withEntrySecondary(kept, false);
@@ -564,7 +564,7 @@ export function createSeriesResolver(
   const entries = series.entries;
   const starts = entries.map((e) => normalize(e.start, calendar));
   const ordered = entries.length >= ORDER_PROOF_MIN_ENTRIES && orderedStarts(starts);
-  // 正規化した開始を覚えるので、配列が書き換わらないように凍結する。
+  // 正規化した開始を保持するため、配列が書き換わらないように凍結する。
   if (entries.length >= ORDER_PROOF_MIN_ENTRIES && !Object.isFrozen(entries)) Object.freeze(entries);
   return (time) => effectiveEntry(entries, starts, time, calendar, ordered);
 }

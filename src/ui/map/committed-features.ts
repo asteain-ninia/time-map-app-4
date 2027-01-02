@@ -85,7 +85,7 @@ function buildAreas(
   const presentationFor: PresentationFor = (shape) => {
     const feature = areaFeaturesById.get(shape.featureId);
     const verdict = filtered === null ? undefined : filtered.displayById.get(shape.featureId);
-    // 表示条件の不透明度。強調が効いているとき、ほかの地物の分はもう下げてある（visibility.ts）。
+    // 表示条件の不透明度。強調が有効なとき、ほかの地物の分はすでに下げてある（visibility.ts）。
     const opacity = drawnOpacity(verdict);
     const style = feature ? areaStyleOf(feature.color, opacity) : FALLBACK_STYLE;
     const selected = shape.featureId === selectedId;
@@ -328,7 +328,7 @@ export function computeCommittedFeatures(
       : [],
   );
   if (selectedId !== null) {
-    // 道筋は根から選んだ地物までの順。描画列の順番とは独立して近さを決める。
+    // 経路は根から選んだ地物までの順。描画対象の一覧の順番とは独立して近さを決める。
     const depth = new Map([...path.ids].map((id, i) => [id, path.ids.size - 1 - i] as const));
     for (const [i, f] of out.entries()) {
       if (f.kind !== 'area') continue;

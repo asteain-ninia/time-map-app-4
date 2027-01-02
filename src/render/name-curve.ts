@@ -11,18 +11,18 @@ const DEGREE = Math.PI / 180;
 const SAMPLES = 72;
 /** 中心線に当てはめる多項式の次数。大きいほど、よく曲がる。 */
 const FIT_DEGREES = [1, 2, 3, 4, 5, 6];
-/** 中心線を直線で近づけてから、弦の長さのこの割合だけふくらませた弧も試す。 */
+/** 中心線を直線で近似してから、弦の長さのこの割合だけふくらませた弧も試す。 */
 const ARC_BULGES = [-0.3, -0.2, -0.1, 0.1, 0.2, 0.3];
 /** 曲線を横へずらす量（土地のいちばん太い所の半分に対する比）。 */
 const SIDE_SHIFTS = [0, -0.25, 0.25];
-/** 字の間の空き（字の大きさに対する比）。きつい曲がりでは、空きが広いほど字がぶつからない。 */
+/** 文字の間隔（文字サイズに対する比）。急なカーブでは、間隔が広いほど文字が重ならない。 */
 const GLYPH_GAPS = [0, 0.13, 0.26, 0.39, 0.52, 0.65];
 const MAX_GLYPH_GAP = 0.8;
 /** 広げられる空きのうち、実際に使う割合。 */
 const GAP_USE = 0.75;
 /** 曲がりの半径の下限（字の大きさに対する比）。 */
 const MIN_BEND_RADIUS = 1.7;
-/** 隣り合う字の箱がぶつからないために見込む、字の箱の幅（字の大きさに対する比）。 */
+/** 隣り合う文字の枠が重ならないように見込む、文字の枠の幅（文字サイズに対する比）。 */
 const GLYPH_BOX = 0.92;
 /** 1 字ずつの傾きの上限。 */
 const MAX_GLYPH_TILT = 95 * DEGREE;
@@ -88,14 +88,14 @@ function solveLinear(matrix: readonly (readonly number[])[], right: readonly num
   return out;
 }
 
-/** チェビシェフ多項式の 0〜count-1 次の値。高い次数でも、当てはめの計算が荒れない。 */
+/** チェビシェフ多項式の 0〜count-1 次の値。高い次数でも、当てはめの計算が不安定にならない。 */
 function chebyshev(t: number, count: number): number[] {
   const out = [1, t];
   for (let i = 2; i < count; i += 1) out.push(2 * t * out[i - 1]! - out[i - 2]!);
   return out.slice(0, count);
 }
 
-/** 中心線を、`degree` 次の多項式でなめらかにした曲線。境から遠い点を重く見る。 */
+/** 中心線を、`degree` 次の多項式で滑らかにした曲線。境界から遠い点ほど重みを大きくする。 */
 function smoothPath(field: LandField, path: readonly PlanePoint[], degree: number): PlanePoint[] {
   const along = [0];
   for (let i = 1; i < path.length; i += 1) {
@@ -285,7 +285,7 @@ class CurveText {
     return { turn: high - low, tilt: sum / (to - from + 1), from, to };
   }
 
-  /** 字の大きさはそのままで、曲線のまん中へ寄せてから、字の間を広げる。 */
+  /** 字の大きさはそのままで、曲線の中央へ寄せてから、字の間隔を広げる。 */
   settle(seat: Seat): void {
     const center = seat.track.length[SAMPLES]! / 2;
     for (const at of seat.track.length) {

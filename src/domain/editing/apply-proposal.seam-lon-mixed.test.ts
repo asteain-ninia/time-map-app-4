@@ -51,7 +51,7 @@ function expectOne(root: DomainProject, years: readonly number[], lat = 10): voi
   }
 }
 
-/** 同じ id の b が、0 年の錨は s0、1200 年の錨は同じ点の bLater（b を引く全部の地物が 1200 年の錨を持つ）。 */
+/** 同じ id の b が、0 年の錨は s0、1200 年の錨は同じ点の bLater（b を参照する全部の地物が 1200 年の錨を持つ）。 */
 function sameIdMixed(s0: 180 | -180, bLater: 180 | -180, northEast: boolean): DomainProject {
   const a = v('a', s0, 0);
   const b = v('b', s0, 10);

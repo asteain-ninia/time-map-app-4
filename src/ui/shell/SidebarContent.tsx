@@ -59,7 +59,7 @@ import type { SidebarProps } from './Sidebar';
 import type { SidebarFocusStore } from './sidebar-focus';
 import type { StatusMessageStore } from './status-message';
 
-/** 見ている年の地物を id で探す関数。呼ばれるたびに、いまの記録から読む。 */
+/** 表示中の年の地物を id で検索する関数。呼び出されるたびに、現在の記録から読む。 */
 function featureLookupOf(
   getRoot: () => DomainProject,
   getTime: () => TimePoint,
@@ -112,7 +112,7 @@ export interface SidebarContentDeps<S> {
   readonly onEditAnchorItems?: (featureId: FeatureId, anchorId: AnchorId) => void;
   /** 面の輪郭を変える口（［反対側にする］［一周の輪郭に変換］）。 */
   readonly onEditOutline?: (featureId: FeatureId, edit: OutlineEdit) => void;
-  /** 右サイドバーから、所属変更を始める・この年で終了する・すべての年から削除する、の口。 */
+  /** 右サイドバーから、所属変更の開始・この年での終了・すべての年からの削除を行うためのコールバック。 */
   readonly onParentPick?: (featureId: FeatureId) => void;
   readonly onParentCreate?: (featureId: FeatureId) => void;
   readonly onParentClear?: (featureId: FeatureId) => void;
@@ -124,7 +124,7 @@ export interface SidebarContentDeps<S> {
   readonly onMoveTime?: MoveTime;
   /** 時間軸の右クリック「この錨の開始年を変える」の要求。 */
   readonly anchorStartEdit?: AnchorStartEditStore;
-  /** 右サイドバーの未確定の変更。記録を変える操作が確認を出せるように、ホストが持って渡す。 */
+  /** 右サイドバーの未確定の変更。記録を変更する操作が確認を表示できるように、ホストが保持して渡す。 */
   readonly draftStatus?: PropertyDraftStatusStore;
   /**
    * 一覧で選んだ地物に、視点を合わせる。行を選んだ後（通史では年も合わせた後）に呼ぶ。
@@ -138,7 +138,7 @@ export interface SidebarContentDeps<S> {
   readonly addDraft?: AddDraftStore;
   /** 右サイドバーの、どの区画を見せるかの口。そのまま {@link SidebarProps} へ渡す。 */
   readonly focusStore?: SidebarFocusStore;
-  /** 一覧での編集が断られたとき、理由をオプションバーとステータスバーに出す口。 */
+  /** 一覧での編集が拒否されたとき、理由をオプションバーとステータスバーに表示するためのコールバック。 */
   readonly onRefusal?: (
     message: string | null,
     actions?: readonly OptionBarAction[],
@@ -358,7 +358,7 @@ function PropertyPanelHost<S>(props: {
   readonly onEditAnchorItems?: (featureId: FeatureId, anchorId: AnchorId) => void;
   /** 面の輪郭を変える口（［反対側にする］［一周の輪郭に変換］）。 */
   readonly onEditOutline?: (featureId: FeatureId, edit: OutlineEdit) => void;
-  /** 右サイドバーから、所属変更を始める・この年で終了する・すべての年から削除する、の口。 */
+  /** 右サイドバーから、所属変更の開始・この年での終了・すべての年からの削除を行うためのコールバック。 */
   readonly onParentPick?: (featureId: FeatureId) => void;
   readonly onParentCreate?: (featureId: FeatureId) => void;
   readonly onParentClear?: (featureId: FeatureId) => void;
@@ -397,8 +397,8 @@ function PropertyPanelHost<S>(props: {
   // `undefined` を返し、行を出さない。
   const resolveAreaKm2 = useCallback((featureId: FeatureId): number | undefined => {
     return featureAreaKm2At(getRoot(), getTime(), featureId, createGeoParams(equatorLengthKm, flattening));
-    // 面積が変わる材料。`domain` と `currentTime` は、作り直すきっかけにだけ使う。中では、
-    // いまの値を `getRoot` と `getTime` で読む。
+    // 面積の計算に使う値。`domain` と `currentTime` は、作り直す契機としてのみ使う。処理内では、
+    // 現在の値を `getRoot` と `getTime` で読む。
   }, [getRoot, getTime, equatorLengthKm, flattening, domain, currentTime]);
 
   /**

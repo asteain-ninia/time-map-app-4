@@ -759,7 +759,7 @@ it('B368 — 操作年に終わっていても、別の体の効く年に重な�
   expect(current.leftover).toBe(LEFTOVER.TJunction);
   expect(current.histories).toBe(hs);
   expect(seamRows(hs)).toEqual(['t-junction:E,N@1000']);
-  // 終了した記録を無視した選択を模擬: その結果にGを戻すと、過去の同じidの体が食い違う。
+  // 終了した記録を無視した選択を模擬: その結果に G を戻すと、より古い年の同じ id の本体が食い違う。
   const unblocked = insertCollinearVertex([eh,nh],SHARED,[M],Y(2000),CAL);
   expect(unblocked.leftover).toBe(LEFTOVER.None);
   expect(seamRows(unblocked.histories)).toEqual([]);

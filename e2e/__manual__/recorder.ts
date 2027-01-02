@@ -109,7 +109,7 @@ export const FORBIDDEN_IN_ACT: ReadonlySet<string> = new Set([
   'screencast',
 ]);
 
-/** 見張りつきの写しを作る。ロケータを返す呼び出しは、返ったロケータも見張る。 */
+/** 監視つきの写しを作る。ロケータを返す呼び出しは、返されたロケータも監視する。 */
 function guarded<T extends object>(target: T, label: string): T {
   return new Proxy(target, {
     get(obj, prop) {
@@ -227,7 +227,7 @@ export interface ScenarioContext {
   mark(label: string): void;
 }
 
-/** 動画の記録の、操作 1 つぶん。`seconds` は録画の頭からの秒（操作を始めた時刻。0.1 秒刻み）。 */
+/** 動画の記録のうち、操作 1 つ分。`seconds` は録画開始からの秒数（操作を始めた時刻。0.1 秒刻み）。 */
 export interface RecordedOperation {
   readonly seconds: number;
   readonly op: 'glide' | 'click' | 'drag' | 'type' | 'press' | 'scroll' | 'mark';
@@ -281,7 +281,7 @@ export function makeScenarioWorkDir(): string {
   return mkdtempSync(join(root, 'gimoza-manual-'));
 }
 
-/** 録画の 1 回ぶんの一時の置き場。起動の前に作り、終わったら置き場ごと消す。 */
+/** 録画 1 回分の一時ディレクトリ。起動の前に作成し、終わったらディレクトリごと削除する。 */
 export interface ScenarioFiles {
   /** 一時の置き場（作業コピーの外。{@link manualWorkRoot} の下）。見本のファイルもここに作る。 */
   readonly workDir: string;
@@ -341,7 +341,7 @@ export function recordScenario(name: string, scenario: Scenario): void {
         const seconds = Math.round((Date.now() - startedAt) / 100) / 10;
         operations.push(label === undefined ? { seconds, op } : { seconds, op, label });
       });
-      // 録画の最初のコマから輪が見えるよう、地図の真ん中に置いてから始める。
+      // 録画の最初のコマから輪が見えるよう、地図の中央に表示してから始める。
       const map = await page.getByTestId('map-input-layer').boundingBox();
       if (map !== null) await jump(page, { x: map.x + map.width / 2, y: map.y + map.height / 2 });
       const recordedAt = new Date();
@@ -357,7 +357,7 @@ export function recordScenario(name: string, scenario: Scenario): void {
         await page.screencast.stop();
       }
       await scenario.verify(page, files);
-      // ここまで全部通ったときだけ書き出す（静止画も一時の置き場で作ってから写す）。
+      // ここまですべて通ったときだけ書き出す（静止画も一時ディレクトリで作成してからコピーする）。
       const workStills = join(work, 'stills');
       if (process.env['MANUAL_STILLS'] === '1') writeStills(recorded, workStills);
       mkdirSync(MANUAL_VIDEO_DIR, { recursive: true });
@@ -495,7 +495,8 @@ function contextFor(page: Page, log: (op: RecordedOperation['op'], label: string
       await page.mouse.click(at.x, at.y);
       await page.keyboard.press('ControlOrMeta+a');
       await page.keyboard.type(text, { delay: options?.delayMs ?? PACE.typeDelayMs });
-      // 押した所が欄でなかった（欄が巻く欄の外に隠れていた）ときに、ここで気づく。
+      // クリックした位置が入力欄でなかった（欄がスクロール領域の外に隠れていた）ときに、ここで
+      // 検出する。
       await expect(field, '打った文字が欄に入ったか（欄が隠れていれば ctx.scrollUntilVisible で先に見せる）').toHaveValue(text);
       await page.waitForTimeout(PACE.afterMs);
     },

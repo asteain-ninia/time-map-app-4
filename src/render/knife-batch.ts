@@ -61,7 +61,7 @@ export interface KnifeStyle {
   /** 引き継ぎ先を選ぶ画面で行き先を選んでいる島の輪郭。 */
   readonly shownIslandStroke: string;
   readonly shownIslandStrokeWidthPx: number;
-  /** 番号札の文字サイズ（画面座標で固定）。板の下見と同じ番号を地図上にも表示する。 */
+  /** 番号札の文字サイズ（画面座標で固定）。パネルのプレビューと同じ番号を地図上にも表示する。 */
   readonly tagFontPx: number;
   readonly tagFill: string;
   readonly tagHalo: string;
@@ -209,8 +209,8 @@ const drawnShape = (side: SplitSide): TargetShape =>
   side.world === undefined ? confirmedArea(side) : { world: side.world, range: oneTurnRings(side.world) };
 
 /**
- * 分けた後の片を色分けし、番号を付ける。番号とその位置は、パネルの下見と同じ
- * `summarizePieces` から取る。
+ * 分けた後の片を色分けし、番号を付ける。番号とその位置は、パネルのプレビューと同じ
+ * `summarizePieces` から取得する。
  */
 function piecePreviewPrimitives(
   result: SplitResult,

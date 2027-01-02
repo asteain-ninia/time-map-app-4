@@ -41,7 +41,7 @@ export interface UseShortcutsOptions {
   /** 止めている間に押したショートカットを伝える口。実行はしない。 */
   readonly onSuspendedRefusal?: (id: CommandId, stroke: ToolKeyStroke) => void;
   /**
-   * スライダーが止めたショートカットを伝える口。ほかの理由
+   * スライダーが無効化したショートカットを通知するコールバック。ほかの理由
    * （{@link UseShortcutsOptions.onSuspendedRefusal}）があれば、そちらを優先する。
    */
   readonly onSliderRefusal?: (id: CommandId, stroke: ToolKeyStroke) => void;

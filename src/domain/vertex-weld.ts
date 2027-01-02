@@ -58,7 +58,7 @@ interface OriginalRing {
   readonly byPoint: ReadonlyMap<string, ReadonlyMap<number, Vertex>>;
 }
 
-/** 両端の頂点から、元の輪を引けるようにする。両端とも -180 度で記録されていることがある。 */
+/** 両端の頂点から、元の輪を参照できるようにする。両端とも -180 度で記録されていることがある。 */
 export function endsOf(shape: Shape, store: ReadonlyMap<VertexId, Vertex>): RingEnds {
   const ends = new Map<VertexId, OriginalRing>();
   shape.rings.forEach((ring) => {

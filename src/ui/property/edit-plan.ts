@@ -85,9 +85,9 @@ export interface EditPlanInput {
    */
   readonly featureAbsence?: AbsenceKind;
   readonly calendar: Calendar;
-  /** 新しい錨を作るときに増える量の材料。無ければ概算を出さない（数字を捏造しない）。 */
+  /** 新しい歴史の錨を作るときに増える量を算出するための情報。なければ概算を表示しない（数字を捏造しない）。 */
   readonly snapshotSize?: AnchorSnapshotSize | null;
-  /** 「閲覧のみ」か。真なら `badgeNote` は、保存する所ではなく、表示している歴史の錨を言う。 */
+  /** 「閲覧のみ」か。真なら `badgeNote` は、保存先ではなく、表示している歴史の錨を示す。 */
   readonly viewOnly?: boolean;
 }
 
@@ -170,7 +170,7 @@ export function saveEffectOf(
   };
 }
 
-/** 「閲覧のみ」のときのバッジの右。その時点に効いている歴史の錨の開始年を言う。 */
+/** 「閲覧のみ」のときのバッジの右側。その時点に有効な歴史の錨の開始年を示す。 */
 function viewingNote(series: AnchorSeries | null, at: TimePoint, calendar: Calendar): string {
   const shown = series === null ? null : resolveAt(series, at, calendar);
   return EDIT_PLAN_STRINGS.noteViewing(

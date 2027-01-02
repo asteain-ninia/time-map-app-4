@@ -148,7 +148,7 @@ describe('equirectangularDistanceKm', () => {
   });
   it('a diagonal line is the arc length of the map line, ≥ the great circle', () => {
     // 緯度が一定の割合で変わる線 φ = φ₁ + Δφ·t の長さ ∫ R·√((cosφ·Δλ)² + Δφ²) dt を、
-    // 細かい台形則（2 万分割）で独立に出して比べる。
+    // 細かい台形則（2 万分割）で独立に計算して比較する。
     const a = c(-40, 10);
     const b = c(70, 65);
     const n = 20000;
@@ -234,7 +234,7 @@ describe('ringAreaKm2', () => {
     expectRelClose(ringAreaKm2(rotated, EARTH), ringAreaKm2(ring, EARTH), 1e-12);
   });
   it('a slanted edge encloses the exact map region (split along the slant adds up)', () => {
-    // 斜めの辺を共有する 2 つの三角の和は、元の四角と同じ（地図の上の領域で足し引きできる）。
+    // 斜めの辺を共有する 2 つの三角形の和は、元の四角形と同じ（地図上の領域で足し引きできる）。
     const whole = ringAreaKm2([c(0, 10), c(40, 10), c(40, 70), c(0, 70)], EARTH);
     const lower = ringAreaKm2([c(0, 10), c(40, 10), c(40, 70)], EARTH);
     const upper = ringAreaKm2([c(0, 10), c(40, 70), c(0, 70)], EARTH);

@@ -38,7 +38,7 @@ export function featureBoundsAt(
 }
 
 /**
- * 解決済みの地物の片ごとの範囲。{@link allFeaturesBoundsAt} が一覧を 1 回だけ走査するために
+ * 解決済みの地物の各部分の範囲。{@link allFeaturesBoundsAt} が一覧を 1 回だけ走査するために
  * 分けてある。
  */
 function boundsPartsOfFeature(

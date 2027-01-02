@@ -132,7 +132,7 @@ function includesTime(times: readonly TimePoint[], t: TimePoint, calendar: Calen
 interface ChildrenAt {
   readonly features: readonly Feature[];
   readonly store: VertexStore;
-  /** 階層の森が数える直接の子（親がその年に居るときだけ。直轄領を作るときに引く並び）。 */
+  /** 階層の森が数える直接の子（親がその年に存在するときだけ。直轄領を作るときに参照する一覧）。 */
   readonly childIds: readonly FeatureId[];
   /** `targetId` を上位領域に指定している地物があるか。親がその年に存在しなくても数える。 */
   readonly hasDeclaredChild: boolean;
@@ -145,7 +145,7 @@ function directChildrenAt(
   atTime: TimePoint,
   calendar: Calendar,
 ): ChildrenAt {
-  // 作り替える前の末端地物の下に置いた直轄領も、作り替えの材料として読む。
+  // 作り替える前の末端地物の下に置いた直轄領も、作り替えの入力として読み込む。
   const state = effectiveStateAt(project, atTime, calendar);
   const features =
     excludeId === undefined ? state.features : state.features.filter((f) => f.id !== excludeId);
@@ -214,7 +214,7 @@ interface LeafPromotion {
   readonly promoted: Feature;
 }
 
-/** 作り替える前の、ある年の土地（元の形 ∪ 子の和）と、その年で断るときの答え。 */
+/** 作り替える前の、ある年の土地（元の形 ∪ 子の和）と、その年で拒否するときの結果。 */
 interface LandBefore<P extends HistoriesHolder> {
   readonly at: TimePoint;
   readonly land: FeatureLand;
@@ -305,7 +305,7 @@ function recordInEffectAt(
   return found;
 }
 
-/** 予告の名前を、作り替えのときと同じ区間の型で読む。形の計算は繰り返さない。 */
+/** 予告の名前を、作り替えのときと同じ区間の型で取得する。形の計算は繰り返さない。 */
 export function directDomainTemplateAt(
   history: FeatureHistory | undefined, ddId: FeatureId, targetId: FeatureId,
   time: TimePoint, calendar: Calendar,
@@ -343,7 +343,7 @@ export interface MaterializeOverTimeOptions {
    * 上位領域の直轄領を選んでしまう。
    */
   readonly reuseDirectDomainId?: FeatureId;
-  /** この年より前に始まる歴史の錨には触らない。所属変更の確定が、確定の年を渡す。 */
+  /** この年より古い年に始まる歴史の錨は変更しない。所属変更を確定するときに、確定の年を渡す。 */
   readonly notBefore?: TimePoint;
   /**
    * この区間に重なる歴史の錨だけを作り替える。存続期間の編集が、新しく「下位領域を持つ末端」
@@ -392,7 +392,7 @@ export interface DirectDomainOverTimeFailure {
   readonly contact?: MidEdgeContact;
 }
 
-/** 本体が今回作る名前の区間。指定が無いときは、新しく書く名前の全区間。保存する記録には入れない。 */
+/** 本体が今回作る名前の区間。指定が無いときは、新しく書き込む名前の全区間。保存する記録には入れない。 */
 export interface GeneratedDirectDomainNamePeriod extends TimeInterval {
   readonly ownerId: FeatureId;
   readonly directDomainId: FeatureId;
@@ -460,7 +460,7 @@ export function tryMaterializeDirectDomainOverTime<P extends HistoriesHolder>(
       : options.reuseExistingDirectDomain === true
         ? directDomainToReuse(input.histories, targetId, NO_FEATURE_IDS)
         : undefined;
-  // 使い回す直轄領がどの年に居ても（古い区間の続きとして）、子には数えない。作り直す。
+  // 使い回す直轄領がどの年に存在しても（古い区間の続きとして）、子には数えない。作り直す。
   const reusedId = existing?.featureId;
   // 使い回す直轄領の、区間を抜く前の系列。
   const recordSource =
@@ -611,8 +611,8 @@ export function tryMaterializeDirectDomainOverTime<P extends HistoriesHolder>(
           const template = templateAt(atTime);
           const source = template ?? result.directDomain;
           const given = namedFrom !== undefined && takesGivenName(atTime);
-          // 今回の名前を実際に使う小区間を、本体の判断からそのまま伝える。名前に指定が無ければ
-          // 元の記録や上位領域から名前を決めて新しく書く区間を伝える。
+          // 今回の名前を実際に使う小区間を、本体の判断からそのまま伝える。名前に指定が無ければ、
+          // 元の記録や上位領域から名前を決めて新しく書き込む区間を伝える。
           if (namedFrom === undefined || given) {
             namePeriods.push({ ownerId: targetId, directDomainId: ddId, start: atTime, end: subEnd });
           }
@@ -671,7 +671,8 @@ export function tryMaterializeDirectDomainOverTime<P extends HistoriesHolder>(
 
   const existingIndex = reusedId === undefined ? -1 : histories.findIndex((h) => h.featureId === ddId);
   if (intervals.length > 0 || existingIndex >= 0) {
-    // 直轄領は自分の系列（所属変更の作った地物と同じ）。作り替えた区間ごとに 1 本の錨。
+    // 直轄領は独自の系列を持つ（所属変更で作られた地物と同じ）。作り替えた区間ごとに 1 本の
+    // 歴史の錨。
     const sorted = [...intervals].sort((a, b) => compare(a.start, b.start, calendar));
     // 作り替えたすべての区間を、古い履歴から先に取り除く。古い区間の続きが、新しい区間の中に
     // 残らないようにするため。

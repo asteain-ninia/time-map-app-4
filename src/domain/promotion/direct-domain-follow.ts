@@ -200,7 +200,8 @@ function syncSeries(
     }
     pieces.forEach((piece, k) => {
       const next = piece.feature;
-      // 書かれた終わりは最後の片が持つ（前の片は次の片の始まりで区切られる）。
+      // 記録された終わりは最後の分割片が持つ（それより手前の分割片は次の分割片の始まりで
+      // 区切られる）。
       const pieceEnd = k === pieces.length - 1 ? entry.end : null;
       if (k === 0 && next === own && pieceEnd === entry.end) {
         out.push(entry);

@@ -559,7 +559,7 @@ describe('ReparentOptionsDialog — 親がより新しい年に居なくなる�
         parentAbsenceNotice: (id, ids) => parentAbsenceNotice(root.histories, id, '上位の国', at, ids, cal),
       });
       const text = screen.getByTestId('reparent-preview').textContent;
-      expect(text).toContain('1500年6月17日も所属先にこの上位領域を指定している地物は最上位になります');
+      expect(text).toContain('1500年6月17日もこの上位領域を所属先に指定している地物は最上位になります');
       expect(text).toContain('1600年6月18日に上位領域が再び存在するため');
       const cancel = screen.getByTestId('reparent-options-cancel');
       fireEvent.click(cancel);

@@ -18,7 +18,7 @@ import type { Vertex } from '../vertex';
 import * as rewrite from './rewrite-breaks';
 import { LEFTOVER, insertCollinearVertex } from './shape-neutral-vertex';
 
-// 名前付きの既存公開口だけを数える。永続化の他の口を名前空間で取り込まない。
+// 既存の名前付きエクスポートだけを数える。永続化の他のエクスポートを名前空間で取り込まない。
 vi.mock('../persistence/consistency-seams', async (load) => {
   const actual = await load<typeof import('../persistence/consistency-seams')>();
   return { ...actual, tJunctionSlices: vi.fn(actual.tJunctionSlices) };
@@ -111,8 +111,8 @@ describe('B1215: 4,000角×10錨の境界・調査回数',()=>{
     expect(result.overlap).toBe(0);
     expect(result.nearHistories).toBe(4); // 前後とも近い2面。遠い面を足しても増やさない。
     expect(result.slices).toBe(12);
-    // #688: 同じ地物の歴史の錨が持つ同じ辺・頂点は1度だけ近接判定する。
-    // ただし変更された辺・頂点と異なる年は保つ。候補、通過、直線の照合を別々に守る。
+    // #688: 同じ地物の歴史の錨が持つ同じ辺・頂点は1度だけ近接判定する。ただし変更された辺・頂点と
+    // 異なる年は保つ。候補、通過、直線の照合を別々に検証する。
     expect(result.edges).toBeGreaterThan(0);
     expect(result.edges).toBeLessThanOrEqual(16014);
     expect(result.points).toBeGreaterThan(0);
@@ -123,8 +123,9 @@ describe('B1215: 4,000角×10錨の境界・調査回数',()=>{
     expect(result.pointAccepted).toBeLessThanOrEqual(10);
     expect(result.mid).toBeGreaterThan(0);
     expect(result.mid).toBeLessThanOrEqual(81);
-    // 遠い面は全10錨の外接矩形だけを一度ずつ用意する。追加1面あたり 4,003頂点×10錨。
-    // 近い面は最初の錨で範囲に掛かるので、その基準費用と混ぜて倍数だけで上限を決めない。
+    // 遠い面は全10個の歴史の錨の外接矩形だけを1度ずつ用意する。追加1面あたり 4,003頂点×10個の
+    // 歴史の錨。近い面は最初の歴史の錨で範囲に掛かるので、その基準費用と混ぜて倍数だけで上限を
+    // 決めない。
     expect(result.boxes).toBeLessThanOrEqual(8066 + (all.length - 2) * 40030);
     expect(result.reads).toBeLessThanOrEqual(398 + (all.length - 2) * 20);
   });

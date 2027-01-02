@@ -445,7 +445,8 @@ describe('seed=1004 — undo identity + selection validity (fast-check)', () => 
             store: { byId: new Map(before.store.byId) },
           };
           const next = cmd.t === 'split' ? applySplit(world, cmd) : applyMerge(world, cmd);
-          // 操作が前の world を変えると undo の写しが壊れるので、変えていないことを見る。
+          // 操作が前の world を変更すると undo 用のコピーが壊れるため、変更されていないことを
+          // 確認する。
           expect(worldsIdentical(before, beforeCopy)).toBe(true);
           if (next !== world) stack.push(beforeCopy);
           world = next;
@@ -788,9 +789,9 @@ describe('seed=21001 — merge parentCreate / parentExisting build a valid fores
     );
   });
 
-  // LeafOnly 結合で親を指定しても、集約の直接の子が結果の葉になり（派生集約 = 子の和）、
-  // U14 の保存→読込（serialize → parse → deserialize → projectsEqual）で親が子なしに
-  // 戻らないこと。parentCreate / parentExisting の両方で見る。
+  // LeafOnly 結合で親を指定しても、集約の直接の子が結果の葉になり（派生集約 = 子の和）、U14 の保存
+  // →読込（serialize → parse → deserialize → projectsEqual）で親が子なしに戻らないこと。
+  // parentCreate / parentExisting の両方で確認する。
   it('regression: LeafOnly merge under a parent keeps direct children synced + persistence round-trips the non-empty parent', () => {
     const buildSplitProducts = () => {
       const params = makeParams(20, 20, { leftHole: false, enclave: false, rightHole: false });
@@ -931,8 +932,8 @@ describe('seed=21002 — multi-leaf merge (3..5 targets) builds one valid 飛び
     fc.assert(
       fc.property(
         fc.integer({ min: 3, max: 5 }),
-        // w を小さくし、5 箱と隙間（最大 124°）が ±180° の継ぎ目から離れた帯に収まるようにする。
-        // 継ぎ目は専用の検査が見る。ここは多片の和の蓄積を見る。
+        // w を小さくし、5 つの箱と隙間（最大 124°）が ±180° の継ぎ目から離れた範囲に
+        // 収まるようにする。継ぎ目は専用のテストで確認する。ここでは複数片の和の蓄積を確認する。
         fc.double({ min: 8, max: 20, noNaN: true }),
         fc.double({ min: 8, max: 20, noNaN: true }),
         (n, w, h) => {
@@ -1494,7 +1495,7 @@ describe('seed=21003 — zig-zag (W) open cut: >2 boundary transits stay valid +
             createCoordinate(w * 0.8, yTop),
           ]);
           const res = checkSplittable(feature, store, line);
-          // 番人で受け付けない場合もある。受け付けたら不変条件が成り立つこと。
+          // ガード条件で受け付けない場合もある。受け付けたら不変条件が成り立つこと。
           if (res.status !== SPLIT_CHECK_STATUS.Splittable) return;
 
           // HB3-5/19: 4 回横切る W は 2 辺でなく 3 片になり、合計面積が保たれる。
@@ -1756,7 +1757,7 @@ describe('seed=21004 — precondition is a hard guard (metamorphic: drop the rel
       fc.property(dim, dim, (w, h) => {
         const b = box(0, w, 0, h);
         const verts = b.ids.map((id, k) => createVertex(id, b.coords[k]!));
-        // 関係を外した後に合法に結合できるよう、離れた 2 つ目の箱を用意する。
+        // 関係を外した後に有効に結合できるよう、離れた 2 つ目の箱を用意する。
         const b2 = box(w + 20, w + 20 + w, 0, h);
         const verts2 = b2.ids.map((id, k) => createVertex(id, b2.coords[k]!));
         const store = createVertexStore([...verts, ...verts2]);

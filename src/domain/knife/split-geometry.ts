@@ -1323,7 +1323,7 @@ export function checkDirectSplit(
   let outlines: readonly DividedOutline[] | undefined;
   let cutArea = targetMp;
   if (chords.length >= 1) {
-    // 切片が 1 本なら、線の両端が面の外にあることも要る。穴の中は、面の外とみなす。
+    // 切片が 1 本なら、線の両端が面の外にあることも必要である。穴の中は、面の外とみなす。
     if (chords.length === 1 && !linePiercesFace(chordsByTurn[0]!.turn, turns, targetMp)) {
       return rejection(SPLIT_REJECT.DoesNotPierce);
     }
@@ -1734,8 +1734,8 @@ function edgeUses(pieces: readonly WorldArea[]): ReadonlyMap<string, { readonly 
 }
 
 /**
- * 目盛りの点 `p` が、辺 a→b の上の点を丸めたものか（辺が、`p` を中心とする 1 目盛りの升を
- * 通るか）。
+ * 目盛りの点 `p` が、辺 a→b の上の点を丸めたものかどうかを判定する（辺が `p` を中心とする 1
+ * 目盛りの正方形を通るか）。
  */
 function roundedFromLine(p: WorldCoordinate, a: WorldCoordinate, b: WorldCoordinate): boolean {
   const from = (q: WorldCoordinate): readonly [bigint, bigint] => [BigInt(toCell(q.lon) - toCell(a.lon)), BigInt(toCell(q.lat) - toCell(a.lat))];

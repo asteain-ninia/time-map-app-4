@@ -61,7 +61,7 @@ export interface RepairRow {
 export interface RepairRowContext {
   readonly project: DomainProject;
   readonly calendar: Calendar;
-  /** 1 回目に選んだ方法。もう一度出すときに、解消しなかった行の既定に戻さないために使う。 */
+  /** 1 回目に選んだ方法。もう一度表示するときに、解消しなかった行を既定値に戻さないために使う。 */
   readonly tried?: readonly TriedRepair[] | undefined;
 }
 
@@ -359,7 +359,7 @@ export type RepairApplyResult =
   | {
       readonly outcome: typeof REPAIR_OUTCOME.Applied;
       readonly project: DomainProject;
-      /** 直した行の数。「そのまま残す」の行と、先の行で解消して当てなかった行は数えない。 */
+      /** 直した行の数。「そのまま残す」の行と、先の行で解消して適用しなかった行は数えない。 */
       readonly repairedRows: number;
       /** 修復で捨てた記録の件数。0 なら、何も捨てていない。 */
       readonly discardedRecords: number;

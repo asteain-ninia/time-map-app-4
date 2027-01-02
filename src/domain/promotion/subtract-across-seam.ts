@@ -62,8 +62,8 @@ export type SubtractAcrossSeamResult =
   | {
       readonly kind: 'rejected';
       /**
-       * `diff`: 集合演算が失敗した。`add-up`: 面 = 差分 + 共通部分 が合わない。`long-edge`:
-       * 点を戻しても、経度 180 度以上の辺が残った。
+       * `diff`: 集合演算が失敗した。`add-up`: 面 = 差分 + 共通部分 が合わない。`long-edge`: 点を
+       * 戻しても、経度 180 度以上の辺が残った。
        */
       readonly stage: 'diff' | 'add-up' | 'long-edge';
     };

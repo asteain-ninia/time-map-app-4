@@ -1,4 +1,5 @@
-// 「頂点を既存の頂点へ吸着させる」確定の検査（`apply-proposal.snap-*.test.ts`）が使う材料と、結果の読み方。
+// 「頂点を既存の頂点へ吸着させる」確定の検査（`apply-proposal.snap-*.test.ts`）が使うデータと、結果の読み
+// 方。
 
 import { resolveAt } from '../anchor-series';
 import { createBasicAttributes, createColorInfo, pointLineColorOf } from '../attributes';
@@ -53,7 +54,7 @@ export function add(root: DomainProject, year: number, piece: Piece): DomainProj
   );
 }
 
-/** 記録の形（履歴ごとの錨の開始・終わり・id、地物が引く id の並び、頂点の体）。比べるための写し。 */
+/** 記録の構造（履歴ごとの歴史の錨の開始年・終了年・id、地物が参照する id の並び、頂点のデータ）。比較用の写し。 */
 export function recordOf(root: DomainProject) {
   return [...root.histories]
     .sort((a, b) => String(a.featureId).localeCompare(String(b.featureId)))

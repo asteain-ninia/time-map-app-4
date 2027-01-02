@@ -250,8 +250,8 @@ interface PreviewFrame {
 }
 
 /**
- * 直前に作った枠。小さい地図と細い重なりの説明が同じ形から続けて作るので、形ごとに 1 つ覚えて
- * おく。経度をそろえて範囲を測るのに、頂点の数に比例する時間が掛かる。
+ * 直前に作った枠。小さい地図と細い重なりの説明が同じ形から続けて作成するため、形ごとに 1 つ
+ * 保持しておく。経度をそろえて範囲を測る処理は、頂点数に比例する時間がかかる。
  */
 const lastFrames = new WeakMap<ConflictShapes, {
   readonly conflict: Conflict;
@@ -280,8 +280,8 @@ function previewFrame(conflict: Conflict, shapes: ConflictShapes, viewport: View
 }
 
 /**
- * 小さい地図で見えない細さの重なりなら、その片。世界を一周する輪がある組は、輪の種類ごとに
- * 測り方が違うので扱わない。
+ * 小さい地図で見えない細さの重なりなら、その部分。世界を一周する輪がある組は、輪の種類ごとに測り
+ * 方が違うので扱わない。
  */
 function thinPiecesOf(conflict: Conflict, shapes: ConflictShapes, camera: Camera): readonly ThinPiece[] | null {
   if (shapes.aWorld !== undefined || shapes.bWorld !== undefined) return null;

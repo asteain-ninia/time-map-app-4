@@ -39,8 +39,8 @@ import {
 } from './strings';
 
 /**
- * 数の欄の文字を数にする。空は NaN にする。`Number('')` は 0 なので、そのままだと、空にした欄が
- * 黙って 0 になる。
+ * 数値欄の文字列を数値に変換する。空文字は NaN にする。`Number('')` は 0 なので、そのままだと
+ * 空にした欄が黙って 0 になる。
  */
 function numberFromInput(raw: string): number {
   return raw.trim() === '' ? Number.NaN : Number(raw);
@@ -84,14 +84,14 @@ export interface SettingsDialogProps {
    * `readAppPrefs`・`writeAppPrefs`・`countBackups`。無ければ、読めないと案内する。
    */
   readonly backupPort?: BackupSettingsPort | undefined;
-  /** 変えたのに［保存］していない値があることを、終了の確認へ知らせる口。 */
+  /** 変更したのに［保存］していない値があることを、終了の確認へ通知する先。 */
   readonly draftStatus?: Pick<SettingsDraftStatusStore, 'set'> | undefined;
   /**
    * 保存すると今の年が範囲の外になり、ツールの描きかけを捨てることになるか。真なら、
    * 保存の前に確認する。渡さなければ確認しない。
    */
   readonly drawingLostBySaving?: ((next: ProjectSettings) => boolean) | undefined;
-  /** 設定の上に重ねる確認（世代の数を減らす確認）が出ているかを名乗る口。 */
+  /** 設定画面の上に重ねる確認（世代の数を減らす確認）が開いているかを通知するコールバック。 */
   readonly onConfirmModalChange?: ((open: boolean) => void) | undefined;
 }
 
@@ -136,7 +136,7 @@ export function SettingsDialog(props: SettingsDialogProps): JSX.Element {
     readonly revision: typeof revision;
   } | null>(null);
   const [propertyConsentNotice, setPropertyConsentNotice] = useState<string | null>(null);
-  // ツールの描きかけを捨ててよいかを確認しているか。右サイドバーの入力の確認より先に聞く。
+  // ツールの描きかけを捨ててよいかを確認しているか。右サイドバーの入力の確認より先に確認する。
   const [drawingConsent, setDrawingConsent] = useState(false);
   const keepDrawingRef = useRef<HTMLButtonElement>(null);
   const consentOpen = propertyConsent !== null || drawingConsent;
@@ -213,7 +213,7 @@ export function SettingsDialog(props: SettingsDialogProps): JSX.Element {
     onClose();
   };
 
-  /** 「世代が消える」確認で「この数にする」。［保存］から来たなら、書けたら閉じる。 */
+  /** 「世代が消える」確認で「この数にする」を選んだときの処理。［保存］から開いた場合は、保存できたら閉じる。 */
   const confirmShrink = useCallback(async () => {
     const outcome = await backup.apply({ confirmShrink: true });
     if (outcome === 'applied' && closeAfterShrink) onClose();
@@ -445,7 +445,7 @@ function ProjectTab(props: {
     set(key as never, numberFromInput(raw) as never);
   };
 
-  // このタブの部品は、全部これで押せるかを決める。部品ごとに条件を書くと、抜けが出る。
+  // このタブの各部品が操作できるかは、すべてこの値で決める。部品ごとに条件を書くと漏れが出る。
   const readOnly = !canEdit;
 
   return (

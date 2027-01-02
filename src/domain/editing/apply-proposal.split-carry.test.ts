@@ -135,7 +135,7 @@ function tJunctions(root: DomainProject, year: number): string[] {
   return out;
 }
 
-/** 同じ座標の頂点を、地物ごとに別の id で引いている所（id での共有が切れている所）を挙げる。 */
+/** 同じ座標の頂点を、地物ごとに別の id で参照している所（id での共有が切れている所）を挙げる。 */
 function idSplits(root: DomainProject, year: number): string[] {
   const byCoord = new Map<string, Set<string>>();
   for (const p of leavesAt(root, year)) {
@@ -209,8 +209,8 @@ describe('分割 — 一直線上の元の頂点を片に戻す（継ぎ目の�
   const A_M_V = [...A_V, M];
 
   it('下見の片（checkSplittable）も、集合演算が消した共有辺の中点（一直線上の頂点）を持つ', () => {
-    // 集合演算は中点を消すが、`checkSplittable` が長い辺の有無によらず元の頂点を分割後の片の辺へ
-    // 戻すので、プレビューの片も確定後の片と同じ頂点を持つ（B279・B280 と同じ仕様）。
+    // 集合演算は中点を消す。しかし `checkSplittable` が長い辺の有無によらず元の頂点を分割後の片の
+    // 辺へ戻すため、プレビューの片も確定後の片と同じ頂点を持つ（B279・B280 と同じ仕様）。
     const store = createVertexStore(A_M_V);
     const check = checkSplittable(A_M, store, createOpenKnifeLine([c(5, -1), c(5, 11)]));
     if (check.status !== SPLIT_CHECK_STATUS.Splittable) throw new Error('分けられない線');
@@ -313,7 +313,8 @@ describe('分割 — 切り口と付け替えを、隣の後ろの年の錨へ�
       // 1700 年の B は切り口 (10,5) を、片と同じ id で引く。
       expect(idAt(after, 'B', 1700, c(10, 5))).toBeDefined();
       expect(idAt(after, 'B', 1700, c(10, 5))).toBe(idAt(after, 'A', 1700, c(10, 5)));
-      // 分ける前の年も、B と A は切り口を同じ id で引く（形は変わらない）。B の歴史の錨は増えない（B368）。
+      // 分ける前の年も、B と A は切り口を同じ id で参照する（形は変わらない）。B の歴史の錨は増えない
+      // （B368）。
       expect(idAt(after, 'B', 0, c(10, 0))).toBe('s1');
       expect(idAt(after, 'B', 0, c(10, 5))).toBe(idAt(after, 'B', 1700, c(10, 5)));
       expect(idAt(after, 'A', 0, c(10, 5))).toBe(idAt(after, 'B', 0, c(10, 5)));
@@ -471,7 +472,8 @@ describe('分割 — 切り口と付け替えを、隣の後ろの年の錨へ�
     expect(ringCoords(placed(after, 'B', 2600))[0]!.map((x) => x.id)).toEqual(
       ringCoords(placed(after, 'B', 2000))[0]!.map((x) => x.id),
     );
-    // B の歴史の錨は増えない。切り口は 0 年の錨に入り、分ける前の年も A と同じ id で引く（B368）。
+    // B の歴史の錨は増えない。切り口は 0 年の錨に入り、分ける前の年も A と同じ id で参照する
+    // （B368）。
     expect(
       after.histories.find((h) => h.featureId === asFeatureId('B'))!.series.entries.map((e) => e.start.year),
     ).toEqual([0]);
@@ -566,7 +568,7 @@ describe('分割 — 後の年に動いた角の新しい頂点を、隣の辺�
     const i = ring.findIndex((x) => x.id === cornerId);
     const neighbours = [ring[(i - 1 + ring.length) % ring.length]!.at, ring[(i + 1) % ring.length]!.at];
     expect(neighbours.map((p) => `${String(p.lon)},${String(p.lat)}`).sort()).toEqual(['15,10', '9,10']);
-    // 継承先の 1400 年の輪も同じ頂点を引く（形は変わらない）。D・C の歴史の錨は増えない。
+    // 継承先の 1400 年の輪も同じ頂点を参照する（形は変わらない）。D・C の歴史の錨は増えない。
     expect(idAt(after, 'C', 1400, c(10, 10))).toBe(cornerId);
     expect(
       after.histories.find((h) => h.featureId === asFeatureId('C'))!.series.entries.map((e) => e.start.year),

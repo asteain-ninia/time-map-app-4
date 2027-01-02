@@ -65,7 +65,7 @@ export interface SlideSnapNeighbours {
    * 省略する。
    */
   readonly containment?: ParentContainment;
-  /** つかんだリングだけではこれらの親側の制約がすべてそろわなかったことを示す印。 */
+  /** つかんだリングだけではこれらの親側の制約がすべてそろわなかったことを示すフラグ。 */
   readonly checkSharedParentSnap?: true;
   /** 一緒に動くほかの頂点の、元の位置と、それぞれの障害物。1 つの頂点だけを動かすときは省略する。 */
   readonly movingSet?: {
@@ -116,7 +116,7 @@ export interface EditSessionAdapterDeps<S> {
   readonly vertexSelection?: () => SelectionState;
   /** 編集を確定する歴史の錨の歴上点（FR-59）。 */
   readonly anchorTime: () => TimePoint;
-  /** 確定に渡す、変更後の記録を作る。最後の位置と、続いている吸着を反映する。 */
+  /** 確定処理に渡す、変更後の記録を作る。最後の位置と、継続中の吸着を反映する。 */
   readonly buildSnapshot: (session: DragSession) => FeatureSnapshot;
   /**
    * 動かす前のリング（連続した経度）。確定の検査が使う。渡されなければ、動いた量だけの粗い
@@ -175,8 +175,8 @@ function movingPositions(
 }
 
 /**
- * ドラッグを処理する {@link EditSessionPort} を作る。進行中のドラッグは 1 つだけ持ち、
- * 終わる経路の全部で捨てる。
+ * ドラッグを処理する {@link EditSessionPort} を作る。進行中のドラッグは 1 つだけ保持し、
+ * 終了するすべての経路で破棄する。
  */
 export function createEditSessionPort<S>(deps: EditSessionAdapterDeps<S>): EditSessionPort {
   // 進行中のドラッグ（無ければ null）。
@@ -313,9 +313,9 @@ export function createEditSessionPort<S>(deps: EditSessionAdapterDeps<S>): EditS
     const radius = deps.snapDistancePx!();
     const suppressed = deps.suppressedSnapTargets?.(live.draggedVertexId!, slid.position, radius, deps.worldToScreen!) ?? [];
     const moving = movingVertexIds(live);
-    // 単独の穴・飛び地では、滑りで止まった後も親の外の頂点が近くにあることがある（FR-89）。
-    // 距離順で選ぶ前に外側の候補を除き、内側・境上の候補があればそちらを使う。
-    // 共有・集合移動については、従来の移動量と親の再検査をそのまま使う。
+    // 単独の穴・飛び地では、滑りで止まった後も親の外の頂点が近くにあることがある（FR-89）。距離順で
+    // 選ぶ前に外側の候補を除き、内側・境界上の候補があればそちらを使う。共有・集合移動については、
+    // 従来の移動量と親の再検査をそのまま使う。
     const containment = neighbours.checkSharedParentSnap !== true &&
       (movingSet === undefined || movingSet.companions.length === 0)
         ? singleParentContainmentAt(neighbours.containment, neighbours.origin ?? live.start)

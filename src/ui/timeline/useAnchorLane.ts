@@ -135,7 +135,7 @@ export function useAnchorLane<S>(
       };
     }
     const entries = governing.series.entries;
-    // 名前は選択が変わったときに 1 回だけ引く（表示範囲の変化＝再集計の契機には乗せない）。
+    // 名前は選択が変わったときに 1 回だけ取得する（表示範囲の変化による再集計には含めない）。
     const names = entries.map((e) => {
       const feature = e.anchor.snapshot.features.find((f) => f.id === activeFeature);
       return feature === undefined ? '' : (visibleFeatureName(feature) ?? '');

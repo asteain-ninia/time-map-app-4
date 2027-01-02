@@ -36,7 +36,7 @@ interface Occurrence {
   readonly feature: Feature;
   readonly start: TimePoint;
   readonly end: TimePoint | null;
-  /** 元の系列で、この歴史の錨が実際に終わる年（自分の終わりか、次の開始のうち早いほう）。 */
+  /** 元の系列で、この歴史の錨が実際に終わる年（自身の終了か、次の開始のうち早いほう）。 */
   readonly effectiveEnd: TimePoint | null;
 }
 

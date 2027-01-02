@@ -149,7 +149,7 @@ export function hasEndWithChildren(histories: readonly FeatureHistory[]): boolea
   return found;
 }
 
-/** 同じ地物の系列が重複するときは、読み込みの修復と同じく先の系列を使う。 */
+/** 同じ地物の履歴が重複するときは、読み込みの修復と同じく先の履歴を使う。 */
 export function firstOwnerHistories(histories: readonly FeatureHistory[]): readonly FeatureHistory[] {
   const seen = new Set<FeatureId>();
   const first = histories.filter((h) => {
@@ -184,7 +184,7 @@ export function existingSliceAt(histories: readonly FeatureHistory[], at: TimePo
   return existingSlice(recordedSliceAt(firstOwnerHistories(histories), at, calendar));
 }
 
-/** 記録の断面から、存在する地物だけを残す。全部が存在するなら `recorded` をそのまま返す。 */
+/** 記録から、存在する地物だけを残す。すべて存在するなら `recorded` をそのまま返す。 */
 export function existingSlice(recorded: Slice): Slice {
   const read = existenceReader(recorded.features, recorded.isDissolved, recorded.isEndedWithParent);
   if (read === null) return recorded;
@@ -221,7 +221,7 @@ export function sliceVertexStore(slice: Slice, only?: Iterable<Feature>): Vertex
   return createVertexStore(all);
 }
 
-/** 使い回す索引が、いまの頂点の数の何倍まで古い頂点を抱えてよいか。超えたら作り直す。 */
+/** 使い回す索引が、現在の頂点数の何倍まで古い頂点を保持してよいか。超えたら作り直す。 */
 const VERTEX_INDEX_KEEP = 2;
 
 /**
@@ -445,7 +445,7 @@ function existenceReader(
  * 結合の行き先の候補には出す。同じ id の地物がその年に存在するなら、入れない。
  */
 export function absentAggregates(recorded: readonly Feature[]): readonly Feature[] {
-  // 解散の年の直轄領は集約地物ではないので、どちらと読んでもここの答えは変わらない。
+  // 解散の年の直轄領は集約地物ではないので、どちらとして扱っても結果は変わらない。
   const kept = existingFeatures(recorded, () => false);
   if (kept === recorded) return [];
   const taken = new Set<FeatureId>();
@@ -500,7 +500,7 @@ interface HistorySpans {
   readonly records: readonly { readonly featureId: FeatureId; readonly span: RecordSpan }[];
 }
 
-/** 系列ごとの記録の区間の覚え（確定で入れ替わらなかった系列は作り直さない）。 */
+/** 履歴ごとの記録区間のキャッシュ（確定で入れ替わらなかった履歴は作り直さない）。 */
 const spansByHistory = new WeakMap<FeatureHistory, HistorySpans>();
 
 function historySpans(h: FeatureHistory, calendar: Calendar): HistorySpans {
@@ -526,7 +526,7 @@ function historySpans(h: FeatureHistory, calendar: Calendar): HistorySpans {
   return made;
 }
 
-/** 記録の区間を、地物・種類・所属・直轄領の印ごとにまとめる。続く歴史の錨は 1 つの区間にする。 */
+/** 記録の区間を、地物・種類・所属・直轄領の印ごとにまとめる。連続する歴史の錨は 1 つの区間にする。 */
 function recordedPresence(h: FeatureHistory, calendar: Calendar): ReadonlyMap<string, readonly TimeInterval[]> {
   const out = new Map<string, TimeInterval[]>();
   for (const { featureId, span } of historySpans(h, calendar).records) {
@@ -558,7 +558,7 @@ export function keepsRecordedPresence(
     if (side.has(h.featureId)) return false; // 同じ地物の系列が 2 つある記録は、索引で確かめる。
     side.set(h.featureId, h);
   }
-  // 前からある履歴を残して、同じ地物の履歴を足したときも、存在する年は変わりうる。
+  // 既存の履歴を残して、同じ地物の履歴を追加したときも、存在する年は変わりうる。
   const added = new Set([...now.keys()].filter((id) => !was.has(id)));
   if (added.size > 0 && before.some((h) => added.has(h.featureId))) return false;
   const same = (a: TimePoint | null, b: TimePoint | null): boolean =>
@@ -577,7 +577,7 @@ export function keepsRecordedPresence(
   });
 }
 
-/** `next` が `h` の歴史の錨の始まりを全部持ち、下位領域ごと終わる印のある終わりが同じか。 */
+/** `next` が `h` の歴史の錨の始まりをすべて持ち、下位領域ごと終わる印のある終わりが同じかどうか。 */
 function keepsStartsAndMarks(h: FeatureHistory, next: FeatureHistory, calendar: Calendar): boolean {
   const starts = new Set(next.series.entries.map((e) => normalize(e.start, calendar)));
   const marks = (of: FeatureHistory): string => JSON.stringify(
@@ -619,7 +619,7 @@ export function existenceIndexOf(histories: readonly FeatureHistory[], calendar:
   for (const h of firstOwnerHistories(histories)) {
     const previous = spansByHistory.get(h);
     const source = previous?.calendar === calendar ? previous : historySpans(h, calendar);
-    // 全部新しい系列を読むときは追加の覚えを作らない。再利用した系列だけが候補。
+    // すべて新しい履歴を読むときは追加のキャッシュを作らない。再利用した履歴だけが候補。
     if (source === previous && isPlainOwner(source, h.featureId) && !spansOf.has(h.featureId)) {
       plainSources.set(h.featureId, source);
     } else if (plainSources.size > 0) {
@@ -645,7 +645,7 @@ export function existenceIndexOf(histories: readonly FeatureHistory[], calendar:
 
 interface IntervalMemo {
   readonly done: Map<FeatureId, readonly TimeInterval[]>;
-  /** 輪をたどったことがあれば、集約地物の答えは全部まとめて解いてある。 */
+  /** 輪をたどったことがあれば、集約地物の結果はすべてまとめて求めてある。 */
   solvedAll: boolean;
 }
 
@@ -894,7 +894,7 @@ export function directDomainReading(index: ExistenceIndex, id: FeatureId, parent
   };
 }
 
-/** 集約地物の記録のほかで存在する区間（決まり 1・3・6。下位領域の存在を読まない）。 */
+/** 集約地物の記録以外で存在する区間（決まり 1・3・6。下位領域の存在を参照しない）。 */
 function plainExistence(index: ExistenceIndex, id: FeatureId): TimeInterval[] {
   const out: TimeInterval[] = [];
   for (const s of index.spansOf.get(id) ?? []) {
@@ -1001,7 +1001,8 @@ export function existenceIntervals(index: ExistenceIndex, featureId: FeatureId):
   const visit = (id: FeatureId): readonly TimeInterval[] => {
     const hit = memo.done.get(id);
     if (hit !== undefined) return hit;
-    // 途中の結果は捨てるので、もうたどらない。たどり続けると、答えを覚えないまま道の数だけ計算する。
+    // 途中の結果は捨てるので、これ以上たどらない。たどり続けると、結果を保持しないまま経路の数だけ
+    // 計算することになる。
     if (cycle) return [];
     if (visiting.has(id)) {
       cycle = true;

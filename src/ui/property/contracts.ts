@@ -23,7 +23,7 @@ export interface FeatureLookup {
   featureAtTime?(featureId: FeatureId, time: TimePoint): Feature | null;
 }
 
-/** 地物の歴史の錨の系列を引く。無ければ `null`。右サイドバーは並べ直さずに表示する。 */
+/** 地物の歴史の錨の系列を取得する。無ければ `null`。右サイドバーは並べ直さずに表示する。 */
 export interface AnchorSeriesLookup {
   anchorSeriesOf(featureId: FeatureId): AnchorSeries | null;
   /**
@@ -39,7 +39,7 @@ export interface AnchorSeriesLookup {
   existenceIndex(): ExistenceIndex;
 }
 
-/** 歴史の錨を作成（入力の保存を含む）できたときだけ、右サイドバーへ 1 度渡す選択の合図。 */
+/** 歴史の錨を作成（入力の保存を含む）できたときだけ、右サイドバーへ 1 度渡す選択通知。 */
 export interface CreatedAnchorSelection {
   readonly featureId: FeatureId;
   readonly anchorId: AnchorId;
@@ -55,21 +55,21 @@ export interface GoverningAnchorSeries {
 }
 
 /**
- * 編集の確定へ渡す。断るときは `EditRefusedError`（`edit-refusal.ts`）を投げる。ほかの例外は、
- * 内部の誤りの文になる。
+ * 編集の確定へ渡す。拒否するときは `EditRefusedError`（`edit-refusal.ts`）を投げる。それ以外の
+ * 例外は内部エラーのメッセージとして扱われる。
  */
 export interface EditDispatch {
   dispatchEdit(intent: PropertyEditIntent): void;
 }
 
 /**
- * 存続期間の編集を確定へ渡す。{@link EditDispatch} は、ある時点の姿を書き換えるだけで、
- * 開始と終了は変えない。
+ * 存続期間の編集を確定へ渡す。{@link EditDispatch} は、ある時点の状態を書き換えるだけで、開始と
+ * 終了は変えない。
  */
 export interface AnchorIntervalEditDispatch {
   /** 1 回で確定する操作（確認の後の歴史の錨の削除・「この年で終了する」）。 */
   dispatchAnchorInterval(intent: ImmediateIntervalIntent, handlers: IntervalCommitHandlers): void;
-  /** ［保存］。操作を順に当て、取り消しの 1 回分にする。どれか 1 つでも断られれば、全体を断る。 */
+  /** ［保存］。操作を順に適用し、1 回分の取り消しとしてまとめる。どれか 1 つでも拒否されれば全体を拒否する。 */
   dispatchPropertySave(steps: readonly PropertySaveStep[], handlers: IntervalCommitHandlers): void;
   /**
    * 歴史の錨を削除する前の確認の内容を、確定と同じ処理を試して求める。ボタンを押したときに 1 度だけ
@@ -150,8 +150,8 @@ export type AnchorIntervalEditIntent =
       readonly op: typeof ANCHOR_INTERVAL_OP.SetEnd;
       readonly newEnd: TimePoint | null;
       /**
-       * 下位領域も同じ年に終わらせるか。省略すると、いまの終わりと同じ。`newEnd` が
-       * `null` なら使わない。
+       * 下位領域も同じ年に終わらせるか。省略すると、現在の終わりと同じ。`newEnd` が `null` なら
+       * 使わない。
        */
       readonly endsWithChildren?: boolean;
       /**
@@ -210,7 +210,7 @@ export type IntervalRejectReason =
    * 変わらない。
    */
   | { readonly code: 'endLeavesPeriodUnchanged'; readonly nextStart: TimePoint }
-  /** 新しい存続期間では、一緒に保存する名前などを書く年に地物が存在しない。 */
+  /** 新しい存続期間では、名前などを一緒に保存する年に地物が存在しない。 */
   | { readonly code: 'absentAtSaveTime'; readonly at: TimePoint }
   /** 名前などを書く歴史の錨と、存続期間を直す歴史の錨（`anchorStart` に始まる）が別。 */
   | { readonly code: 'intervalOfOtherAnchor'; readonly savedAt: TimePoint; readonly anchorStart: TimePoint }

@@ -40,7 +40,7 @@ export function isImeComposingKey(
   return composing || native.isComposing || native.keyCode === 229;
 }
 
-/** 1 つの欄（または同時に 1 つしか変換できない欄の組）の、変換中の印と判定。 */
+/** 1 つの入力欄（または同時に 1 つしか変換できない入力欄の組）の、変換中かどうかの状態と判定。 */
 export function useImeComposition(): ImeComposition {
   const composingRef = useRef(false);
   return useMemo(

@@ -66,7 +66,7 @@ function shared(a: Clear, b: Clear): Clear | undefined {
   return both.south || both.north || both.gap >= 0 ? both : undefined;
 }
 
-/** 輪の、相手に届きうる所だけを残した輪。輪の全部が相手に届かなければ undefined。 */
+/** 輪のうち、相手に届く可能性のある部分だけを残した輪。輪全体が相手に届かなければ undefined。 */
 function nearRing(ring: GeoRing, windows: Windows): GeoRing | undefined {
   const kept: WorldCoordinate[] = [];
   /** 最後に残した頂点までの、同じ範囲を続けて通る列。 */

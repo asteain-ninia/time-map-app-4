@@ -115,7 +115,7 @@ export function redo<S>(history: History<S>): HistoryStep<S> {
   };
 }
 
-/** 元に戻せる回数の上限を変える。超えた分は古いものから捨てる。`limit` が 1 未満なら1 にする。 */
+/** 元に戻せる回数の上限を変える。超えた分は古いものから捨てる。`limit` が 1 未満なら 1 にする。 */
 export function withLimit<S>(history: History<S>, limit: number): History<S> {
   const clamped = Math.max(1, Math.floor(limit));
   return {

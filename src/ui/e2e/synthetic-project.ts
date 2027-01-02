@@ -133,7 +133,7 @@ export function buildSyntheticAnchorProject(
   const childHistory: FeatureHistory = { featureId: childId, series: { entries } };
   const first = entries[0];
   if (!asChild || first === undefined) return { ...base, histories: [childHistory] };
-  // 集約地物は自分の系列に 1 本だけ。下位領域の最初の錨と同じ時点から、終わらずに続く。
+  // 集約地物は自分の系列に 1 本だけ。下位領域の最初の歴史の錨と同じ時点から、終わらずに続く。
   const parent = createAggregateFeature(
     parentId,
     createBasicAttributes('合成の集約地物', 0, 9999),

@@ -23,7 +23,8 @@ export interface DraggablePanelProps {
 
 export function DraggablePanel(props: DraggablePanelProps): JSX.Element {
   const { id, title, initialPosition, zIndex, onFocusPanel, onClose, children } = props;
-  // 窓の外まで引けて戻せなくなるのを防ぐ（4 回目の 1-9）。見出しの一部は窓の中に残す。
+  // ウィンドウの外までドラッグして戻せなくなるのを防ぐ（4 回目の 1-9）。見出しの一部はウィンドウ
+  // 内に残す。
   const panelRef = useRef<HTMLDivElement | null>(null);
   const headerRef = useRef<HTMLDivElement | null>(null);
   const centered = initialPosition === 'center';

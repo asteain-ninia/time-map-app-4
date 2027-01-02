@@ -77,7 +77,7 @@ export class AddDraftStore {
   private readonly listeners = new Set<AddDraftListener>();
 
   private fieldsIdentity = {};
-  /** 名前の欄のいまの中身。欄が変わるたびに覚えるだけで、購読者には知らせない。 */
+  /** 名前の入力欄の現在の値。値が変わるたびに記録するだけで、購読者には通知しない。 */
   private name = '';
   private inputChanged = false;
   readonly inputModified = (modified: boolean): void => { this.inputChanged = modified; };

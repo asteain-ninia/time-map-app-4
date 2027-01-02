@@ -1,4 +1,4 @@
-// 履歴を適用する前だけ、道具の名前などの入力と、失われる対象を照合する。
+// 履歴を適用する前だけ、ツールの名前などの入力と、失われる対象を照合する。
 import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import type { StoreApi } from 'zustand/vanilla';
 import type { Calendar } from '../../domain/time/calendar';
@@ -54,7 +54,7 @@ function sameInput(a: HistoryToolInput, b: HistoryToolInput | null): boolean {
     a.targets.length === b.targets.length && a.targets.every((id, index) => id === b.targets[index]);
 }
 
-/** 「続ける」のときに履歴を適用せず、右サイドバーの確認が必要な場合も道具の入力を確定まで残す。 */
+/** 「続ける」のときに履歴を適用せず、右サイドバーの確認が必要な場合もツールの入力を確定まで残す。 */
 export function useHistoryToolDraftGuard(
   store: Store, calendar: Calendar, status: StatusMessageStore,
   read: () => HistoryToolInput | null,
@@ -82,7 +82,7 @@ export function useHistoryToolDraftGuard(
           changed();
           return;
         }
-        // 実際の履歴を適用したあと、もとの道具の対象消失処理で欄を閉じる。
+        // 実際の履歴を適用したあと、元のツールの対象消失処理で欄を閉じる。
         proceed();
       },
     };

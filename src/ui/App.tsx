@@ -290,7 +290,7 @@ export function App(): JSX.Element {
           const getRoot = liveRootRef.current;
           return getRoot !== null ? getRoot() : buildEmptyProject();
         }),
-        // 確定のあとに、存在しなくなった地物の非表示と強調の指定を落とすための、地物 ID の全部。
+        // 確定のあとに、存在しなくなった地物の非表示と強調の指定を解除するための、すべての地物 ID。
         liveFeatureIds: () => {
           const getRoot = liveRootRef.current;
           const root = getRoot !== null ? getRoot() : buildEmptyProject();
@@ -305,14 +305,14 @@ export function App(): JSX.Element {
           }
           return ids;
         },
-        // プロジェクト設定を根から読む。App がストアのために `uiSettings` を読むのはここだけ。
+        // プロジェクト設定をルートから読む。App がストアのために `uiSettings` を読むのはここだけ。
         readDomainProjectSettings: projectSettingsOfRoot,
       }),
     [],
   );
   liveRootRef.current = () => store.getState().domain;
 
-  // コマンドの登録簿。メニュー・ショートカットと、コマンドを登録する側が、同じ 1 つを使う。
+  // コマンドのレジストリ。メニュー・ショートカットと、コマンドを登録する側が、同じ 1 つを使う。
   const registry = useMemo(() => new CommandRegistry(), []);
 
   const calendar = useMemo(() => getCalendar('gregorian'), []);
@@ -351,16 +351,18 @@ export function App(): JSX.Element {
   // メニューを開くが選択は変えない、と扱いが分かれる。
   const focusOwnerRef = useRef<FocusOwner>(FOCUS_OWNER.None);
   const draftingToolsRef = useRef<readonly DraftingTool[]>([]);
-  /** 確認の板が開いた瞬間に呼ぶ、地図の入力の口（地図が載っているあいだだけ入っている）。 */
+  /** 確認の板が開いた瞬間に呼ぶ、地図の入力用関数（地図が表示されている間だけ設定されている）。 */
   const boardOpenedRef = useRef<(() => void) | null>(null);
-  // レールの外から年を移る口。実体は時刻レールが入れ、移ったことを状態行へ言う。
+  // レールの外から年を移動するための関数。実体は時刻レールが設定し、移動したことを状態行へ
+  // 通知する。
   const moveTimeRef = useRef<MoveTime | null>(null);
   const moveTime = useCallback<MoveTime>(
     (time, source, andThen, options) =>
       (moveTimeRef.current ?? store.getState().setCurrentTime)(time, source, andThen, options),
     [store],
   );
-  // 読み込みを始めた瞬間に呼ぶ、地図の入力の口（地図が載っているあいだだけ入っている）。
+  // 読み込みを始めた瞬間に呼ぶ、地図入力側のコールバック（地図がマウントされている間だけ
+  // 設定される）。
   const loadStartedRef = useRef<(() => void) | null>(null);
   /**
    * ツールが下書きを持っているか。`focusOwner` の値は文字入力中に `text` になり、下書きがあることが
@@ -402,7 +404,7 @@ export function App(): JSX.Element {
   cursorPositionStoreRef.current ??= new CursorPositionStore();
   const cursorPositionStore = cursorPositionStoreRef.current;
 
-  // 頂点の候補一覧。押した位置の掴める距離に、頂点が 2 つ以上あるときだけ出す。
+  // 頂点の候補一覧。押した位置から掴める距離内に、頂点が 2 つ以上あるときだけ表示する。
   const vertexCandidateStoreRef = useRef<VertexCandidateStore | null>(null);
   vertexCandidateStoreRef.current ??= new VertexCandidateStore();
   const vertexCandidateStore = vertexCandidateStoreRef.current;
@@ -452,7 +454,7 @@ export function App(): JSX.Element {
   const statusMessageStoreRef = useRef<StatusMessageStore | null>(null);
   statusMessageStoreRef.current ??= new StatusMessageStore();
   const statusMessageStore = statusMessageStoreRef.current;
-  // E2E 専用の合成データの投入口。状態行を消してから反映するので、状態行の置き場も渡す。
+  // E2E 専用の合成データの投入口。状態行を消してから反映するため、状態行のストアも渡す。
   useAppE2eHarness(store, statusMessageStore);
   // 読み取り専用で断った編集のキー操作の文。元に戻す・この年に錨を作成は専用の文を持ち、
   // 文を持たない Delete・F2・Shift+F がこの共通の文を使う。断った操作は何も変えていないので、
@@ -527,7 +529,7 @@ export function App(): JSX.Element {
   const { announceResult, announceAfterResult, announceRefusal } =
     useResultNotices(statusMessageStore, optionBarStore);
 
-  // いまの保存先と最後に保存できた時刻。ウィンドウのタイトルと状態行が読む。
+  // 現在の保存先と最後に保存できた時刻。ウィンドウのタイトルと状態行で参照する。
   const [saveStatus, setSaveStatus] = useState<SaveStatus>({
     savePath: null,
     savedAtMs: null,
@@ -581,7 +583,7 @@ export function App(): JSX.Element {
 
   // 編集を断った理由を状態行に出す。
   const announceEditRefusalRef = useRef<((reason: EditRefusalKind) => void) | null>(null);
-  // 辺の中点を引いたのに頂点が足されなかったとき、理由を状態行へ出す口。
+  // 辺の中点を引いたのに頂点が追加されなかったとき、理由を状態行に表示するためのコールバック。
   const announceEdgeAddUnmovedRef = useRef<((ownerIsLine: boolean) => void) | null>(null);
   // 集約地物を［動かす］で引いたとき、動かない理由を状態行に出す。
   const announceAggregateMoveBlockedRef = useRef<((block: AggregateMoveBlock) => void) | null>(null);
@@ -592,12 +594,12 @@ export function App(): JSX.Element {
       ) => void)
     | null
   >(null);
-  // 確定が編集を受け付けなかった理由（穴や飛び地の形が壊れるなど）を状態行に出す。
+  // 確定処理で編集が受け付けられなかった理由（穴や飛び地の形が壊れるなど）を状態行に表示する。
   const announceEditRejectionRef = useRef<((rejected: RejectedResult) => void) | null>(null);
   // ドラッグの確定が重なりで止まったとき、重なりを解決するパネルを開く。
   const openEditConflictRef = useRef<OpenEditConflict | null>(null);
-  // 面と頂点の移動・頂点の削除・存続期間の編集・穴と飛び地の、最初の確定の計算を始める口（`EditProcessHost` が
-  // 入れる）。
+  // 面と頂点の移動・頂点の削除・存続期間の編集・穴と飛び地の編集で、最初の確定計算を開始するためのコールバック
+  // （`EditProcessHost` が設定する）。
   const startEditProcessRef = useRef<StartEditProcess | null>(null);
   const startEditProcess = useCallback<StartEditProcess>((binding, proposal, onFinished) => {
     if (startEditProcessRef.current === null) onFinished(undefined);
@@ -620,8 +622,8 @@ export function App(): JSX.Element {
   const baseMapImageRef = useRef<Uint8Array>(new Uint8Array());
 
   /**
-   * 地図がマウントされたか。キーボードの持ち主が「まだ無い」のか「地図」なのかを分けるために
-   * 使う。
+   * 地図がマウントされたかどうか。キーボード操作の受け手が「まだ無い」のか「地図」なのかを
+   * 区別するために使う。
    */
   const [mapReady, setMapReady] = useState(false);
   /**
@@ -640,8 +642,8 @@ export function App(): JSX.Element {
       flushRedraw: (): void => {},
     };
 
-    // 観測を最初に作る。`createAddHostPorts` は最初の描画で同期に `onCameraChange` を呼ぶので、
-    // `hookTarget` がレンダラーより先に要る。
+    // 観測を最初に作る。`createAddHostPorts` は最初の描画で同期的に `onCameraChange` を呼ぶので、
+    // `hookTarget` がレンダラーより先に必要。
     const observation = createMountObservation({ el, store, rendererRef });
     // 描画: レンダラーの組み立て、カメラの操作、描き直しの予約。
     const render = createMountRender({
@@ -739,7 +741,7 @@ export function App(): JSX.Element {
     [],
   );
 
-  // 右サイドバーの未確定の入力。終了の操作と一覧の右クリックが参照する。
+  // 右サイドバーの未確定の入力。終了の操作と一覧の右クリック時に参照する。
   const propertyDraftStatusRef = useRef<PropertyDraftStatusStore | null>(null);
   propertyDraftStatusRef.current ??= new PropertyDraftStatusStore();
   const propertyDraftStatus = propertyDraftStatusRef.current;
@@ -905,7 +907,7 @@ export function App(): JSX.Element {
     statusMessageStore.failure(refusal.status);
   };
 
-  // ホイールの上下限の知らせ。操作の続きを数える状態を持つので、1 度だけ作る。
+  // ホイールズームの上下限の通知。連続操作を数える状態を持つため、1 度だけ作る。
   wheelZoomNoticeRef.current ??= createWheelZoomNotice({
     settings: () => store.getState().projectSettings,
     noteStore: zoomLimitNoteStore,
@@ -1024,7 +1026,7 @@ export function App(): JSX.Element {
       onChanged,
       askBeforeClose: (proceed, validate) => {
         if (owner === null) { proceed(); return; }
-        // 打ちかけがあると報告されたのに確認できない場合も、黙って閉じない。
+        // 未確定の入力があると報告されたのに確認できない場合も、そのまま閉じない。
         if (!propertyDraftStatus.askBeforeChange(owner, proceed, {
           keepDraftIfRefused: true, validateBeforeDiscard: validate,
         })) onChanged();
@@ -1105,8 +1107,8 @@ export function App(): JSX.Element {
         const losesAbsentTarget = existing === undefined && intervalAnchor !== null &&
           (propertyDraftStatus.readSettingsDraftProbe()?.wouldLose(next ?? null, afterSeries?.series ?? null, before.currentTime) ?? false);
         if (losesInterval || losesVisibleValues || losesAbsentTarget) {
-          // 断られた確定のために入力を捨てさせない。
-          // すでに別の確認が出ている場合、onKept がその場で呼ばれる。この要求の画面は閉じない。
+          // 受け付けられなかった確定のために入力を捨てさせない。すでに別の確認が出ている場合、
+          // onKept がその場で呼ばれる。この要求の画面は閉じない。
           let keptImmediately = false;
           if (propertyDraftStatus.askBeforeChange(owner, commit, {
             keepDraftIfRefused: true,
@@ -1827,7 +1829,7 @@ export function App(): JSX.Element {
             cursorStore={cursorPositionStore}
             messageStore={statusMessageStore}
             undo={{
-              // 測量の線を消した直後は Ctrl+Z がその線を戻すので「可」。
+              // 測量線を消した直後は Ctrl+Z がその線を戻すので「可」。
               canUndo:
                 historyCanUndo(historyRef.current) ||
                 store.getState().survey.removed !== null ||

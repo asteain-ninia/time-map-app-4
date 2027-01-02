@@ -378,8 +378,8 @@ describe('B257: 同じ年に歴史の錨が並んでも、どちらのことか�
   });
 
   it.each([
-    ['年ちょうど', timePointYear(1200), 'この年からは、1 つ前の記録の状態が継続します'],
-    ['月日つき', JULY_1, '1200年7月1日からは、1 つ前の記録の状態が継続します'],
+    ['年ちょうど', timePointYear(1200), 'この年からは、1 つ古い記録の状態が継続します'],
+    ['月日つき', JULY_1, '1200年7月1日からは、1 つ古い記録の状態が継続します'],
   ])('歴史の錨を削除する前の確認: %s', async (_label, at, line) => {
     const app = await withBothAnchors(at);
     const id = app.store.getState().domain.histories.find((h) => h.featureId === fid('a'))!

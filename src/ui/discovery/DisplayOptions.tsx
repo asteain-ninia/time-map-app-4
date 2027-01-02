@@ -84,7 +84,7 @@ export function DisplayOptions<S>(props: DisplayOptionsProps<S>): JSX.Element {
   // 赤道・0 度・180 度の強調（セッション限りの見え方）。
   const gridEmphasisVisible = useStore(store, (s) => s.gridEmphasisVisible);
 
-  // 開閉を持つのは `OptionPopover`。ここの控えは、開いている間だけ数え直すためのもの。
+  // 開閉状態を管理するのは `OptionPopover`。ここの状態は、開いている間だけ再集計するためのもの。
   const [open, setOpen] = useState(false);
 
   // 種別は利用者が自由に書く文字列なので、そのときのデータから数える。

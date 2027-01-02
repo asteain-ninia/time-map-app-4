@@ -2,7 +2,7 @@
 
 import { POINT_APPEARANCE_STRINGS } from './point-appearance-strings';
 import { FEATURE_KIND, type FeatureKind, MAX_DETAIL_DOCUMENT_LENGTH } from '../../domain/feature';
-// 「閲覧のみ」の案内で言うボタンの名前を、実際のボタンの文字と同じ所から取る。
+// 「閲覧のみ」の案内で示すボタンの名前を、実際のボタンの表示文字と同じ箇所から取得する。
 import { LOCK_LABELS } from '../shell/strings';
 // 名前を文へ入れる形。名前が空なら、かぎ括弧を付けずに「名前のない地物」とする。
 import { FEATURE_NAME_TEXT } from '../strings';
@@ -45,7 +45,7 @@ export const PROPERTY_STRINGS = {
   existenceOpenEnd: '継続中',
   /** 存続期間に穴があるときの区切り（「0年 → 2000年、3000年 → 継続中」）。 */
   existenceRunSeparator: '、',
-  /** 分割・穴あけ・合体（結合）のつながりを読む行。無い地物には行ごと出さない。 */
+  /** 分割・穴あけ・合体（結合）のつながりを表示する行。該当するものが無い地物には行ごと表示しない。 */
   originLabel: '分割・結合',
   startYearLabel: '開始年',
   endYearLabel: '終了年',
@@ -82,26 +82,26 @@ export const PROPERTY_STRINGS = {
   /** 親の名前が引けなかったときの言い方（内部 id は画面に出さない、U-1）。 */
   unknownParentName: '別の地物',
   /**
-   * 名前が空の地物の言い方。`featureDisplayName` は名前が空だと内部の id を返すので、
-   * 画面に出す前にこれへ替える。
+   * 名前が空の地物の表示名。`featureDisplayName` は名前が空だと内部の id を返すので、画面に表示する
+   * 前にこれへ置き換える。
    */
   unnamedFeature: FEATURE_NAME_TEXT.unnamedFeature,
-  /** 存続期間の欄の断りを、保存の列で言うとき。どちらの欄かを頭に付ける。 */
+  /** 存続期間の欄のエラーを、保存の列に表示するときに使う。どちらの欄かを先頭に付ける。 */
   intervalFieldError: (title: string, error: string): string => `${title}: ${error}`,
   /** ［保存］で存続期間がどう変わるか（保存の列。押すまでは一覧も時間軸も元のまま）。 */
   saveIntervalEffect: (before: string, after: string): string =>
     `歴史の錨の存続期間を「${before}」から「${after}」に変更します。`,
-  /** 存続期間を変えると、名前などを書く年に地物が存在しなくなる（一緒に保存できない）。 */
+  /** 存続期間を変えると、名前などを書き込む年に地物が存在しなくなる（一緒に保存できない）。 */
   intervalLeavesSaveYear: (year: string): string =>
     `この存続期間にすると、${year}にはこの地物が存在しなくなるため、ほかの変更を一緒に保存できません。` +
     'どちらか一方の入力を元の値に戻すと、もう一方を保存できます。',
-  /** 名前などの効く歴史の錨と、存続期間の効く歴史の錨が別（一緒に保存できない）。 */
+  /** 名前などが適用される歴史の錨と、存続期間が適用される歴史の錨が別（一緒に保存できない）。 */
   saveTouchesOtherAnchor: (savedYear: string, anchorYear: string): string =>
     `名前などの変更は${savedYear}に、存続期間の変更は${anchorYear}の錨に適用されるため、同時には保存できません。` +
     'どちらか一方の入力を元の値に戻すと、もう一方を保存できます。',
   /**
-   * 開始を見ている年より新しい年へ動かすと、名前などを書く歴史の錨が別になり、
-   * 一緒に保存できない。
+   * 開始年を表示している年より新しい年へ動かすと、名前などを書き込む歴史の錨が別になり、一緒に
+   * 保存できない。
    */
   saveStartPassesYear: (year: string): string =>
     `この開始時点にすると、${year}はこの錨の期間から外れるため、名前などの変更と存続期間の変更を同時には保存できません。` +
@@ -111,7 +111,7 @@ export const PROPERTY_STRINGS = {
   intervalEndTitle: '終了',
   intervalGranularityHint: '月・日は「未指定」で省略できます（年のみ／年月まで）。',
   intervalClearEndLabel: '継続中にする',
-  /** 継続中の終わりを、年の入力に切り替える。押さない限り、保存で終わりを書かない。 */
+  /** 継続中の状態を、終了年の入力に切り替える。押さない限り、保存しても終了年を書き込まない。 */
   intervalSpecifyEndLabel: '終了を指定',
   intervalDeleteLabel: 'この錨を削除',
   /** 最後の 1 つの歴史の錨は消せない。消すと、地物がどの年にも存在しなくなる。 */
@@ -120,8 +120,8 @@ export const PROPERTY_STRINGS = {
   /** 存続期間の［保存］で、ほかの集約地物がどの年にも存在しなくなるときの確認。 */
   intervalSaveTitle: (name: string): string => `${FEATURE_NAME_TEXT.quoted(name)}の存続期間を変更します`,
   intervalSaveConfirm: '保存',
-  // 終わりを外すか延ばす前の確認。戻らないもの・戻る直轄領・より新しい記録との所属の
-  // 違いがあるときだけ出す。範囲は `anchorDeleteRange`（「○年から△年まで」）。
+  // 終了年を解除するか延ばす前の確認。戻らないもの・戻る直轄領・より新しい記録との所属の
+  // 違いがあるときだけ表示する。範囲は `anchorDeleteRange`（「○年から△年まで」）。
   unendTitleClear: '終了年を解除して継続中にしますか',
   unendTitleExtend: '存続期間を延長しますか',
   unendConfirmExtend: '存続期間を延長',
@@ -146,7 +146,7 @@ export const PROPERTY_STRINGS = {
   unendChoiceLater: (where: string): string => `より新しい記録の所属を前倒しで適用する（${where}）`,
   intervalEditTitle: '存続期間を編集',
   intervalEditFailedPrefix: '存続期間を変更できません: ',
-  /** 理由の文は存続期間の編集と同じなので、どちらの操作の断りかを頭で言う。 */
+  /** 理由の文は存続期間の編集と同じなので、どちらの操作に対する拒否かを先頭に示す。 */
   anchorDeleteFailedPrefix: '歴史の錨を削除できません: ',
   /** 歴史の錨の一覧で Delete を押したとき。 */
   anchorDeleteKeyHint: '歴史の錨は Delete キーでは削除できません。選択して、［この錨を削除］を押してください。',
@@ -173,7 +173,7 @@ export const PROPERTY_STRINGS = {
   dismissMessage: '閉じる',
   saveFailedPrefix: '保存に失敗しました: ',
   /** 属性の編集の処理がつながっていないとき。成功したように見せない。 */
-  /** Enter を押したのに保存できないときの、理由が引けなかった場合の言い方。 */
+  /** Enter を押したのに保存できないときの、理由を取得できなかった場合の文言。 */
   saveUnavailable: '現在は保存できません。上部の編集時刻と編集ロックの状態を確認してください。',
   /** 一覧での編集を、右サイドバーの未確定の変更を守るために断る理由。 */
   quickEditDraftPending:
@@ -184,7 +184,7 @@ export const PROPERTY_STRINGS = {
   draftDiscardBody: (where: string): string =>
     `${where}に未保存の入力内容があります。続行すると、この内容は失われます。`,
   /**
-   * 確認に答えるまでの間に地物が無くなったときと、終わった後や途切れの年で押されたとき
+   * 確認に答えるまでの間に地物が無くなったときと、終了した後や存在が途切れている年で押されたとき
    * （`endHereTargetOf`）。
    */
   endHereGoneWhileAsking: (at: string): string =>
@@ -225,10 +225,10 @@ export const PROPERTY_STRINGS = {
   /** いま見ている年はまだ始まる前（最初の錨より前）。 */
   notYetState: (year: string): string => `この地物は${year}から始まります。`,
   /**
-   * 歴史の錨はあるのに存在しない年の理由。下の `derived…` の文に入れる。`no-children` は
-   * 下位領域の無い集約地物、`parent-not-aggregate` は上位領域がその年に集約地物として存在しない
-   * 直轄領。`upcoming` は、いまは存在していて、より新しい年に存在しなくなるとき。
-   * 終了年で終わった年は、上の `endHereState` と `endHereFuture` で言う。
+   * 歴史の錨はあるのに存在しない年の理由。下の `derived…` の文に入れる。`no-children` は下位領域の
+   * 無い集約地物、`parent-not-aggregate` は上位領域がその年に集約地物として存在しない直轄領。
+   * `upcoming` は、いまは存在していて、より新しい年に存在しなくなるとき。終了年で終わった年は、上の
+   * `endHereState` と `endHereFuture` で表示する。
    */
   derivedAbsenceCause: (cause: 'no-children' | 'parent-not-aggregate', upcoming: boolean): string =>
     cause === 'no-children'
@@ -248,13 +248,13 @@ export const PROPERTY_STRINGS = {
   /** 歴史の錨はあるが、どの年にも存在しない。理由を言えない年は `neverState`。 */
   derivedNeverState: (cause: string): string => `この地物は、${cause}、どの年にも存在しません。`,
   neverState: 'この地物は、どの年にも存在しません。',
-  /** いま見ている年は存在する年で、終了年が無いまま、先の年に存在しなくなる。 */
+  /** いま表示している年は存在する年で、終了年が無いまま、より新しい年に存在しなくなる。 */
   derivedEndFuture: (cause: string, year: string): string => `この地物は、${cause}、${year}から存在しなくなります。`,
   /** 入口 A が通ったときの結果の文。 */
   endHereDone: (name: string, year: string): string => `${FEATURE_NAME_TEXT.quoted(name)}を${year}で終了しました。`,
   /** 上に続ける文: より新しい年の歴史の錨が残っていて、その年から再び存在する。 */
   endHereDoneReappears: (year: string): string => `${year}から再び存在します。`,
-  /** 集約地物を終わらせる前の確認。下位領域がどうなるかを、押す前に見せる。 */
+  /** 集約地物を終了させる前の確認。下位領域がどうなるかを、実行する前に表示する。 */
   endHereImpactTitle: (name: string, year: string): string => `${FEATURE_NAME_TEXT.quoted(name)}を${year}で終了します`,
   endHereImpactLineEnds: (year: string, removesAnchor = false): string =>
     `この地物は${year}から存在しなくなります（${removesAnchor ? '' : '削除ではありません。'}${year}より古い記録は残ります）`,
@@ -263,12 +263,12 @@ export const PROPERTY_STRINGS = {
       ? `下位領域 ${String(count)} 件は、${thisTime}から最上位になります`
       : `下位領域 ${String(count)} 件（${names}）は、${thisTime}から最上位になります`,
   /**
-   * 歴史の錨の削除と存続期間の保存で、最上位になる下位領域。`range` は `anchorDeleteRange`。
-   * この期間の始まりから下位領域になるはずだった地物も数えるので、「○年から最上位になる」とは
-   * 言わない。
+   * 歴史の錨の削除と存続期間の保存で、最上位になる下位領域。`range` は `anchorDeleteRange`。この
+   * 期間の始まりから下位領域になるはずだった地物も数えるので、「○年から最上位になる」とは
+   * 表示しない。
    */
   promotedChildren: (count: number, names: string, range: string): string =>
-    `下位領域 ${String(count)} 件（${names}）は、${range}、この地物の下位領域から外れて最上位になります`,
+    `下位領域 ${String(count)} 件（${names}）は、${range}、この地物から外れて最上位になります`,
   promotedDescendants: (parent: string, count: number, names: string, range: string): string =>
     `${FEATURE_NAME_TEXT.quoted(parent)}の下位領域 ${String(count)} 件（${names}）は、${range}、最上位の地物として存在します`,
   /**
@@ -282,7 +282,7 @@ export const PROPERTY_STRINGS = {
     `${year}の歴史の錨は削除されます${changes === undefined ? '' : `（${changes}）`}`,
   /**
    * より新しい年の歴史の錨は残り、`year` から再び存在する。下位領域が戻って再び存在する年には
-   * 歴史の錨が無いこともあるので、歴史の錨の年とは言わない。
+   * 歴史の錨が無いこともあるため、歴史の錨の年とは表記しない。
    */
   endHereImpactReappears: (year: string): string =>
     `この地物は${year}から再び存在します（より新しい年の歴史の錨は残ります）`,
@@ -291,7 +291,7 @@ export const PROPERTY_STRINGS = {
   /** 下位領域を全て失って、一緒に終わる集約地物。 */
   endHereImpactCascaded: (name: string, year: string): string =>
     `${aggregateName(name)}は下位領域がなくなるため、${year}で終了します`,
-  /** 一緒に終わる集約地物に、より新しい年に下位領域が戻るので、再び現れる。 */
+  /** 一緒に終わる集約地物は、より新しい年に下位領域が戻るため、再び現れる。 */
   endHereImpactCascadedReturns: (name: string, year: string): string =>
     `同時に終了する${aggregateName(name)}は、${year}から再び存在します`,
   /** 戻る年に、形を持つ末端地物として現れるとき。 */
@@ -304,16 +304,16 @@ export const PROPERTY_STRINGS = {
   endHereImpactCascadedStartsLater: (name: string, lost: string, year: string, asLeaf: boolean): string =>
     `${aggregateName(name)}は下位領域がなくなるため、${lost}からは存在しなくなり、${year}から${asLeaf ? '末端地物として' : ''}始まります`,
   /**
-   * 下位領域を全て失ってどの年にも存在しなくなり、記録も一緒に落ちる集約地物。`domainRanges` は、
-   * 一緒に消える直轄領の記録の年（`anchorDeleteRange` の並び）。
+   * 下位領域を全て失ってどの年にも存在しなくなり、記録も一緒に削除される集約地物。`domainRanges`
+   * は、一緒に削除される直轄領の記録の年（`anchorDeleteRange` の並び）。
    */
   endHereImpactCascadedWhole: (name: string, domainRanges?: string): string =>
     domainRanges === undefined
       ? `${aggregateName(name)}は下位領域がすべてなくなるため、どの年にも存在しなくなり、記録も同時に削除されます`
       : `${aggregateName(name)}は下位領域がすべてなくなるため、どの年にも存在しなくなり、記録と直轄領の記録（${domainRanges}）も同時に削除されます`,
   /**
-   * 編集した集約地物自身が、どの年にも存在しなくなり、記録も一緒に落ちるとき。下位領域が残って
-   * いることもあるので、理由は言わない。`domainRanges` は上と同じ。
+   * 編集した集約地物自身が、どの年にも存在しなくなり、記録も一緒に削除されるとき。下位領域が
+   * 残っていることもあるため、理由は記載しない。`domainRanges` は上と同じ。
    */
   endHereImpactSelfWhole: (name: string, domainRanges?: string): string =>
     `${aggregateName(name)}はどの年にも存在しなくなるため、記録${domainRanges === undefined ? '' : `と直轄領の記録（${domainRanges}）`}も削除されます`,
@@ -326,7 +326,7 @@ export const PROPERTY_STRINGS = {
   endChildrenKeep: '下位領域は残す',
   endChildrenTogether: '下位領域も同じ年に終わらせる',
   /** 終了年を変えずに上の選択だけを変えるボタン。 */
-  endChildrenButton: '下位領域も終了するかを変更',
+  endChildrenButton: '下位領域の終了設定を変更',
   /** 上のボタンを押しても、どちらを選んでも同じ結果になるとき。 */
   endChildrenNoDifference: 'この終了年まで存在する下位領域がないため、変更できません',
   endChildrenEnds: (count: number, names: string, year: string, returns: string | null): string =>
@@ -342,7 +342,7 @@ export const PROPERTY_STRINGS = {
   directDomainInputsHeading: '直轄領から削除される内容',
   directDomainInputColor: '色',
   directDomainInputsLost: (parentName: string, name: string, range: string, inputs: string): string =>
-    `${FEATURE_NAME_TEXT.quoted(parentName)}は${range}末端地物に戻るため、直轄領${FEATURE_NAME_TEXT.quoted(name)}に設定した${inputs}は、その期間分が削除されます`,
+    `${FEATURE_NAME_TEXT.quoted(parentName)}は${range}、末端地物に戻るため、直轄領${FEATURE_NAME_TEXT.quoted(name)}に設定した${inputs}は、その期間分が削除されます`,
   /** 上位領域がどの年にも存在しなくなり、直轄領の記録が一緒に無くなる区間の分。 */
   directDomainInputsLostWithOwner: (parentName: string, name: string, range: string, inputs: string): string =>
     `${FEATURE_NAME_TEXT.quoted(parentName)}がどの年にも存在しなくなるため、直轄領${FEATURE_NAME_TEXT.quoted(name)}の${inputs}（${range}）は削除されます`,
@@ -360,14 +360,14 @@ export const PROPERTY_STRINGS = {
   intervalChanged: '存続期間を変更しました。',
   /** 上位領域の終わりを外すか延ばして、最上位になっていた下位領域を元の所属へ戻した。 */
   /**
-   * 開始を動かした期間に下位領域が無いので、下位領域ができた最初の年 `to` の形を写した
-   * 末端地物にした（`source` が `following`）。形の直し方も言う。
+   * 開始を動かした期間に下位領域が無いため、下位領域ができた最初の年 `to` の形を写した
+   * 末端地物にした（`source` が `following`）。形の直し方も示す。
    */
   intervalLeafPeriodFollowing: (from: string, to: string): string =>
-    `${from}から${to}までは、${to}の下位領域を合わせた形をコピーした末端地物にしました。形は${from}に移動すると編集できます。`,
+    `${from}から${to}までは、${to}の下位領域を合わせた形をコピーし、この地物を末端地物にしました。形は${from}に移動すると編集できます。`,
   /** 終わりを延ばした期間に、直前の年の形を写した（`source` が `preceding`）。 */
   intervalLeafPeriodPreceding: (from: string, to: string): string =>
-    `${from}から${to}までは、${from}直前の下位領域を合わせた形をコピーした末端地物にしました。形は${from}に移動すると編集できます。`,
+    `${from}から${to}までは、${from}直前の下位領域を合わせた形をコピーし、この地物を末端地物にしました。形は${from}に移動すると編集できます。`,
   /**
    * 集約地物の歴史の錨が、下位領域の無い年へ広がるとき。`from` は、下位領域の無い集約地物になる
    * 最初の年。頭に `intervalEditFailedPrefix` が付く。
@@ -386,14 +386,14 @@ export const PROPERTY_STRINGS = {
    * 年の上位領域の名前。「輪」「循環参照」は用語集に無いので使わない。
    */
   intervalParentBelowSelf: (year: string, name: string): string =>
-    `${year}に、この地物と「${name}」が互いの下位領域になってしまいます。先に所属変更でどちらかの所属を変更してください。`,
+    `${year}に、この地物と「${name}」が互いの下位領域になってしまいます。先にどちらかの所属変更を行ってください。`,
   /**
    * 集約地物の歴史の錨の開始を後ろへ動かしても、前の年に下位領域があるので集約地物のままで、
    * 記録が変わらない。`year` は動かした先の年。失敗ではないので、頭に
    * `intervalEditFailedPrefix` を付けない。
    */
   intervalStartChangesNothing: (year: string): string =>
-    `開始年を${year}に変更しても、その前の年もこの地物は下位領域を持つため、同じ内容の歴史の錨が増えるだけです。開始年は変更しませんでした。`,
+    `開始年を${year}に変更しても、それより古い年もこの地物は下位領域を持つため、同じ内容の歴史の錨が増えるだけです。開始年は変更しませんでした。`,
   /**
    * 編集で、1 枚の面の年の上位領域が下位領域を持つことになるが、直轄領を持つ集約地物に作り
    * 替えられない（`domain/affiliation/leaf-parent-settle.ts`）。形を求められないときと、
@@ -406,7 +406,7 @@ export const PROPERTY_STRINGS = {
     names === ''
       ? `存続期間を変更しました。下位領域 ${String(count)} 件が、${year}からこの上位領域の配下に戻りました。`
       : `存続期間を変更しました。下位領域 ${String(count)} 件（${names}）が、${year}からこの上位領域の配下に戻りました。`,
-  /** 一緒に終わった集約地物。終わらせた年と違うことがあるので、年ごとに 1 文で言う。 */
+  /** 一緒に終わった集約地物。終わらせた年と違うことがあるため、年ごとに 1 文で示す。 */
   endHereDoneCascaded: (names: string, year: string): string =>
     `下位領域がなくなった「${names}」も、${year}で終了しました。`,
   /** 一緒に終わった集約地物が、より新しい年に下位領域が戻るので再び現れる。年ごとに 1 文。 */
@@ -421,7 +421,7 @@ export const PROPERTY_STRINGS = {
   /** ステータスバー: どの年にも存在しなくなり、記録も消えた集約地物。`withDomains` は、直轄領の記録も消えたもの。 */
   endHereDoneCascadedWhole: (names: string, withDomains = false): string =>
     `下位領域がすべてなくなった「${names}」は、どの年にも存在しなくなったため、記録${withDomains ? 'と直轄領の記録' : ''}も同時に削除しました。`,
-  /** ステータスバー: 編集した集約地物自身がどの年にも存在しなくなり、記録も消えた。理由は言わない。 */
+  /** ステータスバー: 編集した集約地物自身がどの年にも存在しなくなり、記録も消えた。理由は記載しない。 */
   endHereDoneSelfWhole: (name: string, withDomains = false): string =>
     `「${name}」はどの年にも存在しなくなったため、記録${withDomains ? 'と直轄領の記録' : ''}も削除しました。`,
   /** ステータスバー: どの年にも存在しなくなったが、記録は残った集約地物。 */
@@ -431,7 +431,7 @@ export const PROPERTY_STRINGS = {
   endHereImpactHeadingPromoted: '最上位になるもの',
   /**
    * より新しい年に、この地物の下位領域になる地物。それまで最上位だったもの、別の上位領域の
-   * 下にあったもの、その年に始まるものがあるので、「最上位のまま」「最上位になる」とは言わない。
+   * 下にあったもの、その年に始まるものがあるため、「最上位のまま」「最上位になる」とは表記しない。
    */
   endHereImpactHeadingLaterChildren: '下位領域にならないもの',
   endHereImpactLaterChildren: (year: string, count: number, names: string): string =>
@@ -470,8 +470,8 @@ export const PROPERTY_STRINGS = {
   impactAutoRemovedDomainRecords: (name: string, ranges: string): string =>
     `${aggregateName(name)}がどの年にも存在しなくなるため、直轄領の記録（${ranges}）も同時に削除されます`,
   /**
-   * 下位領域を失う年にだけ消え、ほかの年の記録は残る集約地物。残る年が、消える年より古い
-   * 側だけ・新しい側だけ・それ以外、のどれかで言い分ける。
+   * 下位領域を失う年にだけ消え、ほかの年の記録は残る集約地物。残る年が、消える年より古い側だけ・
+   * 新しい側だけ・それ以外、のどれかで文言を使い分ける。
    */
   impactPartlyRemovedOlderRemains: (count: number, names: string): string =>
     `${String(count)} 件（${names}）は、下位領域がすべてなくなる年から存在しなくなります（それより古い年の記録は残ります）`,
@@ -506,44 +506,44 @@ export const PROPERTY_STRINGS = {
   anchorDeleteLineRecord: (start: string, changes?: string): string =>
     `${start}から始まる、この地物の状態の記録が 1 件削除されます${changes === undefined ? '' : `（${changes}）`}`,
   anchorDeleteLineFallback: (at: string): string =>
-    `${at}からは、1 つ前の記録の状態が継続します（形・名前・種別・上位領域）`,
+    `${at}からは、1 つ古い記録の状態が継続します（形・名前・種別・上位領域）`,
   /** 1 つ古い記録は 1 枚の面だが、下位領域があるので、消しても集約地物のまま続くとき。 */
   anchorDeleteLineStaysAggregate: (at: string): string =>
     `${at}からも下位領域を持つ集約地物のままで、名前・種別・上位領域は 1 つ古い記録の内容になります（土地の外形は下位領域から決まります）`,
   /** 最初の歴史の錨を消すとき。1 つ前の記録が無いので、次の歴史の錨の年まで存在しなくなる。 */
   anchorDeleteLineFirst: (startsAt: string): string =>
-    `最初の記録のため、1 つ前の状態がありません。この地物は${startsAt}から始まり、それより前の年には存在しなくなります（地図・一覧ともに表示されません）`,
+    `最初の記録のため、1 つ古い記録がありません。この地物は${startsAt}から始まり、それより古い年には存在しなくなります（地図・一覧ともに表示されません）`,
   /** 地物の載っている最後の歴史の錨を消して、どの年にも存在しなくなるとき。 */
   anchorDeleteLineGone: 'この記録を削除すると、この地物はどの年にも存在しなくなります',
   /** 1 つ前の記録が先に終わっていて、消した年から存在しなくなるとき（1-3）。 */
   anchorDeleteLineGap: (at: string, reappearsAt: string | null): string =>
     reappearsAt === null
-      ? `1 つ前の記録は${at}より前に終了しているため、${at}以降、この地物は存在しなくなります`
-      : `1 つ前の記録は${at}より前に終了しているため、${at}から、この地物は存在しなくなります（${reappearsAt}の記録から再び存在します）`,
+      ? `1 つ古い記録は${at}より前に終了しているため、${at}以降、この地物は存在しなくなります`
+      : `1 つ古い記録は${at}より前に終了しているため、${at}から、この地物は存在しなくなります（${reappearsAt}の記録から再び存在します）`,
   /**
    * 消す前からその年に存在せず、存在する年も変わらないとき。歴史の錨はあるのに存在しない年なら、
-   * その理由（`derivedAbsenceCause` の文）も言う。
+   * その理由（`derivedAbsenceCause` の文）も示す。
    */
   anchorDeleteLineUnchanged: (at: string, cause: string | null): string =>
     cause === null
       ? `この地物は、削除前から${at}には存在しません（この記録を削除しても、存在する年は変わりません）`
       : `この地物は、${cause}、削除前から${at}には存在しません（この記録を削除しても、存在する年は変わりません）`,
   /**
-   * 歴史の錨は続いているのに、消した年から存在しなくなるとき。1 つ前の姿では、下位領域が無いか、
+   * 歴史の錨は続いているのに、消した年から存在しなくなるとき。1 つ前の状態では、下位領域が無いか、
    * 上位領域が集約地物として存在しない。`cause` は `derivedAbsenceCause` の文。
    */
   anchorDeleteLineAbsentByReading: (at: string, cause: string, reappearsAt: string | null): string =>
     reappearsAt === null
       ? `${at}から、${cause}、この地物は存在しなくなります`
       : `${at}から、${cause}、この地物は存在しなくなります（${reappearsAt}から再び存在します）`,
-  /** 上のどれにも当たらない変わり方は、存在しなくなる年・存在するようになる年をそのまま言う。 */
+  /** 上のどれにも当たらない変わり方は、存在しなくなる年・存在するようになる年をそのまま示す。 */
   anchorDeleteLineLost: (ranges: string): string => `この記録を削除すると、この地物は${ranges}、存在しなくなります`,
   anchorDeleteLineGained: (ranges: string): string => `この記録を削除すると、この地物は${ranges}、存在するようになります`,
   /** 上の 2 つの文に入れる年の範囲（終わりが無ければ「○年から先」）。 */
   anchorDeleteRange: (from: string, to: string | null): string => (to === null ? `${from}以降` : `${from}から${to}まで`),
-  /** 消す記録に終わりが打たれていて、1 つ前の記録がその終わりを引き継ぐとき。 */
+  /** 消す記録に終わりが指定されていて、1 つ前の記録がその終わりを引き継ぐとき。 */
   anchorDeleteLineEndKept: (end: string): string =>
-    `この記録の終了年（${end}）は 1 つ前の記録に引き継がれ、${end}で終了する状態は変わりません`,
+    `この記録の終了年（${end}）は 1 つ古い記録に引き継がれ、${end}で終了する状態は変わりません`,
   /** 消す記録に終わりが打たれていて、消すと終わりの年が変わるとき（1-3）。 */
   anchorDeleteLineEndChanged: (before: string | null, after: string | null): string =>
     after === null
@@ -684,7 +684,7 @@ export const PROPERTY_TEXT = {
   editTargetMissingAtTime: '編集対象が表示中の年に存在しません。',
   attributeEditFailed: '属性の編集を適用できませんでした。',
   /** 存続期間を直せないとき。 */
-  intervalWouldBeEmpty: '地物には少なくとも 1 つの歴史の錨が必要なため、最後の錨は削除できません。',
+  intervalWouldBeEmpty: '地物には少なくとも 1 つの歴史の錨が必要なため、最後の歴史の錨は削除できません。',
   intervalAnchorNotFound: '対象の歴史の錨が見つかりません。',
   /** 同じ値を置き直した（継続中の歴史の錨で［継続中にする］など）。 */
   intervalNoChange: '値が変更されていないため、存続期間は変わりません。',
@@ -696,7 +696,7 @@ export const PROPERTY_TEXT = {
   /**
    * 消しても、同じ年に同じ記録がまたできる歴史の錨を消そうとした。末端地物が下位領域を得た
    * 年のものや、上位領域と下位領域の形から決まる直轄領のものなど、理由はいろいろなので、
-   * 起きることだけを言う。
+   * 起きることだけを示す。
    */
   intervalDeleteChangesNothing: (thisTime: string): string =>
     `${thisTime}の歴史の錨は、削除しても同じ内容で作り直されるため、削除できません。`,
@@ -705,16 +705,16 @@ export const PROPERTY_TEXT = {
    * （`domain/affiliation/aggregate-leaf-period.ts`）。
    */
   intervalLeafPeriodShapeUnresolved:
-    '延長した期間には下位領域がないため、隣接する年の下位領域を合わせた形の末端地物として扱いますが、その形を作成できませんでした。',
+    '延長した期間には下位領域がないため、隣接する年の下位領域を合わせた形の末端地物として扱います。ただし、その形を作成できませんでした。',
   /** 開始を動かした期間に、写す形の元になる下位領域がもう存在する。 */
   intervalLeafPeriodChildrenPresent:
-    '延長した期間には下位領域がないため、隣接する年の下位領域を合わせた形の末端地物として扱いますが、その期間にはこの上位領域の下位領域がすでに存在し、形が重なります。その地物をこの上位領域の下位領域にする年で、所属変更をやり直してください。',
+    '延長した期間には下位領域がないため、隣接する年の下位領域を合わせた形の末端地物として扱います。しかし、その期間にはこの上位領域の下位領域がすでに存在し、形が重なります。その地物をこの上位領域の下位領域にする年で、所属変更をやり直してください。',
   /**
    * 終わりを延ばした期間に、写す形の元になる下位領域が、ほかの上位領域の下や最上位でまだ
    * 存在する。
    */
   intervalLeafPeriodFormerChildrenPresent:
-    '延長した期間には下位領域がないため、直前の年の下位領域を合わせた形の末端地物として扱いますが、その期間には元の下位領域が別の上位領域の下や最上位に存在し、形が重なります。延長した期間もこの上位領域の下位領域とする場合は、所属変更でその地物をこの上位領域の下位領域に戻してください。',
+    '延長した期間には下位領域がないため、直前の年の下位領域を合わせた形の末端地物として扱います。しかし、その期間には元の下位領域が別の上位領域の下や最上位に存在し、形が重なります。延長した期間もこの上位領域の下位領域にしたい場合は、所属変更でその地物を戻してください。',
   intervalEndNotAfterStart: '終了は開始より後にしてください。',
   intervalEndBeyondNextEnd: '終了は次の歴史の錨の開始より前にしてください。',
   /**

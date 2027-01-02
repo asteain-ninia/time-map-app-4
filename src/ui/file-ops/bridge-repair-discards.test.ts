@@ -141,7 +141,7 @@ describe('修復して読み込んだ後の文（B470）', () => {
     expect(loaded({ repaired: 3, discarded: 0, kept: 0 })).toBe('不整合 3 件を修復して読み込みました。');
     expect(loaded({ repaired: 0, discarded: 0, kept: 2 })).toMatch(/^読み込みました。変更せずに残した記録 2 件は、/);
     expect(loaded({ repaired: 2, discarded: 1, kept: 1 })).toMatch(
-      /^不整合 2 件を修復して読み込みました。同じ年に別の記録があった古い記録 1 件は、.*変更せずに残した記録 1 件は、/,
+      /^不整合 2 件を修復して読み込みました。同じ年に別の記録があった 1 件は、.*変更せずに残した記録 1 件は、/,
     );
   });
 });

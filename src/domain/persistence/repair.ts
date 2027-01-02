@@ -307,7 +307,7 @@ interface VertexVersion {
   readonly body: Vertex;
   readonly history: FeatureHistory;
   readonly entry: AnchorEntry;
-  /** その錨の地物がこの頂点を引いている（引いていない版は別の錨から紛れ込んだ写し）。 */
+  /** その歴史の錨の地物がこの頂点を参照している（参照していない版は別の歴史の錨から紛れ込んだ写し）。 */
   readonly cited: boolean;
 }
 
@@ -484,7 +484,7 @@ function reconcileVertexCoordinates(project: DomainProject, calendar: Calendar):
                 createAnchor(deriveAnchorId(history.featureId, piece.time), snapshot),
               );
         const end = next === undefined ? entry.end : next.time;
-        // 元の年の片は元の印のまま。割ってできた片の印は、理由の表で決める。
+        // 元の年の部分は元の印のままにする。分割してできた部分の印は、理由の表で決める。
         out.push(i === 0
           ? copyAnchorEntry(entry, anchor, entry.start, end)
           : splitOffEntry('coordinateRepaired', entry, anchor, piece.time, end));
@@ -548,7 +548,7 @@ function materializeOrphanHistoriesWithReport(
   const owners = new Set<FeatureId>(ownerIds);
   const isTarget = (h: FeatureHistory): boolean => owners.has(h.featureId) && isOrphanHistory(h);
   const lifted = moveRecordsOutOf(project.histories, isTarget, calendar);
-  // 移した後も持ち主の居ない歴史には、もう要る記録が残っていないので除く。
+  // 移した後も持ち主のいない歴史には、もう必要な記録が残っていないので除外する。
   const remaining = lifted.histories.filter((h) => !isTarget(h));
   const moved: DomainProject = { ...project, histories: remaining };
 
@@ -634,7 +634,7 @@ export interface RepairOptionsInContext {
   readonly note?: string;
 }
 
-/** 子を持つ末端の行で、既定を「そのまま残す」にしたときの 1 行の理由（文は表から引く）。 */
+/** 子を持つ末端地物の行で、既定を「そのまま残す」にしたときの 1 行の理由（文は表から取得する）。 */
 export const KEEP_LEAF_WITH_CHILDREN_NOTE = PERSISTENCE_MESSAGES.repairKeepLeafWithChildrenNote;
 
 /** 「下位領域を持つ末端」の行の既定。 */

@@ -183,7 +183,7 @@ export function useContextMenuActions({
           isEmphasizedByOtherAxis: (fid) =>
             isEmphasizedByOtherAxisUnderFilter(resolution, s.filter, fid),
         },
-        // すでに歴史の錨がある年では、「この年に歴史の錨を作成」を灰色にして理由を見せる。
+        // すでに歴史の錨がある年では、「この年に歴史の錨を作成」を灰色表示にして理由を表示する。
         hasAnchorAt: (fid) => anchorExistsAt(fid, s.currentTime),
         endHereRefusal: (fid) => {
           const series = s.domain.histories.find((h) => h.featureId === fid)?.series;

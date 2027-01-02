@@ -171,7 +171,7 @@ function markerDistSq(
     return d<=grabRadius*grabRadius?d:Infinity;
   }
   const r=pointMarkerRadiusPx(size);
-  // 掴める範囲が画面の端に掛かる周回を残す。どれに当たるかは、下の距離で決める。
+  // 掴める範囲が画面の端に掛かる周回を残す。どれに当たるかは、下の距離判定で決める。
   const delta = wrap?.marginDeg ?? 0;
   let best=Infinity;
   for(const off of drawnLonOffsets(coord.lon-delta,coord.lon+delta,wrap)){
@@ -304,7 +304,7 @@ function drawnAreaAtPoint(
   let hit: FeatureId | null = null;
   for (const area of areas) {
     // 隠れた面は通り抜けて、下の面に当たる。隠れていても描く選択中の地物は、{@link topDrawnArea} が
-    // 先に見る。
+    // 先に調べる。
     if (visibleIds !== null && !visibleIds.has(area.featureId)) continue;
     if (areaContainsPoint(area, worldPoint, wrap)) hit = area.featureId; // 後続の（上にある）面情報を優先する。
   }

@@ -297,7 +297,7 @@ export function* followHoldersByYear(
         const shared = here.some((p) => p.faces.length > 0);
         // 位置が変わったら、元の位置を持ち越さず、移った位置で入れ直す。
         if (!shared && (!(carried ?? cited).has(id) || movedAt.get(id)?.has(i))) continue;
-        // 相手が居なくなった年は、直前の区間で共有した位置で、別の隣の辺に乗るかを調べる。
+        // 相手が存在しなくなった年は、直前の区間で共有した位置で、別の隣の辺に乗るかを調べる。
         const last = shared ? undefined : carried?.get(id)?.find((p) => p.faces.length > 0);
         const list = last === undefined ? here : [...here, last];
         const spot = spotOf(id, list);
@@ -376,7 +376,7 @@ export function* followHoldersByYear(
 }
 
 /**
- * `span` の間に、面 `face` の境の途中に乗る隣の頂点と、`droppable` のうち面が引く頂点の、
+ * `span` の間に、面 `face` の境の途中に乗る隣の頂点と、`droppable` のうち面が参照する頂点の、
  * それぞれの期間。
  */
 function neighboursOnBorder(
@@ -393,7 +393,7 @@ function neighboursOnBorder(
   const region = new BoxBuilder();
   for (const id of referencedVertexIds(face)) region.add(snap.vertices.byId.get(id)?.coordinate);
   const box = region.box();
-  // 世界を一周する輪は、頂点の範囲が土地の範囲と違うので、全部の隣を見る。
+  // 世界を一周する輪は、頂点の範囲が土地の範囲と違うので、すべての隣を確認する。
   const circling = face.shape.rings.some((r) => r.circlingSide !== undefined);
   const near = histories.filter((x, k) => k !== own && (circling || nearRegion(x, box)));
   const cited = new Set(referencedVertexIds(face));

@@ -18,7 +18,7 @@ import { type AdjacencyGraph, neighborsOf } from './adjacency';
 import { deriveSelectedColor, parseHex, rgbToHex } from './color-math';
 import { baseColorCount, colorAtIndex, type Palette } from './palette';
 
-/** 比べるための色の書き方（大文字・3 桁などをそろえる）。読めない文字列はそのまま返す。 */
+/** 比較用の色文字列に正規化する（大文字・3 桁などをそろえる）。読めない文字列はそのまま返す。 */
 export function canonicalColor(color: string): string {
   const rgb = parseHex(color);
   return rgb === null ? color : rgbToHex(rgb.r, rgb.g, rgb.b);
@@ -199,7 +199,7 @@ export function computeColorPlan(
     const cap = (forbidden.size + 1) * baseCount;
     let index = 0;
     while (index < cap && forbidden.has(atIndex(index).canonical)) index += 1;
-    // 年が変わってから隣になる面の色ごとの、同じ色で隣り合う長さ。いちばん短い色を選ぶ。
+    // 年が変わってから隣になる面の色ごとに、同じ色で隣り合う長さを計算する。いちばん短い色を選ぶ。
     const costs = clashCosts(periodNeighbors.get(id), chosenCanonical, canonical);
     let cost = costs?.get(atIndex(index).canonical);
     if (costs !== undefined && cost !== undefined) {

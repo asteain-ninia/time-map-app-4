@@ -45,7 +45,7 @@ export async function stepExplorationHistory(page: Page, action: 'undo' | 'redo'
   return frame;
 }
 
-/** 保存ボタンを押しただけでは分割ではない。新しい名の片を記録から読む。 */
+/** 保存ボタンを押しただけでは分割の完了とみなさない。新しい名前の分割片を記録から読み取る。 */
 export async function saveExplorationSplit(page: Page, name: string, record: RecordFinding): Promise<boolean> {
   const form = page.getByTestId('add-property-form');
   await expect(form).toBeVisible();

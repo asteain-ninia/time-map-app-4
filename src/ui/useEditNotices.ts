@@ -26,8 +26,8 @@ export function useDraftLossNotices(
   statusMessageStore: StatusMessageStore,
   dragCancelledByLoadRef: MutableRefObject<boolean>,
 ) {
-  // 設定の補正で年が動いた先。同じ補正をほかの文（捨てた下書き・取り消したドラッグ）が言ったら、重ねて
-  // 言わないよう null へ戻す。
+  // 設定の補正で年が動いた先。同じ補正をほかの文（捨てた下書き・取り消したドラッグ）で表示したら、
+  // 重複して表示しないよう null に戻す。
   const rangeClampMovedToRef = useRef<TimePoint | null>(null);
   useEffect(
     () =>
@@ -82,9 +82,9 @@ export function useDraftLossNotices(
     [statusMessageStore],
   );
   /**
-   * 確定（設定の［保存］・取り消し・やり直し）を実行し、途中で年の補正の文が出ていたら、
-   * 結果の文の後で出し直す。補正の文は処理の途中で出るので、そのままでは結果の文に上書きされる。
-   * 補正で年が動いたのに誰も言っていなければ、結果の文の後ろへ、動いた先の年を続ける。
+   * 確定（設定の［保存］・取り消し・やり直し）を実行し、途中で年の補正の文が出ていたら、結果の文の
+   * 後で出し直す。補正の文は処理の途中で出るので、そのままでは結果の文に上書きされる。補正で年が
+   * 動いたのにまだ表示されていなければ、結果の文の後ろへ、動いた先の年を続ける。
    */
   const keepRangeClampNotice = useCallback(
     (commit: () => void): void => {

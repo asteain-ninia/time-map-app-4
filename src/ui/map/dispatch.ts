@@ -82,7 +82,7 @@ export interface LeftPanRule {
   readonly fromFeature: boolean;
 }
 
-/** 判定の入力。`hit` は左ボタンの `leftPan` にだけ使い、どれを選ぶかは選択の側が決める。 */
+/** 判定の入力。`hit` は左ボタンの `leftPan` にだけ使い、どれを選ぶかは選択処理の側が決める。 */
 export interface DispatchInput {
   readonly mode: EditMode;
   readonly button: PointerButton;

@@ -4,7 +4,7 @@
 // と続いてしまう。幅の見積もり {@link RAIL_GROUP_WIDTH} は CSS の固定の幅と同じ値なので、
 // 実際の幅とずれない。
 
-/** 畳みの段（狭くなるほど後ろの段になる）。分岐識別子は定数を経由する。 */
+/** 折りたたみの段階（狭くなるほど後の段階になる）。分岐識別子は定数を経由する。 */
 export const RAIL_FOLD = {
   /** 1440px 以上。全部出す。 */
   Full: 'full',
@@ -149,5 +149,5 @@ export function railContentWidth(level: RailFoldLevel): number {
  */
 export const RAIL_MIN_CONTENT_WIDTH = 672;
 
-/** 支える最小の窓幅。この幅で操作列が収まることを契約テストが固定する。 */
+/** 対応する最小のウィンドウ幅。この幅で操作列が収まることを契約テストで固定する。 */
 export const RAIL_MIN_WINDOW_WIDTH = 800;

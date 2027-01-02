@@ -348,7 +348,7 @@ export function introducedLongEdgeStartIndexes<Id>(
   const measure = (p: number, q: number, count: number): void => {
     const ip = matched[p]!;
     const iq = matched[q]!;
-    // 前の並びを p から q へ進む道のり。輪の終わりをまたぐ分は一周のずれを足す。
+    // 前の並びを p から q へ進む距離。輪の終わりをまたぐ分は一周のずれを足す。
     const path = frame[iq]! - frame[ip]! + (closed && iq <= ip ? winding : 0);
     const expected = path + moved[q]! - moved[p]!;
     let walked = 0;
@@ -417,7 +417,7 @@ export function subdivideLongEdges(mp: GeoMultiPolygon): GeoMultiPolygon {
   );
 }
 
-/** 点と線分の距離の 2 乗と、線分のどこに近いか（0〜1）。許す幅を指定したときだけ使う。 */
+/** 点と線分の距離の 2 乗と、線分上で最も近い位置（0〜1）を返す。許容幅を指定したときだけ使う。 */
 function pointSegmentDistance2(
   p: WorldCoordinate,
   a: WorldCoordinate,
@@ -434,7 +434,7 @@ function pointSegmentDistance2(
 
 /** {@link restoreDroppedPoints} の、省ける引数。 */
 export interface RestoreDroppedPointsOptions {
-  /** 辺からこの距離（格子の目盛り）以内の点も戻す。省くか 0 なら、ちょうど辺の上にある点だけ。 */
+  /** 辺からこの距離（格子の目盛り）以内の点も返す。省略するか 0 なら、ちょうど辺の上にある点だけ。 */
   readonly toleranceCells?: number;
   /**
    * 候補を、渡された経度のままの位置にだけ戻す。+180 度と -180 度を別の点とみなすので、

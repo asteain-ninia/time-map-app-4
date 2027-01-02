@@ -12,8 +12,8 @@ import type {
 import type { EvaluatedArea, FeatureStyle } from './feature-layer';
 
 /**
- * 形のほかに、描くのに要るもの（色・ラベル・選んでいるか）。`emphasized` は、表示する階層の
- * 計算から引き継ぐ。
+ * 形状以外に描画に必要な情報（色・ラベル・選択状態）。`emphasized` は、表示する階層の計算から引き
+ * 継ぐ。
  */
 export interface DisplayPresentation {
   readonly style: FeatureStyle;

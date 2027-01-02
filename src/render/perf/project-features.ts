@@ -29,7 +29,7 @@ const SYNTHETIC_STYLE: FeatureStyle = {
 
 /** 計測用にドメインのプロジェクトを評価した結果。 */
 export interface ProjectFeatureScene {
-  /** ハーネスが描画する描画用地物。解決済みのドメイン地物 1 件につき 1 件になる。 */
+  /** ハーネスが描画する地物。解決済みのドメイン地物 1 件につき 1 件になる。 */
   readonly features: readonly EvaluatedFeature[];
   /** 実際に計測を実行したデータの規模。定数ではない。 */
   readonly scale: { readonly objectCount: number; readonly meanAnchorsPerFeature: number };

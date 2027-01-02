@@ -23,7 +23,7 @@ import { locateInWorldArea, worldAreaKm2, type WorldArea } from '../../domain/wo
 import { projectSettingsOfRoot } from '../file-ops/ui-settings-bridge';
 import { featuresAt, verticesAt } from '../live-lookup';
 
-/** どの末端地物を報告するか。id と名前のどちらに当たっても採る（両方空なら何も採らない）。 */
+/** どの末端地物を報告するか。id と名前のどちらに一致しても対象にする（両方空なら何も含めない）。 */
 export interface LeafReportQuery {
   readonly ids?: readonly string[];
   readonly names?: readonly string[];
@@ -36,7 +36,7 @@ export interface LeafReportEntry {
   readonly name: string;
   readonly kindLabel: string | null;
   readonly color: ColorInfo;
-  /** 自分の錨列の各区間の開始年（錨列を持たない＝集約地物の系列に入っているなら null）。 */
+  /** 自分の歴史の錨の各区間の開始年（歴史の錨の列を持たない＝集約地物の系列に入っているなら null）。 */
   readonly anchorStartYears: readonly number[] | null;
   /** 面積（km²。外周 − 穴、プロジェクトの測地設定）。形が引けなければ null。 */
   readonly areaKm2: number | null;
@@ -69,8 +69,8 @@ function insideAny(mp: GeoMultiPolygon, lon: number, lat: number): boolean {
 }
 
 /**
- * 測る形。世界を一周する輪を持つ面は平らな多角形に直せないので、計算用の面で持つ（読めないまま返すと、
- * 面積や重なりを見る検査が何も見ずに通る）。
+ * 計測用の形状。世界を一周する輪を持つ面は平面の多角形に直せないので、計算用の面として保持する
+ * （読めないまま返すと、面積や重なりを見る検査が何も検証せずに通ってしまう）。
  */
 type Measured =
   | { readonly planar: GeoMultiPolygon; readonly world?: undefined }

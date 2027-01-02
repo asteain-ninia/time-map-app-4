@@ -42,7 +42,7 @@ export interface YearHistory {
   readonly previous: () => TimePoint | undefined;
   /** 次に戻る時点を捨てる（もう行けない年）。 */
   readonly dropPrevious: () => void;
-  /** 直前の年の動きは「戻る」だった。その動きを積まず、戻った先を履歴から外す。 */
+  /** 直前の年の移動は「戻る」だった。その移動を履歴に追加せず、戻った先を履歴から外す。 */
   readonly wentBack: () => void;
 }
 
@@ -60,7 +60,7 @@ export function useYearHistory<S>(
   const moves = useRef(0);
 
   const beginRun = useCallback((run: YearRun): void => {
-    // 終わりの知らせが届かないまま同じ種類が始まったら、新しい移動として数える。
+    // 終わりの通知が届かないまま同じ種類が始まったら、新しい移動として数える。
     runs.current.delete(run);
     // 2 つが重なったら（再生中につまみを引くなど）、全部が終わるまでを 1 回の移動とする。
     if (runs.current.size === 0) recorded.current = false;

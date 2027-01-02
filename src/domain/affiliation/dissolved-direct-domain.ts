@@ -445,8 +445,8 @@ export function endHereAt(
 }
 
 /**
- * `at` の終わりの、下位領域ごと終わる印を `withChildren` のとおりにする。省略すると、
- * `anchorId` の今の終わりに合わせる。
+ * `at` の終了時点にある、下位領域ごと終わる印を `withChildren` のとおりにする。省略すると、
+ * `anchorId` の現在の終わりに合わせる。
  */
 function endMarkedAs(series: AnchorSeries, anchorId: AnchorId, at: TimePoint, withChildren?: boolean): AnchorEnd {
   return endMarked(at, withChildren ?? endsWithChildren(series.entries.find((e) => e.anchor.id === anchorId)?.end ?? null));
@@ -543,7 +543,7 @@ function endedWhileDissolved(
   const endsInside = end !== null && dissolvedIntervalsOf(index, parentId).some((iv) =>
     iv.end !== null && compare(iv.end, stopsAt, calendar) === 0 && insideAny(end, [iv], calendar));
   if (!endsInside) return undefined;
-  // 解散の年に直した記録には印が無い。終わらせる前の中身は、その前の直轄領の記録にある。
+  // 解散の年に直した記録には印が無い。終わらせる前の内容は、その前の直轄領の記録にある。
   const original = lastDirectDomainBefore(entries, next, id);
   if (original === undefined || contentKey(original) !== contentKey(entries[next]!)) return undefined;
   return { keptFrom: entries[next + 1]?.start ?? null };
@@ -590,7 +590,7 @@ function outlineKey(entry: AnchorEntry, leaf: LeafFeature): string {
 }
 
 /**
- * `from` からは `before`、それより前は `after` のとおりにした記録。`from` に上位領域と一緒に
+ * `from` からは `before`、それより前は `after` のとおりにした記録。`from` の時点で上位領域と一緒に
  * 終わったままの地物は、再び存在する年から戻す。
  */
 function keepFrom(
@@ -639,8 +639,8 @@ function joined(entries: readonly AnchorEntry[], calendar: Calendar): AnchorSeri
 }
 
 /**
- * 2 つの記録の並びが、同じ年に同じ内容と同じ二次錨の印を持つか。内容は参照で比べる。違うと判定
- * しても、同じ内容を書き直すだけで済む。
+ * 2 つの記録の並びが、同じ年に同じ内容と二次錨の印を持つか。内容は参照で比べる。違うと判定しても、
+ * 同じ内容を書き直すだけで済む。
  */
 function sameRecords(a: readonly AnchorEntry[], b: readonly AnchorEntry[], calendar: Calendar): boolean {
   return a.length === b.length && a.every((x, i) => {

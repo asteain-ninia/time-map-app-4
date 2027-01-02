@@ -5,8 +5,8 @@ import { INTERNAL_ERROR_MESSAGE } from '../internal-error-messages';
 import { AFFILIATION_REJECT, type AffiliationRejectKind } from './candidates';
 
 /**
- * 断りの文に入れる操作の名前（「〜ので、所属変更を確定しませんでした。」）。画面のコマンドの
- * 名前（`COMMAND_LABEL_TEXT.affiliation`）と同じ語にする。
+ * 拒否のメッセージに入れる操作名（「〜ので、所属変更を確定しませんでした。」）。画面のコマンド名
+ * （`COMMAND_LABEL_TEXT.affiliation`）と同じ語にする。
  */
 export const MSG_AFFILIATION_OPERATION_NAME = '所属変更';
 
@@ -23,7 +23,7 @@ export const MSG_AFFILIATION_CYCLE =
 
 /** 新しい上位領域が、その年に存在しない。 */
 export const MSG_AFFILIATION_PARENT_MISSING =
-  '移動先の面情報が見つからないため、所属変更できません。';
+  '新しい上位領域の面情報が見つからないため、所属変更できません。';
 
 /** 対象が対象時刻に存在しない。 */
 export const MSG_AFFILIATION_TARGET_MISSING =
@@ -31,10 +31,10 @@ export const MSG_AFFILIATION_TARGET_MISSING =
 
 /** 選んだ地物が、下位領域を 1 つも持たない集約地物だけ（その年に存在しないので移せない）。 */
 export const MSG_AFFILIATION_TARGET_KIND =
-  '下位領域を 1 つも持たない集約地物は、所属変更できません。';
+  '下位領域を 1 つも持たない集約地物は、この年に存在しないため所属変更できません。';
 
 /**
- * 選んだ地物が、どれももう新しい上位領域のすぐ下にある。書くと、中身の同じ歴史の錨が
+ * 選んだ地物が、どれもすでに新しい上位領域のすぐ下にある。書き込むと、内容の同じ歴史の錨が
  * 増えるだけなので確定しない。
  */
 export function msgAffiliationAlreadyUnder(names: readonly string[], parentName: string): string {
@@ -51,7 +51,7 @@ export function msgAffiliationAlreadyTop(names: readonly string[]): string {
  * （`parent-cycle-refusal.ts`）。`year` はそうなる最初の年で、名前はどちらも確定の年のもの。
  */
 export function msgAffiliationParentCycle(year: string, target: string, destination: string): string {
-  return `${year}から「${destination}」が「${target}」の下位領域になるため、「${target}」を「${destination}」の下位領域にはできません。別の上位領域を選んでください。`;
+  return `${year}から「${destination}」が「${target}」に属するため、「${target}」は「${destination}」の下位領域にできません。別の上位領域を選んでください。`;
 }
 
 /** 断りの文に並べる名前の数（残りは件数で言う）。 */
@@ -69,8 +69,8 @@ export const MSG_AFFILIATION_PARENT_KIND =
   '点情報・線情報は新しい上位領域に指定できません。面情報を指定してください。';
 
 /**
- * 候補が直轄領。名前ではなくデータの印で見分けるので、「名前を変えれば上位領域にできる」とは
- * 言わない。
+ * 候補が直轄領。名前ではなくデータ上の印で見分けるため、「名前を変えれば上位領域にできる」とは
+ * 案内しない。
  */
 export const MSG_AFFILIATION_DIRECT_DOMAIN =
   'この地物は直轄領のため、新しい上位領域に指定できません（名前を変えても直轄領のままです）。指定すると直轄領がさらに作られて階層が深くなります。別の面情報を選んでください。';
@@ -119,8 +119,8 @@ export function msgAffiliationLaterDirectDomain(
 }
 
 /**
- * 確定の年の形から、直轄領を作れない。画面に出ている年なので、年を言わず、「○年へ行って」とも
- * 言わない。案では作れて、確定の作り替えだけができないときに出る。
+ * 確定の年の形から、直轄領を作れない。画面に表示されている年なので、年は示さず、「○年へ行って」
+ * とも案内しない。案では作れて、確定時の作り替えだけができないときに出る。
  */
 export function msgAffiliationCommitYearDirectDomain(
   name: string,
@@ -130,9 +130,9 @@ export function msgAffiliationCommitYearDirectDomain(
 }
 
 /**
- * 分割・穴あけでできた地物が、より新しい `year` にも上位領域の下位領域として残るのに、
- * その年の上位領域の形から直轄領を作れない。どちらの操作にも上位領域を選ぶ所は無いので、
- * 形を直すことだけを案内する。
+ * 分割・穴あけでできた地物が、より新しい `year` にも上位領域の下位領域として残るのに、その年の
+ * 上位領域の形から直轄領を作れない。どちらの操作にも上位領域を選ぶ項目は無いため、形を
+ * 直すことだけを案内する。
  */
 export function msgNewFeatureStaysDirectDomain(year: string, name: string, operation: string): string {
   return `${year}の「${name}」から下位領域の分を除いた直轄領を作成できなかったため、${operation}を確定しませんでした。${operation}で新しくできる地物は、${year}にも「${name}」の下位領域として残ります。${year}に移動し、「${name}」とその下位領域の形を修正してからやり直してください。`;

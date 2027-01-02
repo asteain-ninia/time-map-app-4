@@ -172,7 +172,7 @@ export interface AddToolControllerProps<S> {
   readonly onPendingNavigationLost?: ((kind: SaveNavigationKind) => void) | undefined;
   /** 編集メニューの「元に戻す」が呼ぶ、最後の点を取り消す関数を知らせる。 */
   readonly onToolPointUndoChange?: ToolPointUndoChange | undefined;
-  /** 一覧で地物を選んで描いている形を捨てた後に、視点をその地物へ合わせる。 */
+  /** 一覧で地物を選んで描画中の形を破棄した後に、視点をその地物へ合わせる。 */
   readonly onFocusSelection?: (() => void) | undefined;
   /** いま見ている年の、上位領域の候補。 */
   readonly parentCandidates?: readonly ParentCandidate[] | undefined;
@@ -247,7 +247,7 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
   const [pendingDiscard, setPendingDiscardState] = useState<PendingDiscard | null>(null);
   const pendingRef = useRef<PendingDiscard | null>(null);
   const setPendingDiscard = useCallback((next: PendingDiscard | null) => {
-    // 保存の終わりと利用者の答えが同じ描画の間に来ても、最新の意思を読む。
+    // 保存の終了と利用者の回答が同じ描画の間に来ても、最新の意思を参照する。
     pendingRef.current = next;
     setPendingDiscardState(next);
   }, []);
@@ -353,7 +353,7 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
       propertiesDirtyRef.current,
       addDraft?.typedName() ?? '',
     );
-  /** いま捨てると失うものの文。確定したあとの形は頂点の数で言わない。 */
+  /** いま破棄すると失われる内容の文言。確定後の形は頂点数で表現しない。 */
   const describeDraft = (): string => {
     if (shapeConfirmed) {
       return propertiesDirtyRef.current
@@ -747,7 +747,7 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
     [add.phase, schedulePreview],
   );
 
-  // ポインタが地図を出たら予約も最後の位置も捨てる。Ctrlで下見を戻さない。
+  // ポインタが地図から出たら、予約も最後の位置も捨てる。Ctrl でプレビューを戻さない。
   const clearPreviewOnLeave = add.clearPreview;
   const onMapPointerLeave = useCallback(() => {
     dropPendingPreview();
@@ -782,7 +782,7 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
 
   useReportModal(props.onModalChange, pendingDiscard !== null);
 
-  // オプションバーの中身が消されたときに、押し込み直すための番号。下の 4 つの effect が使う。
+  // オプションバーの中身が消されたときに、入れ直すための番号。下の 4 つの effect が使う。
   const optionBarEpoch = useOptionBarEpoch(optionBar);
   useEffect(() => {
     if (optionBar === undefined) return;
@@ -1069,7 +1069,7 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
         }
         add.cancel();
         if (shapeConfirmed && what !== '') {
-          // 名前などを入力している間は、頂点の数では言えないので、失うものの文で言う。
+          // 名前などを入力している間は、頂点の数では表せないため、失うものを示す文を表示する。
           onDraftLost?.(
             what,
             reason === DISCARD_REASON.Select

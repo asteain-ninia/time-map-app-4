@@ -39,7 +39,7 @@ export interface MountRenderOptions {
   /** 地図の canvas を置く div。 */
   readonly el: HTMLDivElement;
   readonly store: MountStore;
-  /** 部品間で共有する可変の参照（編集プレビューと保留中の再描画を直ちに描く関数）。 */
+  /** コンポーネント間で共有する可変の参照（編集プレビューと、保留中の再描画を直ちに描画する関数）。 */
   readonly transients: MountTransients;
   /** 有効なレンダラを格納する参照。 */
   readonly rendererRef: MutableRefObject<AddHostPorts | null>;
@@ -117,7 +117,8 @@ export function createMountRender(options: MountRenderOptions): MountRender {
         store.getState().projectSettings.areaLabelOccupancyThreshold,
     }),
     fitNamesToArea: () => store.getState().appSettings.fitNamesToArea,
-    // グリッドの間隔・色・不透明度は設定から読み、残りは既定を使う。間隔は許された値に直す。
+    // グリッドの間隔・色・不透明度は設定から読み、残りは既定値を使う。間隔は許可された値に
+    // 補正する。
     gridStyle: (): GridStyle => {
       const ps = store.getState().projectSettings;
       return {
@@ -229,7 +230,7 @@ export function createMountRender(options: MountRenderOptions): MountRender {
     return true;
   };
 
-  // 描いている地物を全部収める。1 つも無ければ、世界全体。隠した地物は数えない。
+  // 描いている地物を全部収める。1 つも無ければ、世界全体を収める。隠した地物は数えない。
   fitCameraToAllRef.current = (): void => {
     const s = store.getState();
     const { viewport } = ports.readCamera();

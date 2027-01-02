@@ -63,13 +63,13 @@ export function moveVertexSet(
  * 頂点を持たないので、下位の末端地物の頂点を動かす。
  */
 export interface AggregateMovePlan {
-  /** 引いた集約地物の下にある、その年に居る末端地物の全部（途中の集約地物をたどる）。 */
+  /** 引いた集約地物の下にある、その年に存在するすべての末端地物（途中の集約地物をたどる）。 */
   readonly leaves: readonly LeafFeature[];
   /** 動かす頂点。下位領域どうしだけで共有している頂点もここに入る。 */
   readonly movingVertexIds: readonly VertexId[];
-  /** 動かさない頂点。{@link leaves} が引く頂点のうち、外の面もその年に引いているもの。 */
+  /** 動かさない頂点。{@link leaves} が参照する頂点のうち、外の面もその年に参照しているもの。 */
   readonly fixedVertexIds: readonly VertexId[];
-  /** 動く頂点を 1 つ以上持つ末端地物の数（状態行が言う「動かした下位領域の数」）。 */
+  /** 動く頂点を 1 つ以上持つ末端地物の数（状態行に表示される「動かした下位領域の数」）。 */
   readonly movedLeafCount: number;
 }
 

@@ -63,7 +63,7 @@ export function useMenuInWindow(x: number, y: number, direction: MenuOpenDirecti
     setPosition((prev) => (prev.left === next.left && prev.top === next.top ? prev : next));
   }, [x, y, direction]);
 
-  // 依存を付けない。開いている間に項目の数が変わり、高さも変わることがある。
+  // 依存配列を指定しない。開いている間に項目の数が変わり、高さも変わることがある。
   useLayoutEffect(place);
 
   useEffect(() => {

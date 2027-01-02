@@ -33,8 +33,8 @@ export interface LinePrimitive {
   readonly widthPx: number;
   readonly stroke: string;
   /**
-   * 破線の形（CSS px の `[dash, gap, …]`）。拡大しても変わらない。省略すると実線。描画器は、
-   * 描いた後に実線へ戻す。
+   * 破線のパターン（CSS px の `[dash, gap, …]`）。拡大しても変わらない。省略すると実線。描画器は、
+   * 描画後に実線へ戻す。
    */
   readonly dashPx?: readonly number[];
 }
@@ -178,7 +178,7 @@ export interface PlacedNamePrimitive {
   readonly kind: 'placedName';
   /** 描く字の並び。変わらない名前には同じ参照を渡す。 */
   readonly name: PlacedName;
-  /** 上限を当てる前の置き方。倍率で変わらないので、描いた絵を使い回すときの鍵にする。 */
+  /** 上限を適用する前の配置。倍率で変わらないため、描画結果を使い回すときのキーにする。 */
   readonly uncapped: PlacedName;
   readonly fontPx: number;
   readonly fill: string;

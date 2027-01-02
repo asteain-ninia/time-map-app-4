@@ -84,7 +84,7 @@ export function wholeWorldOfFrame(area: GeoMultiPolygon): WorldArea | undefined 
 /** 地図の四角（経度 360 度・緯度 180 度）の、平面の広さの 2 倍。 */
 const MAP_AREA_X2 = 2 * 360 * 180;
 
-/** `ids` の地物と、その下の全部の地物の形を並べる。足しはしない。読めない輪があれば undefined。 */
+/** `ids` の地物と、その配下のすべての地物の形を並べる。足し合わせはしない。読めない輪があれば undefined。 */
 export function leafWorldAreas(
   forest: Forest,
   store: VertexStore,
@@ -141,7 +141,7 @@ interface LeafDrawnEntry {
   readonly vertexCount: number;
 }
 
-// 覚えておく数の上限。歴史の錨が形を長く持つので、弱い参照だけでは増え続ける。
+// 保持する件数の上限。歴史の錨が形を長く保持するため、弱参照だけでは増え続ける。
 const DRAWN_LEAF_KEEP = 6000;
 const DRAWN_VERTEX_KEEP = 1_000_000;
 
@@ -152,7 +152,7 @@ function drawnVertexCount(drawn: ReadableDrawnArea | undefined): number {
     : drawn.area.reduce((n, { outer, holes }) => n + outer.points.length + holes.reduce((sum, hole) => sum + hole.points.length, 0), 0);
 }
 
-/** 末端の表示用の形を、件数と元・結果の輪の頂点数の合計の両方で制限して覚える。 */
+/** 末端の表示用の形を、件数と、元の輪および結果の輪の頂点数の合計の両方で制限してキャッシュする。 */
 export class DrawnLeafCache {
   private readonly entries = new Map<Shape, LeafDrawnEntry>();
   private vertexCount = 0;
@@ -182,7 +182,7 @@ export class DrawnLeafCache {
       if (planar !== undefined) drawn = drawnPlanarWithSeams(planar);
     }
     const vertexCount = shape.rings.reduce((n, ring) => n + ring.vertexIds.length, 0) + drawnVertexCount(drawn);
-    // 単独で枠を超える形は、答えを返すが覚えない。ほかの面の記憶を追い出さない。
+    // 単独で上限を超える形は、結果は返すがキャッシュしない。ほかの面のキャッシュを追い出さない。
     if (vertexCount > this.maxVertices || this.maxEntries <= 0) return drawn;
     this.entries.set(shape, { ids, refs, drawn, vertexCount });
     this.vertexCount += vertexCount;
@@ -252,7 +252,7 @@ function worldWithSeams(area: WorldArea): WorldArea {
   return drawn;
 }
 
-/** ふつうの輪の、描く形。日付変更線で切れた土地をつなぐ。ツールの対象の強調にも使う。 */
+/** 通常の輪の描画用の形。日付変更線で切れた土地をつなぐ。ツールの対象の強調にも使う。 */
 export function drawnPlanarWithSeams(area: GeoMultiPolygon): ReadableDrawnArea {
   const known = drawnPlanars.get(area);
   if (known !== undefined) return known;

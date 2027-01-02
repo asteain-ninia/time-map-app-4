@@ -1,7 +1,7 @@
-// 不具合を探す探索。6 段の入れ子を作り、所属変更を確定のボタンで行う。大きい面の内側に 2 つの面を置き、内側の面の
-// 頂点を引いてから、大きい面を 2 つの面のあいだで分割する。同じ面を 3 回続けて分割してから取り消し・やり直し・結合。
-// 約 6 秒の再生と 1 段ずつの時刻の移動。8×5 の格子を描いたままの移動と拡大、取り消しの連打。異常は失敗にせず、
-// 記録して続ける（explore-probes.ts）。
+// 不具合を探す探索テスト。6 段の入れ子を作り、確定ボタンで所属変更を行う。大きい面の内側に 2 つの面を置き、内側の
+// 面の頂点を動かしてから、大きい面を 2 つの面のあいだで分割する。同じ面を 3 回続けて分割してから取り消し・やり直し・
+// 結合を行う。約 6 秒の再生と 1 段階ずつの時刻の移動、8×5 の格子を描いたままの移動と拡大、取り消しの連打を
+// 実行する。異常は失敗にせず、記録して続ける（explore-probes.ts）。
 
 
 import { test, expect } from '@playwright/test';
@@ -199,8 +199,8 @@ test.describe('BUGHUNT R3-3 — deep-nest reparent-confirm / multi-hole exclave 
       // Two inner faces nested INSIDE the big parent (left & right "holes"/飛び地).
       let innerCommitted = 0;
       const innerIds: string[] = [];
-      // 内側の 2 面も、親（exHalf）と同じ比で縮める。固定の ±70 / half=42 のままだと親からはみ出し、「親の内側の 2 つの
-      // 面」という位置の関係が壊れる。
+      // 内側の 2 面も、親（exHalf）と同じ比率で縮小する。固定の ±70 / half=42 のままだと親からはみ出し、「親の内側の
+      // 2 つの面」という位置関係が壊れる。
       const innerScale = exHalf / 130; // 130 = 縮める前の親の half
       const innerHalf = Math.round(42 * innerScale);
       const innerOff = Math.round(70 * innerScale);

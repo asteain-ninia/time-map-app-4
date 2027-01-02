@@ -9,7 +9,7 @@ export interface YearMonthDayInputProps {
   /** 欄の見出し（「開始」「終了」）。 */
   readonly title: string;
   /**
-   * 打った内容。null は「継続中」（{@link openEnded} のある欄だけ）。［終了を指定］を押すまで
+   * 入力した内容。null は「継続中」（{@link openEnded} のある欄だけ）。［終了を指定］を押すまで
    * 日付にならない。
    */
   readonly value: YmdDraft | null;

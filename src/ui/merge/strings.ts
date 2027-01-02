@@ -31,8 +31,8 @@ export const MERGE_STEP_COUNT = 2;
 
 // 結合のダイアログの文。
 export const MERGE_OPTIONS_STRINGS = {
-  title: '結合結果の上位領域とプロパティを選択',
-  hint: '結合後の地物の上位領域と、引き継ぐプロパティを選択してください。',
+  title: '結合後の上位領域とプロパティを選択',
+  hint: '結合後の地物の上位領域と、プロパティを選択してください。',
 
   parentHeading: '上位領域',
   parentNone: '最上位（上位領域を持たない）',
@@ -69,7 +69,7 @@ export const MERGE_OPTIONS_STRINGS = {
   propertyInherit: '結合対象のプロパティを引き継ぐ',
   propertyNew: '新規にプロパティを入力する',
   propertyInheritPickLabel: '引き継ぎ元の地物',
-  propertyNewNameLabel: '新規地物の名称',
+  propertyNewNameLabel: '新しい地物の名前',
 
   /**
    * 結果地物が引き継ぐ変化の欄。形が変わる年、主体が終わる年、結果地物が終わる年、
@@ -84,7 +84,7 @@ export const MERGE_OPTIONS_STRINGS = {
   inheritedLeafIntoDirectDomain: (name: string): string => `結合後の地物の直轄領が「${name}」の形を引き継ぎます。`,
   inheritedPartEnds: (name: string): string => `「${name}」が終了し、結合後の地物から「${name}」の部分が外れます。`,
   inheritedChildrenMoved: (names: string, parent: string): string =>
-    `${names}が「${parent}」の下へ移り、結合後の地物の下位領域から外れます。`,
+    `${names}が「${parent}」の下位領域へ移り、結合後の地物の下位領域から外れます。`,
   inheritedChildrenTopLevel: (names: string): string =>
     `${names}が最上位の地物になり、結合後の地物の下位領域から外れます。`,
   inheritedChildrenEnded: (names: string): string => `下位領域${names}が終了します。`,

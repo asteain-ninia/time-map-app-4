@@ -2371,7 +2371,7 @@ describe('描きかけのまま、別の地物を右クリックして道具を�
     expect(result).toContain('「シー」を');
     expect(result).toContain('で終了しました');
     if (points > 0) {
-      expect(result).toContain(`作成中の頂点 ${points} 個を破棄しました`);
+      expect(result).toContain(`作成中の形（頂点 ${points} 個）を破棄しました`);
     } else {
       expect(result).not.toContain('破棄しました');
     }
@@ -2386,7 +2386,7 @@ describe('描きかけのまま、別の地物を右クリックして道具を�
     await app.tap('add-input-layer', 30, 15);
     act(() => app.store.getState().setActiveFeature(fid('a')));
     const result = app.text('statusbar-result');
-    expect(result).toContain('作成中の頂点 1 個を破棄しました');
+    expect(result).toContain('作成中の形（頂点 1 個）を破棄しました');
     expect(result).not.toContain('で終了しました');
   });
 
@@ -2628,7 +2628,7 @@ describe('B35: 文書の入れ替えと分断線', () => {
     expect(app.has('knife-point-count')).toBe(false);
     expect(app.has('knife-draft-discard-confirm')).toBe(false);
     expect(app.has('unsaved-dialog')).toBe(false);
-    expect(app.text('statusbar-result')).toContain('作成中の頂点 2 個を破棄しました');
+    expect(app.text('statusbar-result')).toContain('作成中の形（頂点 2 個）を破棄しました');
   });
 
   it('右の欄だけに入力があるときも、最初の一度だけ聞く', async () => {

@@ -36,7 +36,7 @@ const color = createColorInfo(true, '#90caf9', '#ffb300', '#0d47a1');
 const AT = 3500;
 const NOW = 7;
 
-/** 新しい採番器が `NOW` の時刻で最初に出す地物の id（提案が新しい上位領域に付けようとする id）。 */
+/** 新しい採番器が `NOW` の時刻で最初に発行する地物の id（提案が新しい上位領域に付けようとする id）。 */
 const FIRST_MINTED = nextRawId('f', createIdGeneratorState(), () => NOW).value;
 
 /** A は 3000 年から無期限。X は [100, 200) にだけ居て、id が採番の最初の候補と同じ。 */
@@ -263,7 +263,7 @@ describe('所属変更で後の年に新しく作る直轄領の id', () => {
     };
     const next = confirm(root);
 
-    // G はどの年にも居なくなる（残っていれば、採番は直しが無くても G の id を避ける）。
+    // G はどの年にも存在しなくなる（残っていれば、採番処理は修正が無くても G の id を避ける）。
     expect(aggregateIdsEver(next)).not.toContain(G);
     expect(featuresAtYear(next, AT).some((f) => f.kind === 'leaf' && f.directDomain === true)).toBe(false);
     const at4000 = featuresAtYear(next, 4000);
@@ -305,7 +305,8 @@ describe('所属変更で後の年に新しく作る直轄領の id', () => {
     expect(directDomainWith({})?.id).toBe(asFeatureId('gone'));
     const avoided = directDomainWith({ avoidIds: new Set(['gone']) });
     expect(avoided?.id).toBe(asFeatureId(FIRST_DETERMINISTIC));
-    // 名前は id を採番し直さないときと同じ（型は id だけを運ぶ。名前は区間ごとの P から作る。B303）。
+    // 名前は id を採番し直さないときと同じ（型が持つのは id だけ。名前は区間ごとの P から作る。
+    // B303）。
     expect(avoided?.attributes.name).toBe(directDomainWith({})?.attributes.name);
   });
 });

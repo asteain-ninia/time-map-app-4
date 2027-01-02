@@ -221,7 +221,8 @@ describe('B259: 国の終了年を消しても、下位領域の居ない年を 
 
     it('以前の版で延ばした期間の終了年を消して続けた保存記録でも、錨の削除は同じ', () => {
       const bounded = writeEnd(country(undefined, two), 'P', 1000, 1800);
-      // 旧版（B994）で作られた記録を再現する。今の終了年解除の判定を迂回するのはこの材料だけ。
+      // 旧版（B994）で作られた記録を再現する。現行の終了年解除の判定を迂回するのはこの
+      // テストデータだけ。
       const endless = bounded.map((h) => h.featureId !== fid('P') ? h : {
         ...h, series: { entries: h.series.entries.map((e) => e.start.year === 1500 ? { ...e, end: null } : e) },
       });

@@ -196,9 +196,10 @@ test.describe('BUGHUNT R1 — user-like exploration of the live composite', () =
             // 2 点の切り口は 2 片になる（knife-choose-0 / knife-choose-1）。片 0 を選んで継承先を確定し、add-save で
             // 保存まで進めて、ダイアログと背面の覆いを次の手順の前に必ず閉じる。
             const choose0 = page.getByTestId('knife-choose-0');
-            // 分割の確定は 1 コマ描いてから走る（進行表示のため）。押した直後はまだ継承先のダイアログが出ていないので、
-            // 「今見えるか」だけを見ると素通りし、あとから出たダイアログの背面の覆い（`knife-backdrop`）が次の道具の
-            // ボタンを塞ぐ。出るまで待つ（断られた・競合で止まった場合は出ないので、時間切れでそのまま先へ進む）。
+            // 分割の確定は 1 フレーム描画してから実行される（進行表示のため）。押した直後はまだ継承先のダイアログが
+            // 出ていないので、「今見えるか」だけを確認すると素通りし、あとから出たダイアログの背面の覆い
+            // （`knife-backdrop`）が次の道具のボタンを塞ぐ。そのため表示されるまで待つ。断られた場合や競合で止まった
+            // 場合は表示されないので、タイムアウトしたらそのまま先へ進む。
             await choose0.waitFor({ state: 'visible', timeout: 15_000 }).catch(() => undefined);
             if (await choose0.isVisible().catch(() => false)) {
               await choose0.click();

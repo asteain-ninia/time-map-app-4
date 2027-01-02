@@ -21,7 +21,7 @@ export function useOptionBarEpoch(optionBar: OptionBarStore | undefined): number
 
 export interface ToolBarChromeOptions {
   readonly optionBar: OptionBarStore | undefined;
-  /** その道具が帯を使ってよい局面か（構えていて、板やモーダルが出ていない）。 */
+  /** そのツールがツールバーを使ってよい状態か（有効になっていて、パネルやモーダルが出ていない）。 */
   readonly active: boolean;
   /** 設定欄へ差し込む部品の id（道具ごとに固有）。 */
   readonly slotId: string;
@@ -66,7 +66,7 @@ export function useToolBarChrome(options: ToolBarChromeOptions): void {
 /** オプションバーの対象欄に、ツールの対象を出す。空に戻す条件は {@link useToolBarChrome} と同じ。 */
 export function useToolBarTarget(options: {
   readonly optionBar: OptionBarStore | undefined;
-  /** その道具が帯を使ってよい局面か（構えているかの判定は道具ごとに違う）。 */
+  /** そのツールがツールバーを使ってよい状態か（有効かどうかの判定はツールごとに違う）。 */
   readonly active: boolean;
   /** 段階表示（「手順 n/総数」）。無ければ null。 */
   readonly stage: string | null;

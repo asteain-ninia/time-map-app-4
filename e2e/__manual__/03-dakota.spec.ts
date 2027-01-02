@@ -64,7 +64,7 @@ const IN_NORTH = { lon: -100.5, lat: 47.4 } as const;
  */
 const CUT_WEST = { lon: -105.044891, lat: 45.942057 } as const;
 const CUT_EAST = { lon: -95.556342, lat: 45.941716 } as const;
-/** 三つ角（モンタナとの西の端、ミネソタとの東の端）と、切り口の端に許す距離（度）。 */
+/** 三重点（モンタナとの西の端、ミネソタとの東の端）と、切り口の端に許容する距離（度）。 */
 const TRIPLE_WEST = { lon: -104.044891, lat: 45.942021 } as const;
 const TRIPLE_EAST = { lon: -96.556342, lat: 45.941752 } as const;
 const TRIPLE_TOLERANCE_DEG = 0.05;
@@ -203,7 +203,7 @@ recordScenario(SAMPLE_ID, {
     await ctx.click(saveButton, { label: '1889 年 11 月 2 日の錨を上書き保存' });
     await expect(page.getByTestId('save-no-change-note')).toBeVisible();
     await ctx.pause(1200);
-    // 北の片も地図で押して、名前と種別を見せる（Esc で選びを外してから押す）。
+    // 北の片も地図で押して、名前と種別を見せる（Esc で選択を外してから押す）。
     await ctx.press('Escape');
     await expect(active).toHaveText('');
     await ctx.pause(600);

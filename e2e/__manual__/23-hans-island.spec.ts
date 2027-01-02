@@ -69,7 +69,7 @@ const NUNAVUT_START = timePointYearMonthDay(1999, 4, 1);
 const ISLAND_CENTER = { lon: -66.338, lat: 80.8265 } as const;
 /** 準備で寄せる縮尺（1 度あたりの画素）。定義の「最大ズーム倍率」10000 の少し手前。 */
 const ISLAND_PX_PER_DEG = 9000;
-/** 録画の最初に縮めて、グリーンランドとエルズミーア島の間の海峡を見せる縮尺。 */
+/** 録画の最初に縮小して、グリーンランドとエルズミーア島の間の海峡を見せる縮尺。 */
 const STRAIT_PX_PER_DEG = 250;
 /**
  * 分割の線の 5 点（`scenario.md` の「分割の線の座標」）。条約の点 T1〜T3 の形状のまま東へ 0.1124 度ずらし、西の
@@ -82,7 +82,7 @@ const CUT = [
   { lon: -66.344274, lat: 80.831833 },
   { lon: -66.340344, lat: 80.834819 },
 ] as const;
-/** 西の片の面積の割合（条約の割合）と、許す幅（押した位置の画素のずれを見込む。`scenario.md` の検査 6）。 */
+/** 西側の領域の面積の割合（条約の割合）と、許容幅（押した位置の画素のずれを見込む。`scenario.md` の検査 6）。 */
 const WEST_SHARE = 0.4;
 const WEST_SHARE_TOLERANCE = 0.03;
 /** 面積を測る惑星（新規作成の既定。画面の面積の欄と同じ）。 */
@@ -97,7 +97,7 @@ function ringsOf(feature: Feature): string[][] {
   return feature.shape.rings.map((r) => r.vertexIds.map(String));
 }
 
-/** その年のその面の面積（km²。アプリの面積の欄と同じ関数で、地球の上で測る）。 */
+/** その年のその面の面積（km²。アプリの面積の欄と同じ関数で、地球上で測る）。 */
 function areaKm2(project: DomainProject, year: When, id: string): number {
   const byId = verticesAt(project, toTimePoint(year)).byId;
   const at = (vid: string) => {

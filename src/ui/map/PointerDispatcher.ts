@@ -31,7 +31,7 @@ import type {
 import { zoomStepAtCursor, type Camera, type ScreenPoint, type ZoomRange } from '../../render';
 import type { EditMode } from '../state/session';
 
-/** DOM に依らない形にしたポインターの入力（DOM 無しで単体テストできるようにする）。 */
+/** DOM に依存しない形にしたポインター入力（DOM 無しで単体テストできるようにする）。 */
 export interface NormalizedPointer {
   /** 複数ポインターを追跡するための安定した識別子（受け入れ基準 3 末項）。 */
   readonly pointerId: number;

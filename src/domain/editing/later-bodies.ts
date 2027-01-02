@@ -64,7 +64,7 @@ function lastBodiesOf(entries: readonly AnchorEntry[]): ReadonlyMap<VertexId, La
   return out;
 }
 
-/** 1 回の確定の計算の間だけ使う。系列の配列を持ち続けるので、計算が終わったら捨てる。 */
+/** 1 回の確定の計算の間だけ使う。系列の配列を持ち続けるので、計算が終わったら破棄する。 */
 export class LaterBodies {
   private readonly byLastEntry = new WeakMap<AnchorEntry, IndexedSeries>();
 

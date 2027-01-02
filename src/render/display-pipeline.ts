@@ -63,9 +63,10 @@ export function resolveDisplayControl(
 
   const decisions = buildDisplayDecisions({ forest, depths, globalThreshold, focus });
   const resolved = resolveDisplayShapes(forest, store, decisions, geometryCache);
-  // 個別の深さと全体の深さが異なると、集約した上位領域と別の下位領域を同時に描くことがある。
-  // 記録の並びではなく、深さの浅い面を下に置く（FR-113）。描画と当たり判定の共通の列で決める。
-  // 深さは上で一度だけ求めた表から引き、同じ深さの並びと、既に順に並んだ列は変えない。
+  // 個別の深さと全体の深さが異なると、集約した上位領域と別の下位領域を同時に描くことがある。記録の
+  // 並びではなく、深さの浅い面を下に置く（FR-113）。この順序は描画と当たり判定で共通の配列に対して
+  // 決める。深さは上で一度だけ求めた対応表から参照し、同じ深さの並びと、既に並んでいる順序は
+  // 変えない。
   const shapes = resolved.shapes;
   const depthOf = (shape: ResolvedDisplayShape): number => depths.get(shape.featureId)!;
   let previousDepth = -1;

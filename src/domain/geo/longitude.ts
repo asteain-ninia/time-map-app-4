@@ -159,8 +159,8 @@ function closedUnwrapExhaustiveSearch(lons: readonly number[]): number[] {
 }
 
 /**
- * 長さ `window` の区間ごとの、最大（`wantMax` が真）か最小。全体で O(arr.length)。
- * `Array.shift` を使うと O(n²) に戻るので、先頭の位置を進める。
+ * 長さ `window` の区間ごとの最大値（`wantMax` が真）または最小値。全体で O(arr.length)。
+ * `Array.shift` を使うと O(n²) になるため、先頭の位置を進める。
  */
 function slidingWindowExtrema(
   arr: readonly number[],

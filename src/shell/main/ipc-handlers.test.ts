@@ -82,6 +82,7 @@ function makeDeps(overrides: Partial<IpcDeps> = {}): {
   let issued: ReadonlyMap<string, IssuedBackup> = new Map();
   let restored: string | undefined;
   let candidate: string | undefined;
+  let listedSource: string | undefined;
   const deps: IpcDeps = {
     registrar: () => {},
     dialog: {
@@ -130,6 +131,12 @@ function makeDeps(overrides: Partial<IpcDeps> = {}): {
       get: () => candidate,
       set: (p) => {
         candidate = p;
+      },
+    },
+    listedBackupSource: {
+      get: () => listedSource,
+      set: (p) => {
+        listedSource = p;
       },
     },
     applyAutoSaveConfig: vi.fn(),
@@ -1363,6 +1370,37 @@ describe('増分 8D: 世代の一覧と、一覧の id でしか開けない口'
     await expect(listed(deps, { pickSource: true })).resolves.toHaveLength(2);
     await expect(handleListBackups(deps)).resolves.toMatchObject({ sourceName: 'w.gimoza' });
     expect(deps.currentPath.get()).toBeUndefined();
+  });
+
+  it('別のファイルの世代を出した後に選び直しをキャンセルしても、そのファイルの一覧のまま（B1531）', async () => {
+    const { deps, disk } = makeDiskDeps();
+    await saveTimes(deps, 2); // 開いているのは SOURCE（w.gimoza）
+    disk.set('/d/other.gimoza.bak.0000000000001000-0000', new TextEncoder().encode('x'));
+    await expect(listed(deps)).resolves.toHaveLength(2);
+    const open = deps.dialog.showOpenDialog as ReturnType<typeof vi.fn>;
+    open.mockResolvedValueOnce('/d/other.gimoza');
+    await expect(handleListBackups(deps, { pickSource: true })).resolves.toMatchObject({
+      sourceName: 'other.gimoza',
+    });
+    expect([...deps.backupListing.get().values()].map((v) => v.sourcePath)).toEqual(['/d/other.gimoza']);
+    // もう一度［別のファイルを選択…］を押してキャンセルする。開いているファイルの一覧に
+    // 戻らず、画面の一覧も世代の対応表も other.gimoza のまま残る。
+    open.mockResolvedValueOnce(undefined);
+    const listing = await handleListBackups(deps, { pickSource: true });
+    expect(listing).toMatchObject({ basis: 'file', sourceName: 'other.gimoza' });
+    if (listing.basis === 'file') expect(listing.entries).toHaveLength(1);
+    expect([...deps.backupListing.get().values()].map((v) => v.sourcePath)).toEqual(['/d/other.gimoza']);
+    // 世代が無いファイルの一覧でも、キャンセルで開いているファイルに戻らない。
+    open.mockResolvedValueOnce('/d/empty.gimoza');
+    await expect(handleListBackups(deps, { pickSource: true })).resolves.toMatchObject({
+      sourceName: 'empty.gimoza',
+      entries: [],
+    });
+    open.mockResolvedValueOnce(undefined);
+    await expect(handleListBackups(deps, { pickSource: true })).resolves.toMatchObject({
+      sourceName: 'empty.gimoza',
+      entries: [],
+    });
   });
 
   it('元のファイルを選ぶのをやめたら basis: none のまま。頼み方の形が違えば選ばせない', async () => {

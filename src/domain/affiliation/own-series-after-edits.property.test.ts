@@ -98,7 +98,7 @@ function firstDuplicateHistory(histories: readonly FeatureHistory[]): string | n
 
 describe('揃えた形から存続期間の編集と削除を重ねても、置き場は 1 通りのまま（性質）', () => {
   it('どの操作の後も、置き場の違反の検出が 0 件で、どの錨にも持ち主だけが載り、同じ地物の歴史は 1 本', () => {
-    // 検査が空回りしていないことを数える（操作の種類ごとに、確定まで進んだ回数）。
+    // 検証が空回りしていないことを確認するため、操作の種類ごとに確定まで進んだ回数を数える。
     const applied = new Map<EditKind, number>();
     fc.assert(
       fc.property(guestShapePlanArb, fc.array(editArb, { minLength: 1, maxLength: 5 }), (plan, edits) => {
@@ -114,9 +114,10 @@ describe('揃えた形から存続期間の編集と削除を重ねても、置�
           expect(detectRecordsOutsideOwnSeries(histories)).toEqual([]);
           expect(firstGuest(histories)).toBeNull();
           expect(firstDuplicateHistory(histories)).toBeNull();
-          // 問 2 の段 Q2-1: 存在する地物の断面は、データ整合性チェックが言う形のほかは記録の断面と同じ。
+          // 問 2 の段 Q2-1: 存在する地物の各時点の状態は、データ整合性チェックで報告されるものを除き、
+          // 記録上の各時点の状態と同じ。
           expect(unexplainedSliceDifferences(histories, CAL), edit.kind).toEqual([]);
-          // 問 2 の段 Q2-2: 断面から落ちる地物のほかは、存在する区間が記録の区間と同じ。
+          // 問 2 の段 Q2-2: 各時点の状態から外れる地物を除き、存在する区間が記録の区間と同じ。
           expect(unexplainedIntervalDifferences(histories, CAL), edit.kind).toEqual([]);
         }
       }),

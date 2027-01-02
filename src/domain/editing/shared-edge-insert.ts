@@ -273,7 +273,7 @@ interface AreaEdge {
   readonly endVertexId: VertexId;
   /** 始まりから終わりへの進み方。1〜2 点で世界を一周する輪の辺だけに要る。 */
   readonly way?: EdgeWay | undefined;
-  /** 同じ辺を別の端の番号で引く記録も探すときの、始まりと終わりのほかの番号。 */
+  /** 同じ辺を別の端の番号で参照する記録も探すときの、始まりと終わりのほかの番号。 */
   readonly otherStarts?: ReadonlySet<VertexId>;
   readonly otherEnds?: ReadonlySet<VertexId>;
 }

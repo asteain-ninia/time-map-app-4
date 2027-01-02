@@ -71,7 +71,7 @@ export interface HelpToolsControllerProps {
   readonly platform?: Platform;
   /** 画面が開いているかを伝える。開いている間、ホストは全体のショートカットを止める。 */
   readonly onModalOpenChange?: (open: boolean) => void;
-  /** 背景地図の差し替えを頼む。無ければ、設定の差し替えのボタンは押せない。 */
+  /** 背景地図の差し替えを依頼するコールバック。未指定なら、設定の差し替えボタンは押せない。 */
   readonly onRequestBasemapReplace?: () => void;
   /** 診断ログ。無ければ、診断情報は空の文を出す。 */
   readonly logger?: DiagnosticLogger;
@@ -84,9 +84,12 @@ export interface HelpToolsControllerProps {
   readonly basemapStaging?: { has(): boolean; discard(): void };
   /** 設定を開いたままプロジェクトが替わり、変更を捨てたときに呼ぶ。 */
   readonly onDraftLost?: DraftLostHandler;
-  /** 設定の画面で変えて［保存］していない値を、終了の確認へ知らせる口。ここは渡すだけ。 */
+  /** 設定画面で変更して［保存］していない値を、終了の確認処理へ伝えるための値。ここは渡すだけ。 */
   readonly settingsDraftStatus?: SettingsDialogProps['draftStatus'];
-  /** 設定の上に重なる確認が出ているかを、鍵盤の持ち主へ名乗る口。ここは渡すだけ。 */
+  /**
+   * 設定画面の上に確認ダイアログが表示されているかどうかを、キーボード操作の管理元へ通知する
+   * コールバック。ここは渡すだけ。
+   */
   readonly onSettingsConfirmModalChange?: SettingsDialogProps['onConfirmModalChange'];
 }
 
@@ -98,7 +101,7 @@ export function HelpToolsController(props: HelpToolsControllerProps): JSX.Elemen
   // 設定は閲覧モードでも開けるが、プロジェクトの設定は変更できない。モードが変われば、
   // 開いたままでも反映される。
   const editable = useStore(store, (s) => canEdit(s.mode));
-  // プロジェクトを読み込んだら描き直す。設定画面へ渡す値は、描いた時点のものなので。
+  // プロジェクトを読み込んだら再描画する。設定画面へ渡す値は描画時点のものだから。
   useStore(store, (s) => s.projectLoadNonce);
   // アプリ全体の設定が変わったときも再描画する。書き込めなかった値が元に戻ったことを、設定画面に
   // 表示するため。
@@ -343,7 +346,7 @@ function DiagnosticsView(props: {
   readonly onClose: () => void;
   readonly logger?: DiagnosticLogger;
 }): JSX.Element {
-  // 地物の数など。プロジェクトの中身は出さない。ストアを購読し、年や編集に合わせて変える。
+  // 地物の数など。プロジェクトの中身は表示しない。ストアを購読し、年や編集に合わせて更新する。
   const featureCount = useStore(
     props.store,
     (s) => featuresAt(s.domain, s.currentTime).length,

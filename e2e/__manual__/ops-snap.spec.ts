@@ -57,7 +57,7 @@ recordScenario('ops-snap', {
     await expect(page.getByTestId('add-input-layer')).toBeVisible();
     await ctx.pause(800);
 
-    // 上の帯の［吸着］を開いて、吸着が入っていること（吸着する・頂点・許容 12）を見せて閉じる。
+    // 上部のバーの［吸着］を開き、吸着が有効であること（吸着する・頂点・許容 12）を見せて閉じる。
     const snapButton = page.getByTestId('option-snap-button');
     const snapPanel = page.getByTestId('option-snap-panel');
     await ctx.click(snapButton, { label: '吸着の設定を開く' });

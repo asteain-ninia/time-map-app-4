@@ -15,7 +15,7 @@ export function isGridSpacing(spacing: number): spacing is GridSpacingDeg {
   return (GRID_SPACINGS_DEG as readonly number[]).includes(spacing);
 }
 
-/** 選べる間隔ならそのまま、ほかは既定の間隔を返す。近い値には丸めない。 */
+/** 選択可能な間隔ならそのまま、それ以外は既定の間隔を返す。近い値には丸めない。 */
 export function coerceGridSpacing(spacing: number): GridSpacingDeg {
   return isGridSpacing(spacing) ? spacing : DEFAULT_GRID_SPACING_DEG;
 }
@@ -122,8 +122,8 @@ export function formatLatitudeLabel(lat: number): string {
 }
 
 /**
- * 経線のラベル（例: "170°W"、"0°"）。`lon` は連続した経度でよい。日付変更線は、東西を付けずに
- * "180°" と書く。
+ * 経線のラベル（例: "170°W"、"0°"）。`lon` は連続した経度でよい。日付変更線は東西を付けずに "180
+ * °" と書く。
  */
 export function formatLongitudeLabel(lon: number): string {
   const rep = roundToGridDeg(wrapLonDeg(lon));

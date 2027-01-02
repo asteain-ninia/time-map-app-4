@@ -101,7 +101,7 @@ import { directDomainParentsIn, syncDirectDomainLooks } from '../promotion/direc
 import { carveLandFromParents, returnLandToParents } from '../promotion/return-land';
 
 /**
- * `intervals` の中で `parentId` を上位領域に指す地物（`parentId` 自身は除く）。その地物自身の
+ * `intervals` の中で `parentId` を上位領域として指す地物（`parentId` 自身は除く）。その地物自身の
  * 歴史の錨で調べる。
  */
 export function directChildrenWithin(
@@ -150,7 +150,7 @@ export function repointParentWithin(
       const self = entry.anchor.snapshot.features.find((f) => f.id === id);
       return self?.parentId === parentId && include?.(self) !== false;
     };
-    // 区間の境目で割る（その時刻に効いている錨が親を指しているときだけ）。
+    // 区間の境目で分割する（その時刻に有効な歴史の錨が上位領域を指しているときだけ）。
     const series = splitSeriesAtTimes(history.series, id, boundariesOf(intervals), calendar, 'affiliationRewritten', pointsAtParent);
     let changed = false;
     const entries = series.entries.map((entry) => {
@@ -213,7 +213,7 @@ export function endHereSurvivalRefusal(
     (end === null || (period.end !== null && compare(period.end, end, calendar) <= 0)),
   );
   if (!removesAll) return null;
-  // 地物の載っていない歴史の錨だけになると、系列ごと消えるので、空の記録は残らない。
+  // 地物を持たない歴史の錨だけになると、系列ごと消えるので、空の記録は残らない。
   const remaining = cutSeries(series, featureId, [cut], calendar);
   return seriesCarriesOwner(remaining, featureId) ? 'endHereNoSurvivingPeriod' : null;
 }
@@ -548,7 +548,7 @@ function continueDirectDomainsBeforeParent(
   return current;
 }
 
-/** 終わりを外すか後ろへ延ばした期間で、元の上位領域の下へ戻る下位領域。 */
+/** 終わりを外すか、より新しい年へ延ばした期間で、元の上位領域の下へ戻る下位領域。 */
 export interface RestoredChild {
   readonly featureId: FeatureId;
   /** 戻した最初の年（延ばした期間の始まり）。 */
@@ -599,7 +599,7 @@ export type FeatureIntervalEditResult =
       readonly lost: readonly TimeInterval[];
       /** 下位領域を全て失って、その年から存在しなくなった集約地物（1-1）。 */
       readonly cascaded: readonly CascadedEnd[];
-      /** 終わりを外すか後ろへ延ばした期間で、元の所属へ戻る直接の下位領域。 */
+      /** 終わりを外すか、より新しい年へ延ばした期間で、元の所属へ戻る直接の下位領域。 */
       readonly restored: readonly RestoredChild[];
       /**
        * 編集した集約地物の、延ばした期間のうち下位領域の無い区間を末端地物にしたもの（古い順）。
@@ -709,7 +709,7 @@ interface CoreEdit {
   readonly histories: readonly FeatureHistory[];
   readonly promoted: readonly FeatureId[];
   readonly lost: readonly TimeInterval[];
-  /** 終わりを外すか後ろへ延ばした期間で、元の所属へ戻る直接の下位領域。 */
+  /** 終わりを外すか、より新しい年へ延ばした期間で、元の所属へ戻る直接の下位領域。 */
   readonly restored: readonly RestoredChild[];
   /** 終了年を書き入れた・書き換えた・消した歴史の錨。 */
   readonly endEdits: readonly EndEdit[];
@@ -857,7 +857,7 @@ function coreEdit(
       );
       if (intervals.length > 0) returning.set(childId, [...(returning.get(childId) ?? []), ...intervals]);
     }
-    // 並びは、終わらせる前から居た子を先にし、後に加わった子は戻る年の順に後ろへ。
+    // 並びは、終わらせる前からいた下位領域を先にし、後に加わった下位領域は戻る年の順に後ろへ置く。
     const traceOrder = new Map(trace.map((id, i) => [id, i] as const));
     for (const [childId, intervals] of returning) {
       const merged = mergeIntervals(intervals, calendar);
@@ -1164,13 +1164,13 @@ export interface EndingPlan {
    * 入れない。
    */
   readonly promoted: readonly FeatureId[];
-  /** その年にこの地物の直轄領で、ふつうの最上位の地物として残るもの。 */
+  /** その年にこの地物の直轄領で、通常の最上位の地物として残るもの。 */
   readonly releasedDirectDomains: readonly ReleasedDirectDomain[];
   /** 消える、ちょうどその年から始まる歴史の錨と、終わらせる 1 つ古い歴史の錨。無ければ null。 */
   readonly removedAnchor: { readonly entry: AnchorEntry; readonly previous: AnchorEntry } | null;
   /** より新しい年の歴史の錨で再び存在する年。無いなら null。 */
   readonly reappearsAt: TimePoint | null;
-  /** 最上位になる子のうち、地物が戻る時点で元の所属へ実際に戻る件数。 */
+  /** 最上位になる下位領域のうち、地物が戻る時点で元の所属へ実際に戻る件数。 */
   readonly returningPromotedCount: number;
   /** 下位領域を全て失って、その年から存在しなくなる集約地物（1-1）。 */
   readonly cascaded: readonly CascadedEnd[];
@@ -1338,7 +1338,7 @@ export function recordChangeFlags(
     const children = isAggregate && !besidesShape ? recordedChildrenAt(getIndex(), featureId, entry.start) : [];
     const key = recordContentKey(entry, featureId, parentId, children, besidesShape);
     const besides = isAggregate ? recordContentKey(entry, featureId, parentId, [], true) : undefined;
-    // 集約地物で下位領域だけが違うなら、存在する年のある錨だけを数える。
+    // 集約地物で下位領域だけが違うなら、存在する年のある歴史の錨だけを数える。
     const changed = self !== undefined && (i === 0 || afterGap || (
       key !== previousKey && (besides === undefined || besides !== previousBesides || existsWithin(entry, i))
     ));

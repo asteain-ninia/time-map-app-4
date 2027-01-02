@@ -69,7 +69,7 @@ function history(id: string, features: readonly Feature[], vertices: readonly Ve
   };
 }
 
-/** `histories` は上位領域の錨へ下位領域を並べて書いてよい。下位領域ごとの歴史へ分ける。 */
+/** `histories` は上位領域の歴史の錨に下位領域を並べて書いてよい。下位領域ごとの歴史に分ける。 */
 const project = (histories: FeatureHistory[]): DomainProject => ({
   histories: eachInOwnSeries(histories, CAL),
   settings: DEFAULT_SETTINGS,
@@ -533,8 +533,8 @@ describe('結ぶ — 付け替えを、座標の変わらない新しい年の�
     expect(sharedNew.length).toBeGreaterThan(0);
     for (const id of sharedNew) expect(ringIdsAt(after, 'C', 700)).toContain(id);
     expect(ringIdsAt(after, 'C', 700)).not.toContain('s2');
-    // 動いていない a3 は新しい id、動いた s2 は記録の id のまま（付け替えは同じ点にある頂点だけ。
-    // 1 つの id が年によって別の座標を持たない）。
+    // 動いていない a3 は新しい id、動いた s2 は記録の id のまま。付け替えは同じ点にある頂点だけに
+    // 行い、1 つの id が年によって別の座標を持たないようにする。
     expect(ringIdsAt(after, 'C', 1000)).toEqual([ringIdsAt(after, 'C', 500)[0], 's2', 'c2', 'c3']);
     // s2・a3 は C のより新しい年の錨に出るので新しい id、B の角は出ないので元の id。
     expect(resultIds).not.toContain('s2');
@@ -666,8 +666,8 @@ describe('結ぶ — 戻ってくる結合の主体も、隣と同じ付け替�
 
 describe('分ける — 同じ座標に別の id を持つ接点は、どちらかが新しい年の歴史の錨に出てくれば畳まない', () => {
   it('二つの領土の接点 p・q を引く隣の面の、後ろの錨の q の座標が、動いた p の座標につながらない', () => {
-    // A の二領土の接点 (0,0) を p・q の別 id で参照する。L は 700 年に p だけ動かし、500 年に分けて左の領土が
-    // A を継ぐ。
+    // A の二領土の接点 (0,0) を p・q の別 id で参照する。L は 700 年に p だけ動かし、500 年に分割して左の
+    // 領土が A を継ぐ。
     const aTwo = createLeafFeature(
       asFeatureId('A'),
       createBasicAttributes('A国', 0, 3000),
@@ -710,7 +710,8 @@ describe('分ける — 同じ座標に別の id を持つ接点は、どちら�
   });
 
   it('元の地物が続き、新しい年の歴史の錨で同じく p だけ動くときも、継承先と隣の新しい年の歴史の錨で p・q はつながらず、q は共有を保つ（B278）', () => {
-    // A も 700 年に p だけ動く。継承先と隣のより新しい年の錨で、p・q の付け替えが記録の座標を壊さないかを見る。
+    // A も 700 年に p だけ動く。継承先と隣のより新しい年の錨で、p・q の付け替えが記録の座標を壊さないかを
+    // 確認する。
     const aTwo = createLeafFeature(
       asFeatureId('A'),
       createBasicAttributes('A国', 0, 3000),
@@ -909,8 +910,8 @@ function historyOfEntries(
 
 describe('分ける — 参照の無い中間の錨を挟んでも付け替えを引き継ぐ（B144）', () => {
   it('隣の面が中間の錨で共有頂点を引かず、その後の錨で再び引くと、再び引く錨でも新しい片と同じ id を引く', () => {
-    // L は s2 を参照し、700 年の錨では参照せず、900 年に再び参照して 1000 年に動かす。500 年に分けて左が
-    // A を継ぐ。
+    // L は s2 を参照し、700 年の錨では参照せず、900 年に再び参照して 1000 年に動かす。500 年に分割して
+    // 左が A を継ぐ。
     const lV = (s2: [number, number]) => [v('x0', 15, 15), v('s2', ...s2), v('x2', 15, 5)];
     const bare = [v('x0', 15, 15), v('x1', 20, 10), v('x2', 15, 5)];
     const root = project([
@@ -943,7 +944,8 @@ describe('分ける — 参照の無い中間の錨を挟んでも付け替え�
   });
 
   it('隣の面が中間の錨で切られた辺を引かず、その後の錨で再び引くと、再び引く錨にも切り口の点が入る', () => {
-    // L は下の辺を参照し、700 年の錨では参照せず 900 年に再び参照する。500 年に分けると下の辺が切られる。
+    // L は下の辺を参照し、700 年の錨では参照せず、900 年に再び参照する。500 年に分割すると下の辺が
+    // 切られる。
     const lV = [v('l0', -5, -5), v('a0', 0, 0), v('s1', 10, 0), v('l3', 15, -5)];
     const root = project([
       historyOver('A', [[0, [A], A_V]]),
@@ -1008,7 +1010,8 @@ describe('結ぶ — 集約地物の中間の錨にその頂点を引く子が�
 });
 
 describe('分ける — 切り口が後ろの錨の辺から外れるなら、その錨には切り口を入れない（B145）', () => {
-  // L は下の辺を参照する。500 年に分けると下の辺が切られ、700 年は辺の端が動いている（A も同じ）。
+  // L は下の辺を参照する。500 年に分割すると下の辺が切られ、700 年は辺の端が動いている（A も
+  // 同じ）。
   const lLeaf = leaf('L', ['l0', 'a0', 's1', 'l3']);
   const lAt = (a0: [number, number], s1: [number, number]) => [
     v('l0', -5, -5),
@@ -1169,7 +1172,7 @@ describe('分ける — 継承先の次の錨の後も、隣と継承先は角�
 
 describe('分ける — 前の年へ入れると T 字ができる辺の切り口は押した年の錨から入れ、後ろの錨へは辺に乗るものだけ入れる（B145・B150）', () => {
   // L は 450 年から下の辺を参照し、より古い年は W が同じ境を別 id で持つ。切り口をより古い年へ入れると
-  // W の辺に T 字ができるため、L の 500 年に錨を立てて入れ、より新しい年の錨へ引き継ぐ。
+  // W の辺に T 字ができるため、L の 500 年に錨を作成して切り口を入れ、より新しい年の錨へ引き継ぐ。
   const lLeaf = leaf('L', ['l0', 'a0', 's1', 'l3']);
   const lAt = (a0: [number, number], s1: [number, number]) => [
     v('l0', -5, -5),

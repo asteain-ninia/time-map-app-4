@@ -20,7 +20,7 @@ export interface MapDisplayCommandsDeps {
   readonly statusMessages: StatusMessageStore;
   readonly fitCameraToFeatureRef: MutableRefObject<((featureId: FeatureId) => boolean) | null>;
   readonly focusCameraOnSelection: () => void;
-  /** ショートカットを止める道具の作業状態と同じもの。メニューを開いても保持される。 */
+  /** ショートカットを止めるツールの作業状態と同じもの。メニューを開いても保持される。 */
   readonly toolDraftRef: MutableRefObject<boolean>;
 }
 

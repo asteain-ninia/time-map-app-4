@@ -298,7 +298,7 @@ export function segmentsIntersect(
 }
 
 /**
- * {@link segmentsIntersect} の、交点を求めない形。交点は度で作るので、格子の整数の
+ * {@link segmentsIntersect} のうち、交点を求めない版。交点は度単位で求めるので、格子の整数の
  * 線分にはこちらを使う。
  */
 export function segmentRelation(

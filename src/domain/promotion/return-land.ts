@@ -116,7 +116,7 @@ import {
 
 export type HistoryIndex = ReadonlyMap<FeatureId, FeatureHistory>;
 
-/** 持ち主ごとの自分の系列。同じ持ち主の系列が 2 本ある壊れた記録では、最初の 1 本。 */
+/** 持ち主ごとの系列。同じ持ち主の系列が 2 本ある壊れた記録では、最初の 1 本。 */
 export function indexOf(histories: readonly FeatureHistory[]): HistoryIndex {
   const index = new Map<FeatureId, FeatureHistory>();
   for (const h of histories) if (!index.has(h.featureId)) index.set(h.featureId, h);
@@ -297,7 +297,7 @@ export type SpanPlan =
       readonly vertices: readonly Vertex[];
     }
   | {
-      /** 直轄領の形を書き換える（返した土地で広げる・延びてきた下位領域の所を引く）。 */
+      /** 直轄領の形を書き換える（返した土地で広げる・広がってきた下位領域の部分を差し引く）。 */
       readonly kind: 'widen';
       readonly span: TimeInterval;
       readonly directDomainId: FeatureId;
@@ -343,7 +343,7 @@ function descendantsWithin(roots: readonly FeatureId[], span: TimeInterval, exis
 }
 
 /**
- * 区間 `span` のうち `parentId` が集約地物である年のどこかで、`parentId` を上位領域に指している
+ * 区間 `span` のうち `parentId` が集約地物である年のどこかで、`parentId` を上位領域に指定している
  * 地物。
  */
 function childrenBundledWithin(parentId: FeatureId, span: TimeInterval, existence: ExistenceIndex): readonly FeatureId[] {
@@ -365,7 +365,7 @@ function piecesOf(span: TimeInterval, times: readonly TimePoint[], calendar: Cal
 }
 
 /**
- * `t` の年に `parentId` の下に居る地物を、直轄領とそれ以外に分ける。`parentId` がその年に
+ * `t` の年に `parentId` の下に属する地物を、直轄領とそれ以外に分ける。`parentId` がその年に
  * 集約地物でなければ undefined。
  */
 function kidsAt(
@@ -563,7 +563,7 @@ function planSpan(
     neighbours: citedVertices(recordedShapesAt(neighbourIds, recordedDomain?.id, t, after, calendar)),
     leaving: citedVertices(freed),
   };
-  // 基準は、居なくなった区間の始まりより古い 1 枚の面を、この年の頂点に合わせたもの。
+  // 基準は、存在しなくなった区間の始まりより古い 1 枚の面を、この年の頂点に合わせたもの。
   const lossStart = lossStartOf(losses, t, calendar);
   const recorded = lossStart === undefined ? undefined : latestLeafBefore(after, parentId, lossStart, calendar);
   const base = recorded === undefined ? undefined : fitShapeToYear(recorded, year, minted.at);
@@ -643,7 +643,7 @@ function planSpan(
   return { kind: 'widen', span, directDomainId: ownerId, shape: shared.shape, vertices: verticesOfShape(shared), ...(parent === undefined || !isAreaFeature(parent) ? {} : { insertFeature: absentDirectDomain.featureAt(parent, shared.shape, t) }) };
 }
 
-/** `t` を含む、居なくなった続き（下位領域ごとの区間をつないだもの）の始まり。 */
+/** `t` を含む、存在しなくなった連続区間（下位領域ごとの区間をつないだもの）の始まり。 */
 function lossStartOf(losses: readonly FrontChange[], t: TimePoint, calendar: Calendar): TimePoint | undefined {
   return mergeIntervals(
     losses.flatMap((l) => l.intervals),
@@ -758,8 +758,8 @@ function timesOf(plans: readonly SpanPlan[]): TimePoint[] {
 }
 
 /**
- * 系列の歴史の錨のうち、`planAt` が記録を返すものの `ownerId` の記録を、`rewrite` の結果に
- * 替える。
+ * 系列の歴史の錨のうち、`planAt` が記録を返すものについて、`ownerId` の記録を `rewrite` の結果に
+ * 置き換える。
  */
 function rewriteEntries<P extends { readonly vertices: readonly Vertex[] }>(
   series: AnchorSeries,

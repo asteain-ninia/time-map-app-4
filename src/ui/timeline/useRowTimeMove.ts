@@ -31,7 +31,7 @@ export function useRowTimeMove<S>(
   statusMessages: StatusMessageStore | undefined,
   moveTime?: MoveTime,
 ): (point: TimePoint, onArrived: () => void, onStayed?: () => void, options?: TimeMoveOptions) => void {
-  // ここで出した断りの文。まだ出ていれば、移動できたときに置き換える。
+  // ここで出した断りのメッセージ。まだ表示されていれば、移動できたときに置き換える。
   const refusedRef = useRef<string | null>(null);
   return useCallback(
     (point, onArrived, onStayed, options) => {
@@ -43,8 +43,8 @@ export function useRowTimeMove<S>(
         statusMessages?.failure(message);
         return;
       }
-      // `moveTime` が言うなら、同じ文を重ねない。もうその年に居るときは、`moveTime` は何も
-      // 言わない。
+      // `moveTime` が表示するなら、同じメッセージを重ねない。すでにその年にいるときは、`moveTime`
+      // は何も表示しない。
       const announced = moveTime !== undefined && compare(s.currentTime, point, calendar) !== 0;
       (moveTime ?? s.setCurrentTime)(point, TIME_CHANGE_SOURCE.AnchorSync, () => {
         onArrived();

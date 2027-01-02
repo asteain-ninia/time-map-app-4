@@ -1,4 +1,5 @@
-// 「ほかの錨から項目を写す」の表に出す、項目の値の短い言葉と、形の小さな図の材料。純粋。
+// 「ほかの錨から項目を写す」の表に表示する、項目の値の短い表記と、形の小さな図のデータ。
+// 副作用なし。
 
 import { usesAreaStyle } from '../../domain/coloring';
 import { featureDisplayNameIn } from '../../domain/editing/containing-history';

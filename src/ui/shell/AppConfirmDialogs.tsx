@@ -118,7 +118,8 @@ export function AppConfirmDialogs({
                     ]),
               ],
             },
-            // 下位領域を全て失って自動で消える上位領域（H2）。行が無ければ器は群を出さない。
+            // 下位領域をすべて失って自動で削除される上位領域（H2）。行が無ければグループを
+            // 表示しない。
             {
               testId: 'auto',
               heading: PROPERTY_STRINGS.impactHeadingAuto,
@@ -190,7 +191,7 @@ export function AppConfirmDialogs({
           onConfirm={(choice) => {
             const target = pendingEndHere;
             setPendingEndHere(null);
-            // 影響を決めてから、ツールと右サイドバーの未確定の変更を捨てる確認へ進む。
+            // 影響を確定してから、ツールと右サイドバーの未確定の変更を破棄する確認へ進む。
             target.approve(choice);
           }}
           onCancel={() => setPendingEndHere(null)}

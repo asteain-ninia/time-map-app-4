@@ -229,7 +229,7 @@ export interface UseAddToolActions {
   flipLandSide(): void;
   /** 吸着の予告だけを消す。吸着の設定を変えたときに呼ぶ。 */
   clearPreviewSnap(): void;
-  /** ポインタが地図を出たら、次の点の予告と案内を消す。置いた点は残す。 */
+  /** ポインタが地図から出たら、次の点の予告と案内を消す。置いた点は残す。 */
   clearPreview(): void;
   /** 最後の点を取り消す。点が無ければ、追加をやめる。 */
   undo(): void;
@@ -511,7 +511,7 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
     });
   }, []);
 
-  // 形を調べ、よければ入力へ進む。だめなら理由を出し、点を打つ所に留まる。
+  // 形を調べ、問題なければ入力へ進む。問題があれば理由を表示し、点を打つ操作に留まる。
   const completeShape = useCallback(() => {
     setSession((current) => {
       if (current === null) return current;
@@ -530,20 +530,25 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
     });
   }, []);
 
-  // 上位領域の既定。置いた点をすべて含み、土地が重なる面のうち、選べるいちばん内側のもの。
-  const defaultParentId = useMemo(() => {
-    if (draft === null || !parentSelectableFor(draft.kind) || facesContaining === undefined) return null;
-    if (draft.kind === ADD_TOOL_KIND.Face && draft.circlingSide !== undefined && draft.joinedHoles === undefined) return null;
+  // 描いた所を含む上位領域。置いた点をすべて含み、土地が重なる面のうち、選べるもの。
+  // いちばん内側のものが上位領域の既定になる。
+  const containingParentIds = useMemo(() => {
+    if (draft === null || !parentSelectableFor(draft.kind) || facesContaining === undefined) return [];
+    if (draft.kind === ADD_TOOL_KIND.Face && draft.circlingSide !== undefined && draft.joinedHoles === undefined) return [];
     const known = new Set((parentCandidates ?? []).map((c) => c.featureId));
-    return facesContaining(draftLookupCoordinates(draft), joinedFaceShape(draft)).find((id) => known.has(id)) ?? null;
+    return facesContaining(draftLookupCoordinates(draft), joinedFaceShape(draft)).filter((id) => known.has(id));
   }, [parentCandidates, facesContaining, draft]);
+  const defaultParentId = containingParentIds[0] ?? null;
 
-  // 持ち越した選択を含め、描いた所の上位領域以外を選んだら元の形を使う。
+  // 持ち越した選択を含め、描いた所を含む上位領域のどれを選んでも、その土地で切り取る
+  // （B1530。州から国へ選び直しても国の範囲は広がらない）。含まない上位領域を
+  // 選んだら元の形を使う。
   const selected = session === null ? undefined : chosenParentOf(session.parent);
   const crop = useMemo(() => {
-    if (draft === null || defaultParentId === null || selected !== defaultParentId || parentLand === undefined) return undefined;
-    return cropToParent(draft, parentLand(defaultParentId));
-  }, [draft, defaultParentId, selected, parentLand, parentCandidates]);
+    if (draft === null || selected === null || selected === undefined || parentLand === undefined) return undefined;
+    if (!containingParentIds.includes(selected)) return undefined;
+    return cropToParent(draft, parentLand(selected));
+  }, [draft, containingParentIds, selected, parentLand]);
   const cropMessage = crop?.kind === 'empty' ? ADD_STRINGS.noParentLand
     : crop?.kind === 'failed' ? ADD_STRINGS.cropFailed : null;
 
@@ -572,7 +577,7 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
         setMessageSticky(true);
         return;
       }
-      // 止まった・断られたときに点を打つ所へ戻れるよう、渡された入力を覚える。
+      // 中断または拒否されたときに点を打つ段階へ戻れるよう、渡された入力を保持する。
       const typed: AddCarriedFields = {
         ...typedFieldsOf(properties),
         parent: parentChosenByUserRef.current ? current.parent : PARENT_UNSET,

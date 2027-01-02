@@ -14,7 +14,7 @@ export const FILTER_STRINGS = {
   kindPointLabel: '点情報',
   kindLineLabel: '線情報',
   kindAreaLabel: '面情報',
-  kindGroupHint: '点・線・面のうち地図に表示する種別を選びます。',
+  kindGroupHint: '点・線・面のうち地図に表示する種類を選びます。',
   depthLabel: '深さで表示',
   depthHint:
     '指定した深さまでの面情報のみ表示します（最上位=0、子は親+1）。空欄ですべての深さを表示します。',
@@ -30,7 +30,7 @@ export const FILTER_STRINGS = {
   /** 強調軸の 1 行（「点情報を目立たせる」）。 */
   kindEmphasizeRowLabel: (kind: string): string => `${kind}を強調する`,
   emphasizeKindGroupHint:
-    '選んだ種別を強調し、それ以外の地物を薄く表示します。非表示設定とは別に動作します。',
+    '選んだ種類を強調し、それ以外の地物を薄く表示します。非表示設定とは別に動作します。',
   /** 設定欄のボタンの文字（「表示 ▾」）。 */
   displayMenuLabel: '表示',
   /** 種別（FR-40 の札）ごとの 3 トグルの群。 */
@@ -45,7 +45,7 @@ export const FILTER_STRINGS = {
   emphasizeDepthLabel: '深さで強調する',
   emphasizeDepthHint:
     '指定した深さ以上の面情報を強調し、それ以外を薄く表示します（最上位=0、子は親+1）。',
-  /** 強調の脱出口 — 種別・地物のどの強調も一括で解除する (強調中のみ活性). */
+  /** 強調の解除ボタン — 種別・地物のどの強調も一括で解除する（強調中のみ有効）。 */
   emphasizeClearAllLabel: '強調をすべて解除',
   /**
    * 選んでいる地物が表示条件から外れているときの知らせ。深さを自動で上げることはせず、緩める
@@ -108,7 +108,7 @@ export const LEDGER_STRINGS = {
     `${at}に存在する地物はありません。［通史］を押すと、すべての年の地物を確認できます。`,
   emptyAnchors: '歴史の錨がありません。地物の履歴がここに表示されます。',
   noMatch: '絞り込み条件に一致する項目がありません。',
-  /** 選択中で絞り込みに当たらない行。行の印・その説明・一覧の上の知らせ。 */
+  /** 選択中で絞り込みに一致しない行。行の印・その説明・一覧の上の通知。 */
   outsideFilterMark: '外',
   memoMatch: '作業メモ一致',
   memoMatchTitle: '作業メモが絞り込み条件に一致しています。',
@@ -192,10 +192,10 @@ export const LEDGER_STRINGS = {
   unlockLabel: '編集ロックを解除',
   /** 打ちかけを捨てた理由。黙って消えないように必ず出す。 */
   editDiscardedContextChanged:
-    '年・編集ロック・ツールが変更されたため、一覧で入力中だった名前を破棄しました（別の年に誤って保存されるのを防ぐため）。もう一度入力してください。',
+    '年・編集ロック・ツールが変更されたため、一覧で入力中だった名前を破棄しました。もう一度入力してください。',
   /** ほかの場所を押して入力が消えた理由。 */
   editDiscardedBlur:
-    'ほかの場所をクリックしたため、一覧で入力中だった名前を破棄しました。再度入力してください。',
+    'ほかの場所をクリックしたため、一覧で入力中だった名前を破棄しました。もう一度入力してください。',
   /** やり直して成功したときの知らせ。状態行に残った古い断りを上書きする。 */
   shownAgain: (name: string): string => `${name} を表示に戻しました。`,
   kindLabelShownAgain: (label: string): string => `種別「${label}」を表示に戻しました。`,

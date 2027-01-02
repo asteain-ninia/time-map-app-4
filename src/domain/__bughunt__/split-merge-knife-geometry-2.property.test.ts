@@ -517,9 +517,8 @@ describe('seed=31002 — coupled geometry + anchor-series stateful model (invari
         expect(s).toBeDefined();
         if (s) assertSeries(s);
       }
-      // 系列の錨（id・開始・終了）を保ち、snapshot だけ現在の world に替えて、
-      // 実際の保存・読み込みを往復させる。元の系列の snapshot は空のため、
-      // そのままでは保存の形にできない。
+      // 系列の錨（id・開始・終了）を保ち、snapshot だけ現在の world に差し替えて、実際の保存・読み
+      // 込みを往復させる。元の系列の snapshot は空のため、そのままでは保存できる形式にできない。
       const snapshot = createAnchorSnapshot([...cw.world.features], cw.world.store);
       const project = {
         ...worldToProject(cw.world),
@@ -1195,8 +1194,8 @@ describe('seed=41001 — seam-straddling split: valid + finite + area-preserving
             leftHole,
             rightHole,
           });
-          // 切り線は箱の中心を通る縦線で、±360°ずらした写しの上に引くことがある。
-          // ずらして引いても、対象の側へ寄せて重なりを見なければならない。
+          // 切り線は箱の中心を通る縦線で、±360°ずらした写しの上に引くことがある。ずらして
+          // 引いても、対象の側へ寄せて重なりを確認しなければならない。
           const cutLon = centerLon + replicaTurns * 360;
           const line = createOpenKnifeLine([
             createCoordinate(cutLon, -h),

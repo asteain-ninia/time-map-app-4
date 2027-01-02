@@ -90,7 +90,7 @@ export function railTicks(
 }
 
 /**
- * 軸の右端より先に、文字が出てよい幅（px）。「単位」に重ならない幅。`shell.css` の
+ * 軸の右端より先に、文字がはみ出してよい幅（px）。「単位」に重ならない幅。`shell.css` の
  * `--rail-tick-overhang` と同じ値。
  */
 export const TICK_OVERHANG_PX = 28;

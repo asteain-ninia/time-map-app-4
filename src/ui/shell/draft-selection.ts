@@ -42,7 +42,7 @@ export interface HeldDrawingTarget {
   readonly id: FeatureId;
 }
 
-/** 今の道具が掴んでいる対象だけを読む。描きかけが失われるかは操作ごとに判定する。 */
+/** 現在のツールが保持している対象だけを読む。描きかけが失われるかは操作ごとに判定する。 */
 export function activeHeldDrawingTarget(
   held: HeldDrawingTarget | null,
   activeTool: ToolId | null,
@@ -50,7 +50,7 @@ export function activeHeldDrawingTarget(
   return held?.tool === activeTool ? held : null;
 }
 
-/** 全年削除で聞くのは、消す地物そのものを掴んでいる道具の描きかけだけ。 */
+/** 全年削除で確認するのは、削除する地物そのものを保持しているツールの描きかけだけ。 */
 export function deleteTargetsHeldDrawing(
   featureId: FeatureId,
   held: HeldDrawingTarget | null,

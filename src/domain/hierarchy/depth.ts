@@ -78,7 +78,7 @@ export function derivedDepths(forest: Forest): Map<FeatureId, number> {
   return out;
 }
 
-/** いちばん深い地物の深さ。所属が輪になった地物は除く。地物が無ければ 0。 */
+/** いちばん深い地物の深さ。所属関係が循環している地物は除く。地物が無ければ 0。 */
 export function maxDerivedDepth(forest: Forest): number {
   let max = 0;
   for (const d of derivedDepths(forest).values()) {

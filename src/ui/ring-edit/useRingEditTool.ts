@@ -80,8 +80,8 @@ import { RING_EDIT_STRINGS, RING_REJECT_MESSAGES } from './strings';
 import type { ResolveFeature, ResolveVertexStore, ResolveAnchorTime } from '../shell/tool-ports';
 
 /**
- * 確定の手続きを始める。頂点のドラッグの確定と同じバインディングを使う。長い計算は画面に譲りながら
- * 進むので、結果は後から届くことがある。取りやめたときと、計算中に前提が変わったときは
+ * 確定の手続きを始める。頂点のドラッグの確定と同じバインディングを使う。長い計算は描画に処理を
+ * 譲りながら進むので、結果は後から届くことがある。取りやめたときと、計算中に前提が変わったときは
  * `undefined` を渡す。
  */
 export type StartRingEditProcess<S> = (
@@ -367,7 +367,7 @@ export function useRingEditTool<S>(options: UseRingEditToolOptions<S>): UseRingE
 
   // ここからの 2 つは Escape 用で、1 回に 1 段だけ戻る。［キャンセル］の `cancel` は、全部やめる。
 
-  /** 1 段目: 打った頂点列だけをまとめて捨て、対象の面は掴んだままにする。 */
+  /** 1 段目: 打った頂点列だけをまとめて破棄し、対象の面は選択したままにする。 */
   const discardDraftVertices = useCallback(() => {
     setDraft((d) => (d === null || d.vertices.length === 0 ? d : startDraft(d.targetFeatureId, d.gridSnap)));
     setMessage(null);

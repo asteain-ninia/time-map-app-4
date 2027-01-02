@@ -49,7 +49,7 @@ const EDGE_MARGIN_PX = 10;
 const CLEAR_HOLE_PX = 60;
 /** 1 回の枠で計算に使う時間（ms）。 */
 const SLICE_MS = 5;
-/** 溶け替えの間の、描き直しの間隔（ms）。実際の間隔は、描画の上限に合わせて決まる。 */
+/** フェードによる切り替えの間の、再描画の間隔（ms）。実際の間隔は、描画の上限に合わせて決まる。 */
 const FADE_STEP_MS = 8;
 /** 答えを覚えておく画面の数。 */
 const REMEMBERED_VIEWS = 32;
@@ -130,7 +130,7 @@ export class NameReselector {
 
   constructor(private readonly options: NameReselectorOptions) {}
 
-  /** 1 コマの始まり。カメラか画面の大きさが変わっていれば、止まるのを待ち直す。 */
+  /** 1 フレームの始まり。カメラか画面の大きさが変わっていれば、停止するのを待ち直す。 */
   beginFrame(camera: Camera, viewport: Viewport): void {
     this.time = this.options.now();
     this.candidates = new Map();
@@ -179,7 +179,7 @@ export class NameReselector {
     ];
   }
 
-  /** 1 コマの終わり。`paused`（頂点や面を引いているあいだ）なら、置き直しを始めない。 */
+  /** 1 フレームの終わり。`paused`（頂点や面を引いているあいだ）なら、置き直しを始めない。 */
   endFrame(paused: boolean): void {
     for (const id of this.fades.keys()) if (!this.candidates.has(id)) this.fades.delete(id);
     if (this.fades.size > 0) {
@@ -413,7 +413,7 @@ function visibleWindow({ zoom, view }: Settled, nearLon: number): WorldRect {
   };
 }
 
-/** 傾いた字の角が画面の端の余白に掛かる分だけ、まん中へ縮める。それでも収まらなければ null。 */
+/** 傾いた字の角が画面の端の余白に掛かる分だけ、中央へ縮める。それでも収まらなければ null。 */
 function intoView(name: PlacedName, { zoom, view }: Settled): PlacedName | null {
   const margin = EDGE_MARGIN_PX / zoom;
   const settled: Settled = { zoom, view: {

@@ -63,7 +63,7 @@ interface TmapEntry {
   readonly data: Uint8Array;
 }
 
-/** 圧縮はいちばん軽くする。既定では 2〜3 倍の時間がかかり、大きさは 1 割ほどしか減らない。 */
+/** 圧縮レベルは最小にする。既定値では 2〜3 倍の時間がかかり、サイズは 1 割ほどしか減らない。 */
 const DEFLATE_OPTIONS = { level: 1 } as const;
 
 /** `manifest.json` を先頭にする。 */
@@ -150,7 +150,7 @@ export function buildTmap(contents: TmapContents): Uint8Array {
   return packZip(entries, entries.map(({ data }) => deflateRawSync(data, DEFLATE_OPTIONS)));
 }
 
-/** 1 エントリを圧縮する処理。テストで完了の時点を決めるために注入する。 */
+/** 1 エントリを圧縮する処理。テストで完了のタイミングを制御するために注入する。 */
 export type Deflate = (data: Uint8Array) => Promise<Uint8Array>;
 
 const deflateRawAsync = promisify<Uint8Array, typeof DEFLATE_OPTIONS, Uint8Array>(deflateRaw);
@@ -197,7 +197,7 @@ function matchesZipEntry(view: DataView, at: number, directory: number, data: Ui
     view.getUint32(bodyEnd, true) === 0x08074b50 && matches(bodyEnd + 4));
 }
 
-/** 使うファイルだけ、展開した中身と CRC を末尾の一覧と比べる。`unzipSync` は比べない。 */
+/** 使用するファイルだけ、展開した内容と CRC を末尾の一覧と比較する。`unzipSync` は比較しない。 */
 function matchesZipDirectory(bytes: Uint8Array, manifest: Uint8Array, image?: Uint8Array): boolean {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   // 末尾のレコードには最大 65535 バイトのコメントが続く。
@@ -244,7 +244,7 @@ function decodeManifest(bytes: Uint8Array): unknown {
 export function readTmap(bytes: Uint8Array, caps: ReadTmapCaps = {}): ReadTmapResult {
   const maxContainer = caps.maxContainerBytes ?? MAX_TMAP_BYTES;
   const maxEntry = caps.maxEntryBytes ?? MAX_TMAP_ENTRY_BYTES;
-  // 読む前にも大きさで断っているが、ここを直接呼ぶときにも同じ上限を当てる。
+  // 読み込む前にもサイズで拒否しているが、ここを直接呼ぶ場合にも同じ上限を適用する。
   if (bytes.length > maxContainer) {
     return {
       ok: false,

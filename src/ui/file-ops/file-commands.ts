@@ -125,7 +125,7 @@ export interface FileCommandPorts {
   /** 読み込んだ中身から `DomainProject` を組み立てる。 */
   readonly toProject: (parse: Extract<LoadStep, { kind: 'reflect-direct' }>['parse']) => DomainProject;
   /**
-   * 読み込みのときの整合性の検査。知らせ（`notices`）は入れない。知らせは、反映した記録で数える
+   * 読み込み時の整合性チェック。通知（`notices`）は入れない。通知は、反映した記録で数える
    * （{@link completeLoad}）。
    */
   readonly checkConsistency: (project: DomainProject, calendar: Calendar) => ConsistencyReport;
@@ -159,7 +159,7 @@ export interface FileCommandPorts {
    * 後（{@link runAfterReflect}）。
    */
   readonly reportUnsharedSeams?: (count: number) => void;
-  /** 開いた記録の、傷のある領土リングの件数を知らせる。数えるのは反映の直後。 */
+  /** 開いた記録の、壊れた領土リングの件数を通知する。数えるのは反映の直後。 */
   readonly reportBrokenTerritoryRings?: (count: number) => void;
   /**
    * 普通の輪として記録されたまま世界を一周する輪を知らせる。壊れた輪の件数には含めない。

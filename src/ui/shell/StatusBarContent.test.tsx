@@ -109,26 +109,26 @@ describe('直前の結果（設計書 §H.5 / 教訓 5.12）', () => {
     expect(messageStore.get()).toBeNull();
   });
 
-  // 結果にボタンを添えられる（例:「測量の線を消しました［戻す］」）。
+  // 結果にボタンを添えられる（例:「測量線を消しました［戻す］」）。
   it('結果にボタンが添えてあれば文の後ろに出し、押すとその操作を呼ぶ。外せば文だけ残る', () => {
     const { messageStore } = renderStatus();
     const run = vi.fn();
     const action = { label: '戻す', run };
-    act(() => messageStore.set('測量の線を削除しました', 'success', action));
+    act(() => messageStore.set('測量線を削除しました', 'success', action));
     const button = screen.getByTestId('statusbar-result-action');
     expect(button).toHaveTextContent('戻す');
     fireEvent.click(button);
     expect(run).toHaveBeenCalledTimes(1);
     act(() => messageStore.dropAction(action));
     expect(screen.queryByTestId('statusbar-result-action')).toBeNull();
-    expect(screen.getByTestId('statusbar-result')).toHaveTextContent('測量の線を削除しました');
+    expect(screen.getByTestId('statusbar-result')).toHaveTextContent('測量線を削除しました');
   });
 
   // フォーカスが状態行に残ると、地図にフォーカスがあるときだけ効くキー操作が
   // 効かない。
   it('ボタンを押したら焦点を手放す（本文へ戻る）', () => {
     const { messageStore } = renderStatus();
-    act(() => messageStore.set('測量の線を削除しました', 'success', { label: '戻す', run: () => undefined }));
+    act(() => messageStore.set('測量線を削除しました', 'success', { label: '戻す', run: () => undefined }));
     const button = screen.getByTestId('statusbar-result-action');
     button.focus();
     expect(document.activeElement).toBe(button);

@@ -27,7 +27,7 @@ import type { TimePoint } from '../time/time-point';
 import { createVertexStore, getVertex, type Vertex, type VertexStore } from '../vertex';
 import { roleInRing, type RingRole } from './shape-neutral-vertex';
 
-/** 面情報の地物の全部の輪での、頂点 `v` の役を合わせたもの（1 つでも角なら角）。 */
+/** 面情報の地物の全部の輪での、頂点 `v` の役割を合わせたもの（1 つでも角なら角）。 */
 function roleInFeature(feature: Feature, v: VertexId, store: VertexStore): RingRole {
   if (feature.kind !== FEATURE_KIND.Leaf) return 'absent';
   let role: RingRole = 'absent';
@@ -39,7 +39,7 @@ function roleInFeature(feature: Feature, v: VertexId, store: VertexStore): RingR
   return role;
 }
 
-/** 地物の並びの全部の輪での、頂点 `v` の役を合わせたもの（1 つでも角なら角）。 */
+/** 地物の並びの全部の輪での、頂点 `v` の役割を合わせたもの（1 つでも角なら角）。 */
 function roleInFeatures(features: readonly Feature[], v: VertexId, store: VertexStore): RingRole {
   let role: RingRole = 'absent';
   for (const f of features) {
@@ -100,7 +100,7 @@ function dropFromSnapshot(snapshot: AnchorSnapshot, vertexIds: readonly VertexId
     changed = true;
   }
   if (!changed) return null;
-  // どこからも引かれなくなった頂点は、表から消す。残すと、隣が動かした後に古い座標が残る。
+  // どこからも参照されなくなった頂点は、表から消す。残すと、隣が動かした後に古い座標が残る。
   const cited = new Set<VertexId>(features.flatMap((f) => referencedVertexIds(f)));
   const removed = new Set(vertexIds.filter((v) => !cited.has(v)));
   const store =
@@ -111,7 +111,7 @@ function dropFromSnapshot(snapshot: AnchorSnapshot, vertexIds: readonly VertexId
 }
 
 /**
- * 削除の前の記録 `before` の `at` の年に、頂点 `v` を引く輪が 2 つ以上あり、その全部で両隣と
+ * 削除の前の記録 `before` の `at` の年に、頂点 `v` を参照する輪が 2 つ以上あり、その全部で両隣と
  * 一直線に並ぶか。
  */
 function sharedMidAt(before: readonly FeatureHistory[], v: VertexId, at: TimePoint, calendar: Calendar): boolean {
@@ -300,7 +300,7 @@ function isJunction(features: readonly Feature[], v: VertexId, store: VertexStor
   return mid && corner;
 }
 
-/** `at` より後に始まる記録のうち、頂点 `v` を引く地物が載るものの始まり（古い順。重なりなし）。 */
+/** `at` より後に始まる記録のうち、頂点 `v` を参照する地物が載るものの始まり（古い順。重なりなし）。 */
 function laterStartsCiting(
   histories: readonly FeatureHistory[],
   v: VertexId,

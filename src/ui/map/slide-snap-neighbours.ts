@@ -657,7 +657,7 @@ function placedPiece(near: NearTerminal, p: number, dx: number): PlacedPiece {
 export function createNeighboursQuery(
   ctx: NeighboursContext,
 ): (preview: WorldCoordinate, session: DragSession) => SlideSnapNeighbours {
-  // 1 回のドラッグ中は、(root, time) で決まる材料を使い回す。毎フレーム作り直すと、件数に比例して
+  // 1 回のドラッグ中は、(root, time) で決まるデータを使い回す。毎フレーム作り直すと、件数に比例して
   // 遅くなる。
   const memo = createNeighboursBuildMemo();
 
@@ -798,6 +798,8 @@ export function createNeighboursQuery(
       }
     }
     // 辺に足す頂点は、まだどの輪にも無いので、足す先の輪か線情報の頂点を、すべて除く。
+    // その辺を共有する隣の輪・線にも確定で同じ頂点が入るので、隣がすでに持つ頂点も除く
+    // （B1529。吸着すると隣の側で同じ頂点が 2 度並び、共有していた辺が離れる）。
     if (session.target.tool === EDIT_TOOL.EdgeAdd && draggedFeature !== undefined) {
       const addTo = session.target.ringId;
       if (draggedFeature.kind === FEATURE_KIND.Line) {
@@ -805,6 +807,27 @@ export function createNeighboursQuery(
       } else if (draggedFeature.kind === FEATURE_KIND.Leaf) {
         for (const id of draggedFeature.shape.rings.find((r) => r.id === addTo)?.vertexIds ?? []) {
           ringMates.add(id);
+        }
+      }
+      const pair: EdgeAddPair = {
+        startVertexId: session.target.startVertexId,
+        endVertexId: session.target.endVertexId,
+        newVertexId: session.target.newVertexId,
+      };
+      const noteSharedEdgeContainer = (ids: readonly VertexId[], cyclic: boolean): void => {
+        const n = ids.length;
+        const pairs = cyclic ? n : n - 1;
+        for (let i = 0; i < pairs; i += 1) {
+          if (isEdgeAddSharedEdge(ids[i], ids[(i + 1) % n], pair)) {
+            for (const id of ids) ringMates.add(id);
+            return;
+          }
+        }
+      };
+      for (const f of features) {
+        if (f.kind === FEATURE_KIND.Line) noteSharedEdgeContainer(f.vertexIds, false);
+        else if (f.kind === FEATURE_KIND.Leaf) {
+          for (const ring of f.shape.rings) noteSharedEdgeContainer(ring.vertexIds, true);
         }
       }
     }
@@ -1016,8 +1039,8 @@ export function createNeighboursQuery(
             // {@link wholeTurnsOver} や `bboxesIntersect` は使わない。
             for (const dx of setTurns) {
               if (box.minX > pb.maxX + dx || box.maxX < pb.minX + dx) continue;
-              // `push(...piece.edges)` にしない。辺が数千本あると、引数の配列を作るのが重く、
-              // 引数の数の上限にも届きうる。
+              // `push(...piece.edges)` にしない。辺が数千本あると、引数の配列を作る処理が重く、
+              // 引数の数の上限に達することもある。
               if (dx === 0) {
                 for (const e of piece.edges) cEdges.push(e);
                 if (piece.candidate !== undefined) cCandidates.push(piece.candidate);

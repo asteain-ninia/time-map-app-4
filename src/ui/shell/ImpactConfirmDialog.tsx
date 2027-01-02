@@ -96,7 +96,7 @@ export function ImpactConfirmDialog(props: ImpactConfirmDialogProps): JSX.Elemen
     dialogRef.current?.focus();
   }, []);
 
-  // 選んでいる選択肢が自分の一覧・実行できない理由を持てば、そちらを出す。
+  // 選択中の選択肢に独自の一覧や実行できない理由が設定されている場合は、そちらを表示する。
   const selectedOption = choices?.options.find((option) => option.value === choice);
   const shownGroups = selectedOption?.groups ?? groups;
   const shownBlockedReason =

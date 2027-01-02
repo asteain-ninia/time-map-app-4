@@ -30,7 +30,7 @@ export interface FeatureColorPort<S> {
    */
   withColors?(state: S, writes: readonly FeatureColorWrite[]): S;
   autoColorEnabledById(state: S): ReadonlyMap<FeatureId, boolean>;
-  /** 色の記録の書き込みに付いて行った地物も、取り消しを含む対称な通知へ加える。 */
+  /** 色の記録の書き込みに連動して変更された地物も、取り消しを含む対称な通知の対象に加える。 */
   recoloredIds?(before: S, after: S): readonly FeatureId[];
   /**
    * `ids` の面について、書き込む色が有効な間に隣接する面を返す。`range` が `'arrival'` なら、この

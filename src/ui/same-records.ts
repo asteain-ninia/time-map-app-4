@@ -132,7 +132,7 @@ function comparableFeature(feature: Feature): Feature {
   return feature.kind === FEATURE_KIND.Leaf ? withLeafShape(feature, comparableShape(feature.shape)) : feature;
 }
 
-/** 輪の id を頂点の並びから付け直し、その順に並べた形。親の輪も同じ付け直しで指す。 */
+/** 輪の id を頂点の並びから付け直し、その順に並べた形。親の輪も同じ付け直しで参照する。 */
 function comparableShape(shape: Shape): Shape {
   const cycles = new Map(shape.rings.map((ring) => [ring.id, comparableCycle(ring.vertexIds)]));
   const idOf = (id: RingId): RingId => {

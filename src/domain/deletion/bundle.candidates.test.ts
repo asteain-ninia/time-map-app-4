@@ -29,7 +29,10 @@ import type { VertexStore } from '../vertex';
 
 const calendar = getCalendar('gregorian');
 
-/** `features` が引かない頂点を除いた表。引かない頂点が無ければ、元の表（並びもそのまま）。 */
+/**
+ * `features` が参照しない頂点を除いたストア。参照されない頂点が無ければ、元のストアをそのまま返す
+ * （並び順も維持）。
+ */
 function withoutUnused(vertices: VertexStore, features: readonly Feature[]): VertexStore {
   const used = new Set(features.flatMap((f) => referencedVertexIds(f)));
   return [...vertices.byId.keys()].every((id) => used.has(id)) ? vertices : pruneVertexStore(vertices, features);
@@ -103,7 +106,7 @@ function plainLeaf(id: string, x: number, years: readonly number[], parentId?: s
   );
 }
 
-/** 関係の無い最上位の面を 3 件（錨が複数あるもの・終わりのあるものを含む）。 */
+/** 無関係な最上位の面情報を 3 件返す（歴史の錨が複数あるもの・終了年があるものを含む）。 */
 function bystanders(): FeatureHistory[] {
   const w = leafTile('W', 400, 0, 10, 10);
   return [

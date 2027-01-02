@@ -163,7 +163,7 @@ export interface AddSession {
    * 決まる（`circling-draft.ts` の `readCircling`）。
    */
   readonly circledByUser: boolean;
-  /** 利用者が［反対側にする］で選んだ土地の側。null なら近い極の側。一周の輪だけが読む。 */
+  /** 利用者が［反対側にする］で選んだ土地の側。null なら近い極の側。一周の輪のときだけ参照する。 */
   readonly circlingSide: PoleSide | null;
   /**
    * 世界を一周した輪で、最初の点を押した記録（押した順）。押した位置が角になるかは、

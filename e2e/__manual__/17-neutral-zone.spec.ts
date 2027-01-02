@@ -81,7 +81,7 @@ const SPLIT = timePointYearMonthDay(1969, 12, 18);
 const START = timePointYearMonthDay(1922, 12, 2);
 /** 地図の真ん中（クウェートと中立地帯の全体。東経 46.5〜48.6 度・北緯 28.2〜30.1 度）。 */
 const VIEW_CENTER = { lon: 47.58, lat: 29.16 } as const;
-/** 打った点の位置のずれとして許す距離（度。押した位置が画面の 1 画素ほどずれる）。 */
+/** 打った点の位置のずれとして許容する距離（度。押した位置が画面上で 1 画素ほどずれる）。 */
 const CLICK_TOLERANCE_DEG = 0.01;
 
 const CLICKS = readSampleJson(SAMPLE_ID, 'clicks.json') as {
@@ -291,8 +291,8 @@ recordScenario(SAMPLE_ID, {
       seamDeviation = Math.max(seamDeviation, distanceToPathDeg(p, CLICKS.points));
     }
     expect(seamDeviation, '切り口と協定の線のずれ（度）').toBeLessThan(CLICK_TOLERANCE_DEG);
-    // 面積（地球上）: 1969 年の 2 つの和は 1969 年 12 月 18 日の 2 つの和と同じ。南側の部分と、クウェートが増えた
-    // 分は、生成器の側で shapely で測った値（clicks.json の areaKm2Approx）とおおよそ一致する。
+    // 面積（地球上）: 1969 年の 2 つの和は 1969 年 12 月 18 日の 2 つの和と同じ。南側の部分とクウェートが増えた
+    // 分は、生成器側で shapely で測った値（clicks.json の areaKm2Approx）とおおよそ一致する。
     const kuwaitBefore = areaKm2(saved, BEFORE, kuwaitBeforeFeature);
     const zoneBefore = areaKm2(saved, BEFORE, zoneBeforeFeature);
     const kuwaitAfter = areaKm2(saved, SPLIT, kuwaitAfterFeature);

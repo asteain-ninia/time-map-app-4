@@ -345,7 +345,7 @@ export const anchorEntrySchema = z
     start: timePointSchema,
     // null は、終了なし。欄は必ず書く。
     end: timePointSchema.nullable(),
-    // この終わりで下位領域も一緒に終わる印。印が無ければ欄ごと書かない。
+    // この終了で下位領域も一緒に終わることを示す印。印がなければ欄ごと書かない。
     endsWithChildren: z.literal(true).optional(),
     // 二次錨の印。歴史の錨には欄ごと書かない（欄の無い記録は歴史の錨として読む）。
     secondary: z.literal(true).optional(),
@@ -363,7 +363,8 @@ export const featureHistorySchema = z
     entries: z.array(anchorEntrySchema),
   })
   .strict()
-  // 歴史の錨の id の重複を断る。編集は id で歴史の錨を選ぶので、重複すると、先のものだけが変わる。
+  // 歴史の錨の id の重複を拒否する。編集時は id で歴史の錨を選ぶため、重複すると先のものだけが
+  // 変わってしまう。
   .superRefine((history, ctx) => {
     addDuplicateIdIssues(
       history.entries,
@@ -400,7 +401,7 @@ const featureOriginSchema = z
   })
   .strict();
 
-/** 共有解除の選択だけが読む所有者別の番号対応。形の吸着・後追いには渡さない。 */
+/** 共有解除時の選択処理だけが参照する所有者別の番号対応。形の吸着・後追いには渡さない。 */
 const selectionRenameSchema = z.object({
   ownerFeatureId: idSchema,
   at: timePointSchema,

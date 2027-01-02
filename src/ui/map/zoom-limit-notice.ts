@@ -72,7 +72,7 @@ export function zoomLimitRefusal(
 /** ズームボタンの脇に表示している拒否メッセージ。非表示の場合は null とする。 */
 export interface ZoomLimitNote {
   readonly text: string;
-  /** 断った時点の倍率。いまの倍率がこの値と違えば、ボタンの脇の文を消す。 */
+  /** 拒否した時点の倍率。いまの倍率がこの値と違えば、ボタンの脇のメッセージを消す。 */
   readonly zoom: number;
 }
 

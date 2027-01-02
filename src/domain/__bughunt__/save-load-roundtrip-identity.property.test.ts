@@ -1,8 +1,7 @@
-// ランダムな編集を加え、各編集の後に、輪の交互、錨の並び、親子関係、
-// 座標や数値が有限であること、頂点の参照が解けること、
-// 保存して読み戻すと元と同じことを確かめる。選択が有効なままかは、最後の検査で見る。
-// undo、逆の操作、保存と読み戻しの組み合わせでも元に戻ることを見る。
-// seedは6004に固定する。
+// ランダムな編集を加え、各編集の後に、輪の交互、錨の並び、親子関係、座標や数値が有限であること、
+// 頂点の参照を解決できること、保存して読み戻すと元と同じであることを確認する。選択が
+// 有効なままかは、最後の検査で確認する。undo、逆の操作、保存と読み戻しの組み合わせでも元に
+// 戻ることを確認する。seed は 6004 に固定する。
 
 import { fcSeed } from '../../test-setup';
 import fc from 'fast-check';
@@ -434,9 +433,10 @@ function applyCmd(project: DomainProject, cmd: EditCmd): DomainProject {
   }
 }
 
-/** 実際の保存・読み込みの境目（JSON化とZodの検証を通す）で読み戻す。
- * メモリ内だけの往復では通っても、ここで落ちる場合がある
- * （例: 有限でない座標）。 */
+/**
+ * 実際の保存・読み込みの境界（JSON化とZodの検証を通す処理）で読み戻す。メモリ内だけの往復では
+ * 通っても、ここで失敗する場合がある（例: 有限でない座標）。
+ */
 function boundaryRoundTrips(project: DomainProject): { ok: boolean; reason: string } {
   const json = JSON.parse(JSON.stringify(serialize(project)));
   const parsed = parseManifest(json);
@@ -529,8 +529,8 @@ describe('save-load-roundtrip-identity (bug hunt)', () => {
   });
 });
 
-// 穴のある葉、集約地物、共有頂点、実際のundoまで広げた検査。
-// 上の単純な生成では届かない範囲を見る。
+// 穴のある葉、集約地物、共有頂点、実際のundoまで対象を広げた検査。上の単純な生成では届かない範囲を
+// 確認する。
 
 /** 穴のある葉。外側は30、穴は10だけ内側に置く。 */
 function holedLeaf(
@@ -653,8 +653,9 @@ function richProjectArb(): fc.Arbitrary<DomainProject> {
     });
 }
 
-/** 集約地物の面積が子の和と合うかを見る。頂点の記録も渡し、
- * 形の判定を実際に走らせる。 */
+/**
+ * 集約地物の面積が子の和と一致するかを確認する。頂点の記録も渡し、形の判定を実際に実行する。
+ */
 function aggregateUnionValid(project: DomainProject): boolean {
   for (const h of project.histories) {
     for (const e of h.series.entries) {
@@ -663,7 +664,7 @@ function aggregateUnionValid(project: DomainProject): boolean {
         flagEmptyAggregates: false,
         vertexStore: e.anchor.snapshot.vertices,
       });
-      // ここでは集約地物の形の判定だけを見る。隙間や解けない形は不具合として扱う。
+      // ここでは集約地物の形の判定だけを確認する。隙間や解けない形は不具合として扱う。
       const aggViolations = res.violations.filter(
         (v) => v.kind === 'aggregate-shape-mismatch' || v.kind === 'shape-unresolved',
       );
@@ -704,7 +705,7 @@ describe('save-load-roundtrip-identity — extended surface (holes / aggregates 
                 `invariant "${check.failed}" broke after cmd ${JSON.stringify(cmd)}`,
               );
             }
-            // 頂点移動で子の並びが崩れる場合があるため、編集後も子の和を見る。
+            // 頂点移動で子の並びが崩れる場合があるため、編集後も子の和を確認する。
             if (!aggregateUnionValid(project)) {
               throw new Error(`aggregate-union (子の和) broke after cmd ${JSON.stringify(cmd)}`);
             }
@@ -732,8 +733,8 @@ describe('save-load-roundtrip-identity — extended surface (holes / aggregates 
   });
 });
 
-// undoで元に戻り、redoで編集後に戻ることを見る。applyCmdを包み、
-// undo用の状態を捕えておく。redo後の保存結果も比べる。
+// undoで元に戻り、redoで編集後に戻ることを確認する。applyCmdをラップし、undo用の状態を
+// 保持しておく。redo後の保存結果も比較する。
 
 /** undoで捕えた元の状態へ正確に戻る、反転できる編集。 */
 function reversibleEdit(prior: DomainProject, cmd: EditCmd): Command<DomainProject> {
@@ -824,9 +825,8 @@ describe('save-load-roundtrip-identity — metamorphic undo/redo (via U12 histor
   });
 });
 
-// 選択が常に有効かを見る。編集のたびに選択を確かめ直し、
-// 残った選択はその年に実際に居る地物を指すか、空になるかだけを許す。
-// 居ない地物を指したまま残るのが不具合である。
+// 選択が常に有効かを確認する。編集のたびに選択を再確認し、残った選択はその年に実際に存在する地物を
+// 指すか、空になるかだけを許容する。存在しない地物を指したまま残る状態を不具合とする。
 
 function allFeatureIds(project: DomainProject): string[] {
   const ids = new Set<string>();
@@ -852,7 +852,7 @@ function featureExistsAtYear(
   return false;
 }
 
-/** 頂点の有無は地物の有無に寄せる。選択中の地物を見るにはそれで足りる。 */
+/** 頂点の有無は地物の有無と同じ扱いとする。選択中の地物を確認するにはそれで足りる。 */
 function existenceFor(project: DomainProject, year: number): ExistenceAtTime<number> {
   return {
     featureExistsAt: (fid) => featureExistsAtYear(project, fid, year),
@@ -869,7 +869,8 @@ describe('save-load-roundtrip-identity — selection always valid (via U22 reval
         fc.integer({ min: -200, max: 200 }),
         (initial, cmds, probeYear) => {
           let project = initial;
-          // その年に居る地物があればそれを選び、無ければ任意の地物を選んで外れた場合も見る。
+          // その年に存在する地物があればそれを選び、無ければ任意の地物を選んで、外れた場合も
+          // 確認する。
           const ids = allFeatureIds(project);
           const seedId =
             ids.find((id) => featureExistsAtYear(project, id, probeYear)) ?? ids[0];

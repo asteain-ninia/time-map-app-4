@@ -222,7 +222,7 @@ export function dropVacatedAggregates(
       return years.length > 0 && (exists.length === 0 || intersectIntervals(exists, years, calendar).length > 0);
     });
   };
-  // 残る地物を下位領域に持つ上位領域は消さない。残すと決めたものの、さらに上も残す。
+  // 残る地物を下位領域に持つ上位領域は消さない。残すと決めた上位領域の、さらに上の領域も残す。
   for (let changed = true; changed;) {
     changed = false;
     for (const id of removed) {
@@ -242,10 +242,10 @@ export function dropVacatedAggregates(
 }
 
 /**
- * 上位領域 `parentId` の記録と一緒に消えた、直轄領の記録の年（古い順。重ならない）。確定の前の
- * 索引 `was` で `parentId` の直轄領と記録されていた年のうち、確定の後 `after` にその地物の
- * 記録が無い年。確定の前の確認と、結果の知らせに使う。`except` は、利用者が自分で消した
- * 直轄領。その記録は、一緒に消えたものに数えない。
+ * 上位領域 `parentId` の記録と一緒に消えた、直轄領の記録の年（古い順。重複しない）。確定前の索引
+ * `was` で `parentId` の直轄領と記録されていた年のうち、確定後 `after` にその地物の記録が無い年。
+ * 確定前の確認と、結果の通知に使う。`except` は、ユーザーが自分で消した直轄領。その記録は、一緒に
+ * 消えたものには数えない。
  */
 export function directDomainYearsDroppedWith(
   was: ExistenceIndex,

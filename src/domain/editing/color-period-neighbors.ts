@@ -49,10 +49,10 @@ interface WrittenRecord {
   readonly found: Found[];
 }
 
-/** 歴史の錨 1 つが効く区間（日数に直した始まりと終わり）。長さの無い歴史の錨は null。 */
+/** 歴史の錨 1 つが有効な区間（日数に直した始まりと終わり）。長さの無い歴史の錨は null。 */
 type EntrySpan = { readonly interval: TimeInterval; readonly from: Normalized; readonly to: Normalized | null } | null;
 
-/** 系列ごとの、歴史の錨が効く区間の覚え（確定で入れ替わらなかった系列は作り直さない）。 */
+/** 系列ごとの、歴史の錨が有効な区間のキャッシュ（確定で入れ替わらなかった系列は作り直さない）。 */
 const spansByHistory = new WeakMap<FeatureHistory, { readonly calendar: Calendar; readonly spans: readonly EntrySpan[] }>();
 
 function entrySpans(history: FeatureHistory, calendar: Calendar): readonly EntrySpan[] {
@@ -167,7 +167,7 @@ function findPeriodNeighbors(
   for (const history of firstOwnerHistories(histories)) {
     const entries = history.series.entries;
     const spans = entrySpans(history, calendar);
-    // 同じ形を持ち続ける歴史の錨（名前だけ変えた歴史の錨など）は、頂点を 1 度だけ見る。
+    // 同じ形を持ち続ける歴史の錨（名前だけ変えた歴史の錨など）は、頂点を 1 度だけ調べる。
     let lastShape: LeafFeature['shape'] | undefined;
     let lastSharing: Set<WrittenRecord> | null = null;
     for (let i = 0; i < entries.length; i += 1) {

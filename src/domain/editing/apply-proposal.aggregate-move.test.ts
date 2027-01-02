@@ -63,7 +63,7 @@ function history(
   };
 }
 
-/** `histories` は上位領域の錨へ下位領域を並べて書いてよい。下位領域ごとの歴史へ分けて組む。 */
+/** `histories` は上位領域の歴史の錨に下位領域を並べて書いてよい。下位領域ごとの歴史に分けて組み立てる。 */
 function project(histories: readonly FeatureHistory[]): DomainProject {
   return {
     histories: eachInOwnSeries(histories, calendar),
@@ -352,7 +352,7 @@ describe('隣への頂点の体の配り方', () => {
 });
 
 describe('集約地物の移動と付け替え対応（頂点不変化を集約移動へ拡大）', () => {
-  /** 提案の動く頂点に、旧番号→新番号の対応を載せ直す（地物の記録は旧番号のまま）。 */
+  /** 提案で動く頂点に、旧番号→新番号の対応を設定し直す（地物の記録は旧番号のまま）。 */
   function withRenames(
     proposal: ReturnType<typeof proposalOf>,
     renames: ReadonlyMap<string, string>,

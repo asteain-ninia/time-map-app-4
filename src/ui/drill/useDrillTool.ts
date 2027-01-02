@@ -163,7 +163,7 @@ export interface UseDrillToolActions {
   discardRegion(): void;
   /** 断られた後、点と名前を残して、描き直しへ戻る。 */
   resumeFromRejected(): void;
-  /** 年の移動の［破棄する］。どの局面からでも、対象を掴んだまま空の形へ戻す。 */
+  /** 年の移動の［破棄する］。どの段階からでも、対象を選択したまま空の形へ戻す。 */
   discardForTimeMove(): void;
   /** 対象を外し、選び直しへ戻る。ツールは続ける。 */
   releaseTarget(): void;
@@ -249,7 +249,7 @@ export function useDrillTool<S>(options: UseDrillToolOptions<S>): UseDrillTool {
 
   // Escape で 1 段戻る。`cancel` と違い、ツールは続ける。
 
-  /** 1 段目: くり抜く形の頂点列だけをまとめて捨て、対象は掴んだままにする。 */
+  /** 1 段目: くり抜く形の頂点列だけをまとめて捨て、対象は選択したままにする。 */
   const discardRegion = useCallback(() => {
     setPlaced([]);
     clearPreview();
@@ -275,7 +275,7 @@ export function useDrillTool<S>(options: UseDrillToolOptions<S>): UseDrillTool {
     setRejected(false);
   }, [rejected]);
 
-  /** 2 段目: 対象だけを離して対象選びへ戻す（`armed` は保つので道具は持ったまま）。 */
+  /** 2 段目: 対象だけを解除して対象選択へ戻す（`armed` は保つので道具は有効なまま）。 */
   const releaseTarget = useCallback(() => {
     discard();
   }, [discard]);

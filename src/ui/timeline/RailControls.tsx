@@ -41,7 +41,7 @@ export interface RailControlsProps {
    * 確認で止まったら、［破棄する］で年が変わったときに呼ばれる。
    */
   readonly onJumpTime: (point: TimePoint, onMoved: () => void, onNavigationKept: () => void) => string | null;
-  /** 入れた文字が読めないときの文。欄の下に出す場所が無いので、状態行に出す。 */
+  /** 入力した文字を解釈できないときの文。欄の下に出す場所が無いので、状態行に出す。 */
   readonly onRefuse: (message: string) => void;
   readonly onZoomIn: () => void;
   readonly onZoomOut: () => void;
@@ -54,7 +54,7 @@ export interface RailControlsProps {
   readonly onPopoverOpenChange?: (open: boolean) => void;
   /** ポップオーバーを閉じる契機の指紋（`OptionPopover` の作法 4）。 */
   readonly closeKey: string;
-  /** 読み込み・新規作成で動く世代の印。動いたら、年の欄の打ちかけを捨てる。 */
+  /** 読み込み・新規作成で更新される世代の値。更新されたら、年の欄の入力途中の内容を破棄する。 */
   readonly projectLoadNonce: number;
 }
 
@@ -158,7 +158,7 @@ export function RailControls(props: RailControlsProps): JSX.Element {
     ymd: ymdGroup,
     unit: unitGroup,
     anchorJump,
-    // 拡大は「拡大 ▾」が行にあれば出さない。±1 の送りと年の入力は、いつも行にある。
+    // 拡大は「拡大 ▾」が同じ行にあれば出さない。±1 の送りと年の入力は、常にその行に表示する。
     playFull: speedGroup,
   };
   const overflowItems: JSX.Element[] = [];

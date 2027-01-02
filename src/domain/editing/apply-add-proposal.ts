@@ -84,7 +84,7 @@ export function withNeighbourVerticesOnSnappedEdges(
   const cited = new Set(
     onlyRings === undefined ? referencedVertexIds(feature) : feature.shape.rings.filter(drawn).flatMap((r) => r.vertexIds),
   );
-  // 隣の輪のうち、足した面の頂点を 2 つ以上引くもの。輪の中の位置は 1 度だけ調べる。
+  // 隣の輪のうち、追加した面の頂点を 2 つ以上参照するもの。輪の中の位置は 1 度だけ調べる。
   const neighbours: {
     readonly ids: readonly VertexId[];
     readonly position: ReadonlyMap<VertexId, number>;
@@ -108,7 +108,7 @@ export function withNeighbourVerticesOnSnappedEdges(
 
   const own = createVertexStore(vertices);
   const inserted = new Map<VertexId, Vertex>();
-  // 輪がすでに持つ座標。同じ座標の頂点を 2 つ入れると長さ 0 の辺ができ、確定が断られる。
+  // 輪がすでに持つ座標。同じ座標の頂点を 2 つ入れると長さ 0 の辺ができ、確定が拒否される。
   const takenKeys = new Set(vertices.map((v) => vertexCoordKey(v.coordinate)));
   /** 辺 a–b の途中に入れる隣の頂点。 */
   const midVertices = (a: VertexId, b: VertexId): SeamInsertion[] => {

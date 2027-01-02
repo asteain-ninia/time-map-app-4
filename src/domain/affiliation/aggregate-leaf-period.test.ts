@@ -168,7 +168,7 @@ function leafVertexIds(feature: Feature | undefined): Set<string> {
   return new Set(feature.shape.rings.flatMap((r) => r.vertexIds.map(idToString)));
 }
 
-/** 地物 `id` の、その年に効いている自分の錨の開始を `newStart` へ動かす（存続期間の欄の「開始」）。 */
+/** 地物 `id` の、その年に有効な自身の歴史の錨の開始年を `newStart` に変更する（存続期間の欄の「開始」）。 */
 function moveStart(histories: readonly FeatureHistory[], id: string, atYear: number, newStart: number, avoidIds?: ReadonlySet<string>) {
   const series = histories.find((h) => h.featureId === asFeatureId(id))!.series;
   const r = resolveAt(series, Y(atYear), calendar);
@@ -183,7 +183,7 @@ function moveStart(histories: readonly FeatureHistory[], id: string, atYear: num
   );
 }
 
-/** 地物 `id` の、その年に効いている自分の錨の終わりを置き直す（null は継続中にする）。 */
+/** 地物 `id` の、その年に有効な自身の歴史の錨の終了年を再設定する（null は継続中にする）。 */
 function moveEnd(histories: readonly FeatureHistory[], id: string, atYear: number, newEnd: number | null) {
   const series = histories.find((h) => h.featureId === asFeatureId(id))!.series;
   const r = resolveAt(series, Y(atYear), calendar);
@@ -332,7 +332,8 @@ describe('B74-1 の 3〜5: 終わりを後ろへ延ばした期間（下位領�
     expect(result.restored.map((r) => String(r.featureId)).sort()).toEqual(['a', 'b']);
     expect(featureAt(result.histories, 'a', 1600)?.parentId).toBe(asFeatureId('agg'));
     expect(featureAt(result.histories, 'agg', 1600)?.kind).toBe(FEATURE_KIND.Aggregate);
-    // 1500 年で終了しても子の歴史の錨は分かれないため、1700 年より古い境目で最も新しいのは 1000 年。
+    // 1500 年で終了しても子の歴史の錨は分割されないため、1700 年より古い境目で最も新しいのは 1000
+    // 年。
     expect(periods(result.leafPeriods)).toEqual(['agg:1700-3500/preceding@1000']);
     expect(featureAt(result.histories, 'agg', 3000)?.kind).toBe(FEATURE_KIND.Leaf);
     expect(outlineAt(result.histories, 'agg', 3000)).toEqual(outlineAt(result.histories, 'agg', 1600));
@@ -418,7 +419,7 @@ describe('B74-1 の 3〜5: 終わりを後ろへ延ばした期間（下位領�
     const base = emptyChildPointing();
     const result = moveEnd(base, 'P', 0, 700);
     if (!result.ok) throw new Error(JSON.stringify(result.reason));
-    // 記録は従来どおり集約地物＋直轄領（形は同じ）。知らせの材料だけが記録に合う。
+    // 記録は従来どおり集約地物と直轄領のまま（形は同じ）。通知に使うデータだけが記録に合う。
     expect(featureAt(result.histories, 'P', 600)?.kind).toBe(FEATURE_KIND.Aggregate);
     expect(outlineAt(result.histories, 'P', 600)).toEqual(outlineAt(base, 'P', 400));
     expect(result.leafPeriods).toEqual([]);
@@ -458,7 +459,7 @@ describe('B74-1 の 3〜5: 終わりを後ろへ延ばした期間（下位領�
 });
 
 describe('B74-1 の 6: 飛び地・穴・経度 180 度・入れ子の集約地物', () => {
-  /** 0 年に作った F と、0 年から F の下に居る下位領域（`children`）。F の開始を -100 年へ動かした結果。 */
+  /** 0 年に作成した F と、0 年から F の下にある下位領域（`children`）。F の開始年を -100 年に変更した結果。 */
   function movedFederation(children: readonly { feature: Feature; vertices: readonly Vertex[] }[]) {
     const base = [
       own('F', [[0, [aggregateOf('F')], []]]),
@@ -772,7 +773,7 @@ describe('末端地物の期間へ集約地物の歴史の錨を広げる編集�
     if (!r.ok) throw new Error(JSON.stringify(r.reason));
     return r.histories;
   }
-  /** 利用者が描いた末端地物 F（-500 年から。a より狭い）が、0 年に a・b の上位領域になった形（B74 を通らない）。 */
+  /** 利用者が描いた末端地物 F（-500 年から。a より狭い）が、0 年に a・b の上位領域になった状態（B74 を通らない）。 */
   function drawnLeaf(): readonly FeatureHistory[] {
     const vtx = vertexPool('p');
     const a = leaf('a', [{ outer: square(0, 0, 10, 10) }], vtx, 'F');
@@ -780,7 +781,7 @@ describe('末端地物の期間へ集約地物の歴史の錨を広げる編集�
     const F = leaf('F', [{ outer: square(2, 2, 8, 8) }], vertexPool('q'));
     return [own('F', [[-500, [F.feature], F.vertices], [0, [aggregateOf('F')], []]]), own('a', [[0, [a.feature], a.vertices]]), own('b', [[0, [b.feature], b.vertices]])];
   }
-  /** 末端地物の歴史の錨が 2 本（-100 年と -50 年。形が違う）続いてから、0 年に集約地物になる形。 */
+  /** 末端地物の歴史の錨が 2 本（-100 年と -50 年。形状が異なる）続いてから、0 年に集約地物になる状態。 */
   function twoLeafAnchors(): readonly FeatureHistory[] {
     const vtx = vertexPool('p');
     const a = leaf('a', [{ outer: square(0, 0, 10, 10) }], vtx, 'F');

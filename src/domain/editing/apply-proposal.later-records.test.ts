@@ -43,7 +43,7 @@ import { DEFAULT_UI_SETTINGS } from '../persistence/fixtures';
 
 const calendar = getCalendar('gregorian');
 const y = timePointYear;
-/** 材料を、どの地物も自分の歴史の錨を持つ形（ファイルを開いた後の形）にする。錨の区切りはそのまま。 */
+/** 入力データを、どの地物も自分の歴史の錨を持つ形（ファイルを開いた後の形）にする。歴史の錨の区切りはそのまま。 */
 function aligned(root: DomainProject): DomainProject {
   return { ...root, histories: eachInOwnSeries(root.histories, calendar) };
 }
@@ -86,8 +86,10 @@ function nationSeries(
   };
 }
 
-/** 国の歴史の錨に州を並べて書いた材料（{@link aligned} を通す前）。`nStarts` に 3500 を足すと、
- * 州にも 3500 年の錨ができる。 */
+/**
+ * 国の歴史の錨に州を並べて書いた入力データ（{@link aligned} を通す前）。`nStarts` に 3500 を
+ * 足すと、州にも 3500 年の歴史の錨ができる。
+ */
 function rawProject(nStarts: readonly number[] = [0]): DomainProject {
   const t = tiles();
   return {
@@ -145,7 +147,7 @@ function verticesAt(root: DomainProject, year: number): Vertex[] {
   return out;
 }
 
-/** その年に存在する地物（下位領域の居ない集約地物は、記録があっても存在しない）。 */
+/** その年に存在する地物（下位領域が存在しない集約地物は、記録があっても存在しない）。 */
 function standingAt(root: DomainProject, year: number): readonly Feature[] {
   return existingSliceAt(root.histories, y(year), calendar).features;
 }
@@ -159,7 +161,7 @@ function parentAt(root: DomainProject, id: string | FeatureId, year: number): st
   return p === undefined ? null : String(p);
 }
 
-/** その年の記録に書かれた所属（読む側の読み替えをしない。最上位なら null、居なければ 'absent'）。 */
+/** その年の記録に書かれた所属（読む側の読み替えをしない。最上位なら null、存在しなければ 'absent'）。 */
 function rawParentAt(root: DomainProject, id: string, year: number): string | null {
   const f = featuresAt(root, year).find((x) => x.id === fid(id));
   if (f === undefined) return 'absent';
@@ -561,7 +563,8 @@ function ownSeries(
 }
 
 describe('上位領域が下位領域を全て失っても、後の年に末端へ戻る記録は残す', () => {
-  // N は州 P・Q を持つ。3500 年に Q が終わって P だけになり、3600 年に P が R へ移って N は形を持つ末端へ戻る。
+  // N は州 P・Q を持つ。3500 年に Q が終了して P だけになり、3600 年に P が R へ移って N は形を持つ末端地物へ
+  // 戻る。
   function nationThatRevertsToLeaf(destination: readonly FeatureHistory[]): DomainProject {
     const p = leafTile('P', 0, 0, 10, 10, 'N');
     const p36 = leafTile('P', 0, 0, 10, 10, 'R');
@@ -633,7 +636,8 @@ describe('上位領域が下位領域を全て失っても、後の年に末端�
   });
 
   it('対照（存続期間の編集）: 末端へ戻らない上位領域は、下位領域の居なくなった年から先ずっと存在しない', () => {
-    // N（州は P だけ。3500 年にも記録がある）の P を 3400 年に終わらせると、N も 3400 年から先ずっと居ない。
+    // N（州は P だけ。3500 年にも記録がある）の P を 3400 年に終了させると、N も 3400 年以降ずっと
+    // 存在しない。
     const p = leafTile('P', 0, 0, 10, 10, 'N');
     const root: DomainProject = aligned({
       ...project(),
@@ -981,7 +985,8 @@ describe('所属変更: 行き先が後の年に末端へ戻る記録を持つ',
   });
 
   it('新しく作る上位領域が、置き場の B が末端へ戻る年より前に終わるなら、B は末端のまま（空の上位領域を子に数えない）', () => {
-    // A は 3250 年に終わるので、A だけを下位領域に持つ新しい上位領域も 3250 年で終わる。B は 3300 年に末端へ戻る。
+    // A は 3250 年に終了するので、A だけを下位領域に持つ新しい上位領域も 3250 年で終了する。B は 3300 年に
+    // 末端地物へ戻る。
     const a = leafTile('A', 0, 0, 10, 10);
     const root: DomainProject = aligned({
       ...project(),
@@ -1013,7 +1018,8 @@ describe('所属変更: 行き先が後の年に末端へ戻る記録を持つ',
   });
 });
 
-// 結ぶでも、結果の地物の上位領域により新しい年の記録があると、その年から子の並びに載らない。
+// 結ぶ場合でも、結果の地物の上位領域により新しい年の記録があると、その年から下位領域の並びに
+// 載らない。
 describe('B160 の写し: 結ぶで上位領域に既存を選ぶ', () => {
   it('上位領域に後の記録（3500 年）があっても、その年の子の並びに結果の地物が載る', () => {
     const t = tiles();
@@ -1128,7 +1134,8 @@ describe('B160: 途切れて再び現れる地物・上位領域の下の上位�
   });
 
   it('上位領域 H の下の G の下に新しく作った K が後の年に終わると、G の子の並びからも外れる', () => {
-    // A は最上位で、200 年から R の下。G は H の下に居て、子 C だけを持つ（A の元の上位領域ではない）。
+    // A は最上位で、200 年から R の下にある。G は H の下にあり、下位領域として C だけを持つ（A の元の
+    // 上位領域ではない）。
     const c = leafTile('C', 0, 0, 10, 10, 'G');
     const a = leafTile('A', 10, 0, 10, 10, undefined, [c]);
     const aR = leafTile('A', 10, 0, 10, 10, 'R', [c]);
@@ -1170,7 +1177,7 @@ function markedAt(root: DomainProject, id: string, year: number): boolean | 'abs
   return f === undefined ? 'absent' : isTopLevelByUser(f);
 }
 
-/** 集約地物 `id` の、その年に効いている錨の終わりを置き直す（null = 継続中にする）。 */
+/** 集約地物 `id` の、その年に有効な歴史の錨の終了年を更新する（null = 継続中にする）。 */
 function setEndHere(root: DomainProject, id: string, year: number, newEnd: number | null) {
   const own = root.histories.find((h) => h.featureId === fid(id))!;
   const r = resolveAt(own.series, y(year), calendar);
@@ -1270,8 +1277,9 @@ describe('B184: 利用者が所属変更で最上位にした記録は印で見�
   });
 });
 
-// 所属変更は選んだ地物そのものを移す。集約地物の歴史の錨は孫の出入りでは割れないので、確定の年の記録が
-// 効いている間に行き先がその下へ入る年があると、互いを上位領域にする記録になる。止める箇所が無いため、確定を拒否する。
+// 所属変更は選んだ地物そのものを移す。集約地物の歴史の錨は孫の出入りでは分割されない。そのため、確定した年の記録が
+// 有効な間に移動先がその下へ入る年があると、互いを上位領域にする記録になってしまう。止める箇所が無いため、確定を
+// 拒否する。
 describe('所属変更の確定は、後の年に行き先が移す地物の下へ入る記録があり、止める歴史の錨が無ければ断る', () => {
   const withHistories = (histories: readonly FeatureHistory[]): DomainProject => aligned({ ...project(), histories });
   /** 連合 F（国 A ＞ 州 X ＞ 郡 X1）と国 B（郡 C）。3400 年に B が州 X の下へ入る。どれも無期限。 */
@@ -1680,7 +1688,7 @@ describe('所属変更で空になって消えた上位領域は、下位領域�
 
 describe('B229: 存在しなくなる上位領域の数え方', () => {
   const withHistories = (histories: readonly FeatureHistory[]): DomainProject => aligned({ ...project(), histories });
-  /** 何件かの地物が同じ錨に居る系列（[年, その年の地物, 頂点, 終わりの年] の並び）。 */
+  /** 複数の地物が同じ歴史の錨を共有する系列（[年, その年の地物, 頂点, 終了年] の並び）。 */
   function sharedSeries(
     id: string,
     records: ReadonlyArray<readonly [number, readonly Feature[], readonly Vertex[], number?]>,

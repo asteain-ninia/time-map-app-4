@@ -74,7 +74,7 @@ function targetsOf(histories: readonly FeatureHistory[]): FeatureId[] {
   return [...ids, fid('どこにも居ない')];
 }
 
-/** 全部の地物を対象に、本体と素直な組み方の判定を比べる。判定の種類ごとの回数を返す。 */
+/** すべての地物を対象に、本体と単純な実装の判定を比べる。判定の種類ごとの回数を返す。 */
 function expectSameVerdicts(histories: readonly FeatureHistory[], counts: Map<string, number>): void {
   for (const target of targetsOf(histories)) {
     const after = deleteFeatureFromHistories(histories, target, calendar)?.histories ?? null;
@@ -163,7 +163,7 @@ describe('削除の判定は、形を 1 つずつ足して調べる素直な組�
     histories.push(history('agg', [{ year: 0, features: [aggregate('agg')], vertices: [] }]));
     const counts = new Map<string, number>();
     expectSameVerdicts(histories, counts);
-    // 空いた所は隙間と数えない（問 6）ので、真ん中も、ほかの 8 升と集約地物も消せる。
+    // 空いた領域は隙間と数えない（問 6）ので、真ん中も、ほかの 8 升と集約地物も削除できる。
     expect(counts.get(DELETE_REJECT.ReorganizationImpossible)).toBeUndefined();
     expect(counts.get(DELETE_VERDICT.Allowed)).toBe(10);
   });

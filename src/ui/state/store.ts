@@ -151,15 +151,15 @@ export interface TimeMoveOptions {
   /** 右欄の確認で移動を取りやめたときの続き。道具の取りやめとは別。 */
   readonly onNavigationKept?: () => void;
   /**
-   * 移動と一緒に選ぶ地物。選択は年と同時に書く。続きで選ぶと、年だけなら入力を失わない移動で、
-   * 右サイドバーの確認より先に年が動く。
+   * 移動と一緒に選ぶ地物。選択は年と同時に書き換える。後から選ぶと、年の移動だけでは入力を
+   * 失わないときに、右サイドバーの確認より先に年が動く。
    */
   readonly selectAfterMove?: FeatureId;
-  /** 移動の続きで右サイドバーが選ぶ歴史の錨の行。右サイドバーの確認の判定にだけ使う。 */
+  /** 移動後に右サイドバーが選ぶ歴史の錨の行。右サイドバーの確認の判定にだけ使う。 */
   readonly anchorRowAfterMove?: AnchorId;
 }
 
-/** 年・選択を動かした後の姿。右サイドバーの入力を失うかを、これで判定する。 */
+/** 年・選択を変更した後の状態。右サイドバーの入力が失われるかどうかを、これで判定する。 */
 export interface NavigationDestination {
   readonly time: TimePoint;
   readonly selection: SelectionState;
@@ -186,7 +186,7 @@ export type ReplaceNavigationTime = (
 
 export interface NavigationDraftGate {
   readonly waiting: () => boolean;
-  /** 年の確認中なら、つまみを引き続けた先の年と続きを預かる。選択だけの確認なら何もしない。 */
+  /** 年の確認中なら、つまみを動かし続けた先の年と後続処理を受け取る。選択だけの確認なら何もしない。 */
   readonly replaceTime: ReplaceNavigationTime;
   readonly ask: (
     destination: NavigationDestination, commit: () => void,
@@ -221,7 +221,7 @@ export interface SessionStoreState<S> {
 
   readonly mode: EditMode;
   readonly activeTool: ToolId | null;
-  /** 現在の道具の切り替えが、ツールバーで同じ道具を外した操作ならその道具。保存しない。 */
+  /** 現在のツールの切り替えが、ツールバーで同じツールを解除した操作なら、そのツール。保存しない。 */
   readonly toolbarOffTool: ToolId | null;
   /**
    * 重なりの解決の後に、同じツールへ戻したところか（選択を渡して `setActiveTool` を呼んだとき）。戻したときは、
@@ -790,7 +790,7 @@ export function createSessionStore<S>(
   const domainEquals = options.domainEquals ?? Object.is;
   const init = options.initial ?? {};
 
-  // 今の表示に合わせて頂点の選択を見直す。引き口が渡されていなければ何もしない。
+  // 今の表示に合わせて頂点の選択を見直す。関数が渡されていなければ何もしない。
   const revalidateDisplay = (
     selection: SelectionState,
     time: TimePoint,
@@ -1162,7 +1162,7 @@ export function createSessionStore<S>(
         return selectAfterMove === undefined ? shown : selectActiveFeature(shown, selectAfterMove);
       };
       const healed = selectionAt(clamped, moveOptions?.selectAfterMove);
-      // 最後の要求の行き先・続きを持つ。先に承認を得た道具の破棄・後始末は差し替えない。
+      // 最新の要求の移動先と後続処理を保持する。先に承認を得たツールの破棄・後始末は差し替えない。
       const requested = {
         time: clamped, source, andThen, onKept: moveOptions?.onNavigationKept, selectAfterMove: moveOptions?.selectAfterMove,
       };

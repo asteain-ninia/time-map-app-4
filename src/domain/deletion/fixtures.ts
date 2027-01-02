@@ -261,7 +261,7 @@ export function randomHistories(seed: number): FeatureHistory[] {
       // まれに同じ始まりの年をもう 1 本（壊れた系列）。
       cursor += next() < 0.08 ? 0 : 1 + Math.floor(next() * 2);
     }
-    // まれに、始まりの順に並んでいない系列（読み込みの修復を通っていない壊れたファイル）。
+    // まれに、開始順に並んでいない系列（読み込み時の修復を通っていない壊れたファイル）。
     if (specs.length > 1 && next() < 0.1) specs.reverse();
     if (specs.length > 0) histories.push(history(name, specs));
   });

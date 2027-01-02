@@ -11,7 +11,7 @@ import { formatTimePoint } from '../timeline/time-display';
 
 import { CONFLICT_ROW_TEXT, CONFLICT_STRINGS } from './strings';
 
-/** 年を日本語にする。範囲なら期間ごとに言う（「1000年から1200年になるまで、1500年から」）。 */
+/** 年を日本語にする。範囲なら期間ごとに表記する（「1000年から1200年になるまで、1500年から」）。 */
 export function formatConflictTime(time: ConflictTime): string {
   switch (time.kind) {
     case 'point':
@@ -89,7 +89,7 @@ export function adjustFeatureFor(
 
 /**
  * 選んだ内容から {@link Resolution} を、一覧と同じ順で作る。{@link allConflictsResolved} が
- * 真のときだけ呼ぶ。足りなければ例外にする。
+ * 真のときだけ呼ぶ。足りなければ例外を投げる。
  */
 export function toResolutions(
   conflicts: readonly Conflict[],

@@ -359,7 +359,7 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
 
   /** 選んでいる移動先を使えない理由。ダイアログの本文に出す。 */
   const ineligibleLine = useMemo<string | null>(() => {
-    // B1300: 選択中の枝が実際に使う行き先だけを検査する。別の枝の入力は持ち越しても断らない。
+    // B1300: 選択中の枝が実際に使う行き先だけを検査する。別の枝の入力は持ち越しても拒否しない。
     const pick = gainingId;
     if (pick === undefined) return null;
     const reason = eligibility(pick);
@@ -610,7 +610,7 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
       lines.push(REPARENT_STRINGS.previewAbsentDestination(nameOf(gainingId) ?? '', thisTime));
     }
     if (presented !== null && needsOverlapResolution(presented)) lines.push(...presented.settledLines);
-    // 新しい記録・消える記録・既存の変更は、確定を試した記録の差分そのものから言う。
+    // 新しい記録・消える記録・既存の変更は、確定を試した記録の差分そのものから生成する。
     lines.push(...recordLines);
     // より新しい年の記録にも新しい所属を入れる範囲と、止まる年。
     lines.push(...carryLines);

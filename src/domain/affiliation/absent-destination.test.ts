@@ -154,7 +154,7 @@ describe('候補として選べるかの答えは、母集団の森でも、確�
         }
       }
     }
-    // 空回りしていないこと（存在しない集約地物を候補にした組を、実際に比べている）。
+    // テストが空回りしていないこと（存在しない集約地物を候補にした組を、実際に比較している）。
     expect(absentCandidates).toBeGreaterThan(100);
     expect(compared).toBeGreaterThan(1000);
   });

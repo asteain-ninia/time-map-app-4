@@ -119,7 +119,7 @@ export interface CloseGuardHub {
    */
   readonly acceptAck: (payload: unknown, senderId: number) => void;
   /**
-   * 画面からの答え。形は検査していない。形が違う・古い・別の webContents からのものは捨てる。
+   * 画面からの応答。形式は検査していない。形式が違う・古い・別の webContents からのものは捨てる。
    * `senderId` は {@link acceptAck} と同じ。
    */
   readonly acceptVerdict: (payload: unknown, senderId: number) => void;
@@ -270,8 +270,8 @@ export function createCloseGuardHub(env: CloseGuardEnv): CloseGuardHub {
     };
 
     /**
-     * ACK が来ない。自動では閉じず、OS の確認の画面を出す。pending は残し、後から ACK が届けば
-     * asking へ移れるようにする。
+     * ACK が来ない。自動では閉じず、OS の確認画面を表示する。pending は残し、後から ACK が届けば
+     * asking へ移行できるようにする。
      */
     const onAckTimeout = (): void => {
       ackTimer = null;

@@ -41,7 +41,7 @@ export function ClippedNotice(props: ClippedNoticeProps): JSX.Element | null {
   const failure = result?.tone === STATUS_TONE.Failure ? result.text : null;
   const [clipped, setClipped] = useState({ nextStep: false, failure: false });
 
-  // 文が替わったときと、枠の幅が変わったとき（窓の幅・設定欄の部品の出入り）に測る。
+  // 文が変わったときと、枠の幅が変わったとき（ウィンドウの幅・設定欄の部品の出入り）に計測する。
   useLayoutEffect(() => {
     const measure = (): void => {
       const next = {
@@ -60,7 +60,8 @@ export function ClippedNotice(props: ClippedNoticeProps): JSX.Element | null {
     return () => observer.disconnect();
   }, [nextStep, failure]);
 
-  // 同じ断りが両方に出ていることがある。今の操作への断り（次の一手）を優先し、1 つだけ出す。
+  // 同じ拒否のメッセージが両方に出ていることがある。現在の操作に対するもの（次の一手）を優先し、1
+  // つだけ表示する。
   const text = nextStep !== null && clipped.nextStep ? nextStep : nextStep !== failure && clipped.failure ? failure : null;
   if (text === null) return null;
   return (

@@ -19,8 +19,8 @@ import { actualLook, classify, collectDeltas, formatChanges, type DisplayLook, t
 
 /**
  * 確定を試行し、色の塗り直しまで済ませた記録の差分を求める。返す関数は、差分の中の仮の名前を
- * 入力した名前に置き換えるだけで、確定を再試行しない。重なりの解決で止まった試しでは、終わる年
- * だけを求める。
+ * 入力した名前に置き換えるだけで、確定を再試行しない。重なりの解決で止まった試行では、終わる
+ * 年だけを求める。
  */
 export function affiliationRecordPresentation(
   before:DomainProject,trial:ReparentTrial<DomainProject>,calendar:Calendar,
@@ -30,7 +30,7 @@ export function affiliationRecordPresentation(
   const recolored=maybeComposeAutoRecolor(trial.result.command,before,at).execute(before).state;
   const first=collectDeltas(before,structural,calendar),second=collectDeltas(structural,recolored,calendar);
   if(first===null || second===null)return null;
-  // 利用者の既存の名前が仮名と一致するまれな入力で、既存の地物を別の名へ置き換えない。
+  // 利用者の既存の名前が仮の名前と一致するまれな入力でも、既存の地物を別の名前に置き換えない。
   if(before.histories.some(h=>h.series.entries.some(e=>e.anchor.snapshot.features.some(f=>
     f.attributes.name===PREVIEW_DIRECT_DOMAIN_NAME))))return null;
   const created=new Set(trial.proposal.snapshot.createdIds);

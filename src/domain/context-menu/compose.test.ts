@@ -73,7 +73,8 @@ function build(opts: BuildOpts): ComposeInput {
     axisEmphasisLookup: axisEmphasisLookupFromSet(
       opts.emphasizedByAxis ?? new Set<FeatureId>(),
     ),
-    // 未指定のときは ComposeInput でも未指定のまま渡す (既定 = 有効で出す, の分岐を潰さない)。
+    // 未指定のときは ComposeInput でも未指定のまま渡す（既定で有効として表示する分岐を
+    // 消さないため）。
     hasAnchorAtCurrentTime: opts.hasAnchorAtCurrentTime,
     markedFeatureIds: opts.marked,
   };
@@ -279,7 +280,8 @@ describe('composeContextMenu — 受け入れ基準 5: 項目の種別識別子�
     }
   });
 
-  // B479: 結合の道具は 2 件以上の印を対象にする。押した地物がその中にあるときだけ押せる。
+  // B479: 結合ツールは 2 件以上の選択を対象にする。クリックした地物がその中にあるときだけ
+  // 有効になる。
   it.each([
     ['印なし', [], DISABLE_REASON.MergeNeedsMoreTargets],
     ['印が 1 件', ['a'], DISABLE_REASON.MergeNeedsMoreTargets],
@@ -332,7 +334,7 @@ describe('composeContextMenu — 受け入れ基準 7: 表示専用モードの�
         }),
       ),
     );
-    // 個別非表示・強調 は表示状態のみ変える (ドメイン非改変) ので View でも可 — 唯一残る項目群。
+    // 個別非表示・強調は表示状態のみ変更する（ドメイン非改変）ため View でも可（唯一残る項目群）。
     expect(itemKinds(menu)).toEqual([
       MENU_ITEM_KIND.HideFeature,
       MENU_ITEM_KIND.EmphasizeFeature,
@@ -446,7 +448,7 @@ describe('composeContextMenu — FR-113 Phase 2: 強調項目の動的出し分�
   });
 
   it('対象地物が解決できない選択では強調項目を出さない (出す=発火できる)', () => {
-    // 複数所有者の頂点選択 = 単一地物を名指せない → 表示制御項目は出ない。
+    // 複数所有者の頂点選択では単一地物を特定できないため、表示制御項目は表示されない。
     const result = composeContextMenu(
       build({
         canEdit: false,

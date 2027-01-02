@@ -15,7 +15,7 @@ export const COMMAND_ID = {
   EditDeselect: 'edit.deselect',
   /** この年に歴史の錨を作成。［保存］は値が同じだと何もしないので、別のコマンドにしている。 */
   EditCreateAnchorHere: 'edit.createAnchorHere',
-  /** 表示中の時点に効いている、選択中の地物の歴史の錨に、隣の錨の項目を写す（錨編集）。 */
+  /** 表示中の時点で有効な、選択中の地物の歴史の錨に、隣の錨の項目を写す（錨編集）。 */
   EditAnchorItems: 'edit.anchorItems',
   ViewToggleViewMode: 'view.toggleViewMode',
   /** メニューバーへフォーカスを移す（F10）。 */

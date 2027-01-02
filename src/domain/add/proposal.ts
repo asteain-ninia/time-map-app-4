@@ -29,8 +29,7 @@ import {
 import { draftCoordinates, type DraftHole, type ShapeDraft } from './shape-draft';
 
 /**
- * 追加した地物の、最初の歴史の錨の中身。`vertices` は、地物が使う頂点の全部（共有する頂点も
- * 含む）。
+ * 追加した地物の、最初の歴史の錨の内容。`vertices` は、地物が使うすべての頂点（共有頂点も含む）。
  */
 export interface AddSnapshot {
   readonly feature: Feature;
@@ -57,8 +56,8 @@ export interface AddIdPorts {
 }
 
 /**
- * 上位領域の選択から `parentId` を決める。最上位と未選択は、どちらも `parentId`無し
- * （最上位）になる。
+ * 上位領域の選択から `parentId` を決める。最上位と未選択は、どちらも `parentId` なし（最上位）
+ * になる。
  */
 export function resolveParentId(parent: ParentSelection): FeatureId | undefined {
   return parent.kind === PARENT_SELECTION_KIND.Parent ? parent.parentId : undefined;

@@ -29,7 +29,7 @@ test('ops-basemap-still', async () => {
   const { app, page } = await launchApp({ extraArgs: ['--force-device-scale-factor=1'] });
   try {
     await openOpsBase(page, { workDir: work, savedPath: join(work, 'unused.gimoza') });
-    // 鍵を開ける（読むだけのままだと、差し替えのボタンは押せない形で出る）。
+    // 閲覧モードを解除する（読み取り専用のままだと、差し替えのボタンが押せない状態で表示される）。
     await leaveViewMode(page);
     await page.getByTestId('menu-tools').click();
     await page.getByTestId('menu-items-tools').locator('[data-command="tools.settings"]').click();

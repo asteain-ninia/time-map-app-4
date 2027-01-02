@@ -79,7 +79,7 @@ function sameClaims(a: LeafFeature, b: LeafFeature): boolean {
   return true;
 }
 
-/** 同じ引用・所属が連続する期間の材料。色の履歴はここでまとめず、隣だと分かった後で読む。 */
+/** 同じ引用・所属が連続する期間の情報。色の履歴はここでまとめず、隣だと分かった後で読む。 */
 function historyMaterial(history: FeatureHistory, calendar: Calendar): HistoryMaterial {
   const known = materialMemo.get(history);
   if (known?.calendar === calendar) return known;
@@ -204,7 +204,8 @@ export function countryColorPeriodNeighbors(
     : histories;
   const index = existenceIndexOf(compact, calendar);
   const present = (id: FeatureId) => existenceIntervals(index, id);
-  // 所属先だけが同じで続く区間は、葉の形が別の錨になっていても上位領域をたどる上では同じ。
+  // 所属先だけが同じで続く区間は、末端地物の形が別の歴史の錨になっていても、上位領域をたどる上では
+  // 同じ。
   const parentMemo = new Map<FeatureId, readonly { parent: FeatureId | undefined; intervals: readonly TimeInterval[] }[]>();
   function parentRuns(id: FeatureId) {
     const known = parentMemo.get(id);
@@ -230,7 +231,7 @@ export function countryColorPeriodNeighbors(
     return result;
   }
   // 地物から最上位まで上位領域をたどった地物それぞれの、色と、色を比べる上位領域と、その期間。
-  // 上位領域が存在しない期間は、その地物が最上位。輪になった所では、どの地物の色も隣としない。
+  // 上位領域が存在しない期間は、その地物が最上位。循環している所では、どの地物の色も隣としない。
   const chainMemo = new Map<FeatureId, Map<string, readonly ClaimSpan[]>>();
   const reading = new Set<FeatureId>();
   function chainClaims(id: FeatureId, wantedInterval: TimeInterval): readonly ClaimSpan[] {

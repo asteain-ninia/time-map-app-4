@@ -119,8 +119,8 @@ function measurePiece(ring: GeoRing): ThinPiece | null {
 }
 
 /**
- * 重なりの片が全部、倍率 `zoom`（1 度あたりの CSS px）の地図で {@link THIN_OVERLAP_MAX_PX} より
- * 細いなら、その片を返す。太い片か穴のある片が 1 つでもあれば null。穴があると外周の幅を
+ * 重なりの各部分がすべて、倍率 `zoom`（1 度あたりの CSS px）の地図で {@link THIN_OVERLAP_MAX_PX}
+ * より細いなら、それらを返す。太い部分か穴のある部分が 1 つでもあれば null。穴があると外周の幅を
  * 重なりそのものの幅として示せない。
  */
 export function thinOverlapPieces(overlap: GeoMultiPolygon, zoom: number): readonly ThinPiece[] | null {
@@ -203,15 +203,16 @@ function skippedIn(piece: GeoRing, full: Occurrence[][], sparse: Occurrence[][])
     if (!(ends.includes(i) && ends.includes(j))) return null;
     jumps += 1;
   }
-  // 3 点の片は、`full` の輪が三角形そのものでない限り、両端の組だけが隣でない。
+  // 3 点の部分は、`full` の輪が三角形そのものでない限り、両端の組だけが隣り合っていない。
   if (jumps > 1) return null;
   if (jumps === 0 && ring.length !== m) return null;
   return piece.map((_, i) => i).filter((i) => !ends.includes(i));
 }
 
 /**
- * 重なりの片が全部、片方の面がもう片方の頂点を飛ばして結んだためにできた形か。確実に見分けられる
- * ときだけ返し、片ごとに飛ばした側が違うときと、穴のある片があるときは null。
+ * 重なりのすべての部分が、片方の面がもう片方の頂点を飛ばして結んだためにできた形かどうかを調べる。
+ * 確実に見分けられるときだけ結果を返し、部分ごとに飛ばした側が違うときや、穴のある部分があるときは
+ * null。
  */
 export function skippedVertices(
   overlap: GeoMultiPolygon,
@@ -303,8 +304,8 @@ interface Placed {
 }
 
 /**
- * 片 `focus` のまわりを大きく描く図を作る。地図と同じ向きのまま、長さに比べて幅が小さすぎる片
- * だけ、幅の向きに引き伸ばす（回さないので、小さい地図の印と同じ向きに見える）。
+ * 部分 `focus` の周囲を大きく描く図を作る。地図と同じ向きのまま、長さに比べて幅が小さすぎる
+ * 部分だけ、幅の方向に引き伸ばす（回転させないので、小さい地図の印と同じ向きに見える）。
  */
 export function buildThinFigure(
   focus: ThinPiece,

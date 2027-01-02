@@ -96,7 +96,7 @@ export interface FeatureLedgerProps<S> {
   readonly commands?: LedgerCommandStore;
   /** 一覧の行の右クリック。地図と同じメニューを開く。 */
   readonly onRowContextMenu?: (featureId: FeatureId, clientX: number, clientY: number) => void;
-  /** その場編集の入力途中の内容を、文書を入れ替える前の確認に数えるための口。 */
+  /** その場編集の入力途中の内容を、文書を入れ替える前の確認対象に含めるためのインターフェース。 */
   readonly draftStatus?: LedgerDraftStatusStore;
   /** 状態行。通史の行から年を動かせなかった理由を出す。 */
   readonly statusMessages?: StatusMessageStore;
@@ -157,7 +157,7 @@ function MemoMatch({ id }: { readonly id: string }): JSX.Element {
 
 function LedgerRowView(props: {
   readonly row: LedgerRow;
-  /** 窓の外でも描き続ける行（編集中）の、窓の上端からの位置（px）。窓の中の行は null。 */
+  /** 表示範囲の外でも描画し続ける行（編集中）の、表示範囲の上端からの位置（px）。表示範囲内の行は null。 */
   readonly pinnedTop: number | null;
   readonly active: boolean;
   readonly marked: boolean;
@@ -178,7 +178,7 @@ function LedgerRowView(props: {
   readonly onCancelEdit: () => void;
   /** 焦点が外れて消えた（利用者から見て理由が無いので、理由を出す）。 */
   readonly onBlurAwayEdit: (next: EventTarget | null) => void;
-  /** 打ちかけの値が変わった（入れ替え前の確認に数えるため、親が写しを持つ）。 */
+  /** 入力途中の値が変わったときに呼ばれる（入れ替え前の確認対象に含めるため、親が値のコピーを保持する）。 */
   readonly onEditValueChange: (value: string) => void;
 }): JSX.Element {
   const {
@@ -370,7 +370,7 @@ export function InlineInput(props: {
   readonly initial: string;
   readonly onCommit: (value: string) => void;
   readonly onCancel: () => void;
-  /** 焦点の行き先を渡す。メニューや確認の板へ移っただけなら親は捨てない。 */
+  /** フォーカスの移動先を渡す。メニューや確認ダイアログへ移っただけなら親は破棄しない。 */
   readonly onBlurAway: (next: EventTarget | null) => void;
   readonly onValueChange?: (value: string) => void;
 }): JSX.Element {
@@ -506,7 +506,7 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
     const resolution = resolveDisplayFor(root, time, displayControl);
     // まとめて 1 回の走査で求める。1 件ずつ問い合わせると件数の 2 乗になる。
     const hiddenReasons = hiddenReasonsUnderFilter(resolution, filter, all);
-    // 代表点を出すのは同名の地物だけ。全件だと毎回すべての頂点を走る。
+    // 代表点を求めるのは同名の地物だけ。全件を対象にすると、毎回すべての頂点を走査することになる。
     const dup = duplicateNamedIds(all);
     const points =
       dup.size === 0
@@ -519,7 +519,8 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
         hiddenReasons,
         points,
       }),
-      // 親子関係も母集団と同じ集合で組む（隠した親のところで木が切れない）。
+      // 親子関係も母集団と同じ集合で組む（非表示にした親のところで階層が
+      // 途切れないようにするため）。
       forest: buildForest(all),
       hiddenCount: hiddenReasons.size,
     };
@@ -597,7 +598,7 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
               idToString(history.featureId));
         const label = LEDGER_STRINGS.historyRowLabel(formatTimePoint(entry.start), name);
         total += 1;
-        // 通史の年付き見出しの検索は B983 の裁定どおり残す。メモはその錨の記録から読む。
+        // 通史の年付き見出しの検索は B983 の裁定どおり残す。メモはその歴史の錨の記録から読む。
         const match = matchLedgerSearch(query, label, owner?.kindLabel ?? '', owner?.detailDocument ?? '', owner);
         if (match === LEDGER_MATCH.None) continue;
         const hidden = hiddenAt(entry.start).get(history.featureId) !== undefined;
@@ -660,7 +661,7 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
     editing === null || isHistory
       ? -1
       : built.rows.findIndex((r) => r.featureId === editing.featureId);
-  // 選択はその年に存在しなくても保つ。焦点の参照先は、窓内と編集中の行から決める。
+  // 選択はその年に存在しなくても保つ。フォーカスの参照先は、表示範囲内と編集中の行から決める。
   const renderedRows = isHistory ? [] : renderedRowIndexes(win, editingIndex)
     .map((at) => ({ at, row: built.rows[at]! }));
   const activeRow = renderedRows.find(({ row }) => row.featureId === activeFeature)?.row;
@@ -689,7 +690,7 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
     setScrollTop((prev) => (prev > max ? max : prev));
   }, [rowCount, viewportHeight]);
 
-  // 絞り込みの条件が変わったら先頭へ戻す。戻さないと、一致した先頭の行が窓の外に隠れる。
+  // 絞り込みの条件が変わったら先頭へ戻す。戻さないと、一致した先頭の行が表示範囲の外に隠れる。
   const queryRef = useRef(ledger.query);
   useLayoutEffect(() => {
     if (queryRef.current === ledger.query) return;
@@ -741,7 +742,8 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
     const scroller = scrollerRef.current;
     if (scroller === null) return;
     const button = historyButtonAt(index);
-    // 仮想窓の外なら先にスクロールして行を描かせる。高さがまだ無い間も窓の起点は移せる。
+    // 仮想スクロールの表示範囲の外なら、先にスクロールして行を描画する。高さがまだ無い間も
+    // 表示範囲の先頭は移せる。
     const next = viewportHeight === 0 && button === null
       ? index * LEDGER_ROW_HEIGHT
       : scrollTopForRow(index, scroller.scrollTop, viewportHeight);
@@ -892,7 +894,7 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
         onRefusal?.(LEDGER_STRINGS.editRefusedViewOnly, unlockAction());
         return;
       }
-      // 選択はその年に存在しない地物にも残るので、入力欄を開く前に確かめて断る。
+      // 選択はその年に存在しない地物にも残るので、入力欄を開く前に確認して拒否する。
       const time = getTime();
       const feature = featureByIdAt(getRoot(), time, featureId);
       if (feature === undefined) {
@@ -1106,7 +1108,7 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
         // メニューキーと Shift+F10 で右クリックと同じメニュー。
         case ' ': {
           const row = built.rows[at];
-          // 行の中のボタンが焦点を持つときは、そのボタンの空白（押す）を奪わない。
+          // 行の中のボタンにフォーカスがあるときは、そのボタンに対する空白キーの操作を妨げない。
           if (row === undefined || !editable || target !== scrollerRef.current) return;
           e.preventDefault();
           store.getState().toggleFeatureMark(row.featureId);
@@ -1171,7 +1173,7 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
   );
 
   const total = isHistory ? historyRows.total : built.totalCount;
-  // 通史・現在存在しない地物・木を畳んだだけの一致行は「絞り込みで隠れた」に含めない。
+  // 通史・現在存在しない地物・ツリーを折りたたんだだけの一致行は「絞り込みで隠れた」に含めない。
   const hiddenMarkedCount = useMemo(() => {
     if (isHistory || ledger.query.trim() === '' || ledger.marked.size === 0) return 0;
     const shownIds = new Set(built.rows.map((row) => row.featureId));

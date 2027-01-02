@@ -258,7 +258,8 @@ describe('使い回す直轄領の新しい区間の名前・色', () => {
   });
 
   it('改名の錨と新しい区間が同じ年に始まるときは、その錨の名前・色', () => {
-    // D は 1000 年に古い名前、2500 年に改名した名前。P は 2500 年から子 X を持つ末端（D の 2500 年の記録は作り直す）。
+    // D は 1000 年に古い名前、2500 年に改名した名前。P は 2500 年から子 X を持つ末端地物（D の 2500 年の記録は作り
+    // 直す）。
     const x = faceX(P);
     const [p] = parentAndRenamedDirectDomain();
     const root = projectOf([
@@ -281,7 +282,7 @@ describe('使い回す直轄領の新しい区間の名前・色', () => {
   });
 });
 
-// 新しい面が直轄領を覆い尽くすと、その年の記録だけにあった名前と id が削るときに失われる。
+// 新しい面が直轄領を覆い尽くすと、その年の記録だけにあった名前と id が削除するときに失われる。
 describe('追加の後始末で、新しい面が直轄領の改名の後の記録を覆い尽くす', () => {
   /**
    * 2000 年に P の南半分（D と同じ形）へ X を描く。D の 2000〜2500 年の記録は無くなり、2500 年から北半分に現れる。
@@ -335,7 +336,8 @@ describe('追加の後始末で、新しい面が直轄領の改名の後の記�
     const d = featureAtYear(settled, D, 2500);
     expect(d?.kind).toBe('leaf');
     if (d?.kind !== 'leaf') return;
-    // 東西の片の片方は元の面の輪の id を引き継ぎ、もう片方の新しい id は、編集の前のどの id とも違う。
+    // 東西に分けた断片の片方は元の面の輪の id を引き継ぎ、もう片方の新しい id は、編集前のどの id とも
+    // 違う。
     const before = collectRawIds(root);
     expect(d.shape.rings).toHaveLength(2);
     expect(d.shape.rings.map((r) => String(r.id)).filter((id) => before.has(id))).toEqual(['r-P']);
@@ -516,7 +518,8 @@ describe('使い回す直轄領の選び方と、付けた名前の届け先', (
   /** 3000 年に最上位の X を P の下へ移す（名前を付けるなら `override`）。 */
   function reparentXAt3000(histories: readonly FeatureHistory[], override?: string): DomainProject {
     const root = projectOf(histories);
-    // 編集前の記録は、移す X が P と重なっていること（これから P の下へ入れる）のほかは整っている。
+    // 編集前の記録は、移動する X が P と重なっていること（これから P の下へ入れる）のほかは
+    // 整合している。
     expect(
       checkConsistency(root, calendar).inconsistencies.filter((c) => c.featureIds.join() !== [P, X].join()),
     ).toEqual([]);
@@ -762,7 +765,10 @@ describe('使い回す直轄領の選び方と、付けた名前の届け先', (
   describe('使い回す直轄領が、作り替えの範囲の中の年に名前・色を変えている', () => {
     const D1 = asFeatureId('D1');
     const D2 = asFeatureId('D2');
-    /** P は 1000 年から形を持つ末端。3000 年から直轄領 D2 を子に持ち、D2 は 3500 年に名前と手で選んだ色を変える。 */
+    /**
+     * P は 1000 年から形を持つ末端地物。3000 年から直轄領 D2 を子に持ち、D2 は 3500 年に名前と手動で選んだ色を
+     * 変える。
+     */
     function histories(withD1: boolean, xParent?: FeatureId): FeatureHistory[] {
       const p = leafP();
       const d1 = rect('D1', '別領', [0, 0, 40, 20], AUTO, { parentId: P, directDomain: true, directDomainNamedByUser: true, directDomainColorByUser: true });

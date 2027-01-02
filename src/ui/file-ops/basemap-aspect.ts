@@ -72,7 +72,7 @@ export function basemapAspectQuestion(dims: {
     case BASEMAP_OUTCOME.CorrectedAndAdopted:
       return { ...dims, ratioLabel, correctable: true, corrected: decision.dimensions };
     case BASEMAP_OUTCOME.FallbackToPreset:
-      // 読めない画像は、ここへ来る前に断っている。寸法が正しくなければ、聞かない。
+      // 読み込めない画像は事前に除外している。寸法が正しくなければ確認しない。
       if (decision.reason === BASEMAP_FALLBACK_REASON.CorrectionTooLarge) {
         return { ...dims, ratioLabel, correctable: false, correctionTooLarge: true, corrected: null };
       }
@@ -160,7 +160,7 @@ export class BasemapAspectPromptStore {
     };
   };
 
-  /** 問いを置いて答えを待つ。前の問いが残っていれば、それは「やめる」で閉じる。 */
+  /** 確認を出して応答を待つ。前の確認が残っていれば、それは「やめる」で閉じる。 */
   ask = (question: BasemapAspectQuestion): Promise<BasemapAspectChoice> => {
     this.pending?.resolve(BASEMAP_ASPECT_CHOICE.Cancel);
     return new Promise<BasemapAspectChoice>((resolve) => {

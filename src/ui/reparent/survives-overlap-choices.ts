@@ -20,7 +20,7 @@ export interface SurvivesOverlapChoices {
   readonly until: (id: FeatureId, end: TimePoint) => boolean;
   /** `start` から `end` の直前まで、途切れずに存在すると言えるか。 */
   readonly through: (id: FeatureId, start: TimePoint, end: TimePoint) => boolean;
-  /** 試しで `start` 以降ずっと存在する地物が、どの選び方でも途中で存在しなくならないと言えるか。 */
+  /** 試行で `start` 以降ずっと存在する地物が、どの選び方でも途中で存在しなくならないと言えるか。 */
   readonly gainedTail: (id: FeatureId, start: TimePoint) => boolean;
   /** 移した地物自身かその下の末端地物に、残す側によって途中で土地を失い得るものがあるか。 */
   readonly movedLeavesMayEnd: (ids: readonly FeatureId[], start: TimePoint) => boolean;
@@ -49,8 +49,8 @@ export function survivesOverlapChoices(
   let overlapChanges: readonly TimePoint[] | undefined;
   const timesWithOverlap = (): readonly TimePoint[] => {
     if (overlapChanges !== undefined) return overlapChanges;
-    // ずっと存在することは、すでに試しの記録で分かっている。重なりの無い年は調べ直さない。
-    // 1 年だけの検出は、解決と同じくその年から先も重なりが続くとみなす。
+    // ずっと存在することは、すでに試行の記録で分かっている。重なりの無い年は調べ直さない。1
+    // 年だけの検出は、解決と同じくその年から先も重なりが続くとみなす。
     const windows = conflicts.flatMap(({ time }): TimeInterval[] =>
       time.kind === 'point' ? [{ start: time.at, end: null }] :
         time.spans.map(({ from, until }) => ({ start: from, end: until })));

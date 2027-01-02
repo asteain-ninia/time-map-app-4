@@ -155,7 +155,7 @@ export interface PropertyEditDispatchDeps {
   readonly registry: CommandRegistry;
   /** 作図のツール（輪郭・分割・穴あけ）が対象にしている地物。 */
   readonly heldDrawingTarget: { readonly current: HeldDrawingTarget | null };
-  /** 確定の結果の文。この描画でツールから届く破棄の知らせを、後ろに続けるために覚えておく。 */
+  /** 確定の結果の文。この描画でツールから届く破棄の通知を、後ろに続けるために保持しておく。 */
   readonly operationResultRef: MutableRefObject<StatusMessage | null>;
 }
 
@@ -256,7 +256,7 @@ export function usePropertyEditDispatch({
   const createAnchorRefusalFor = useCallback(
     (featureId: FeatureId | null, at = store.getState().currentTime): string | null => {
       if (featureId === null) return EDIT_PLAN_STRINGS.createAnchorHereNoTarget;
-      // 選んだまま、その年に存在しない地物。写す姿が無いので、歴史の錨を作れない。
+      // 選んだまま、その年に存在しない地物。写す対象が無いので、歴史の錨を作れない。
       if (featureByIdAt(store.getState().domain, at, featureId) === undefined) {
         return EDIT_PLAN_STRINGS.createAnchorHereAbsent(formatTimePoint(at));
       }
@@ -330,7 +330,7 @@ export function usePropertyEditDispatch({
           // 時間軸の入口は年移動の添え書きが保持する。ほかの入口は確定の文に続ける。
           if (move === undefined && store.getState().domain !== root) {
             if (discardedDraft !== undefined && discardedDraft !== '') statusMessageStore.noticeAfter(discardedDraft);
-            // 確認の出ない少ない点数の描画は、この後の描画でツールが手放して知らせる。
+            // 確認の出ない少ない点数の描画は、この後の描画でツールが解除して通知する。
             operationResultRef.current = statusMessageStore.get();
           }
         };
@@ -719,7 +719,8 @@ export function useAnchorIntervalDispatch({
       const { onCommitted, draftSettled, onRecorded, onRefused } = handlers;
       const root = store.getState().domain;
       const [{ featureId }] = steps as [(typeof steps)[number]];
-      // 確定の手続きの断り（読み込みの間と、共有頂点の座標の食い違い）。ステータスバーでも言う。
+      // 確定の手続きの断り（読み込みの間と、共有頂点の座標の食い違い）。ステータスバーにも
+      // 表示する。
       const refuse = (message: string): void => {
         const text = refusalText(steps, message);
         statusMessageStore.failure(text);
@@ -785,10 +786,10 @@ export function useAnchorIntervalDispatch({
           },
           calendar,
         );
-        // 影響の文はそのままに、錨の削除だけは存続期間の保存と別の名前で言う。
+        // 影響の文はそのままに、錨の削除だけは存続期間の保存と別の名称で表示する。
         return status === null || deleteDone === null ? status : status.replace(PROPERTY_STRINGS.intervalChanged, deleteDone);
       };
-      // 名前などを一緒に保存したときに、その年に歴史の錨ができたかを言うための材料。
+      // 名前などを一緒に保存したときに、その年に歴史の錨ができたかを示すための情報。
       const savedAt = steps.findIndex((s) => !('op' in s));
       const saved = steps[savedAt];
       const savedInput = (live: DomainRoot) => {

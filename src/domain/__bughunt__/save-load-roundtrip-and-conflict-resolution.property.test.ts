@@ -604,8 +604,8 @@ describe('bug hunt #2 / FOURTH exploration (seed 26004) — corrupt-after-edit +
           const inj = corrupt(edited, tag, pick);
           if (inj === null) return; // inapplicable to this edited shape — skip.
           const report = checkConsistency(inj.project, CAL);
-          // 前提に「そのまま残す」行が残っていると報告全体では検出確認が
-          // その行で通ってしまうため、壊したことで増えた行で見る。
+          // 前提に「そのまま残す」行が残っていると、報告全体で見たときにその行だけで検出確認が
+          // 通ってしまうため、壊したことで増えた行を対象に確認する。
           const added = addedInconsistencies(editedReport.inconsistencies, report.inconsistencies);
           if (added.length === 0) {
             throw new Error(`corruption "${tag}" on an EDITED project was NOT detected`);

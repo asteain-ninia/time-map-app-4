@@ -507,7 +507,8 @@ export function applyMergeProposal(
   // 合体した年より古い記録と、利用者が付けた名前・色は変えない。
   histories = syncDirectDomainLooks(histories, [snapshot.resultFeatureId], root.histories, calendar);
 
-  // 下位領域を失って、どの年にも存在しなくなった上位領域（その上も）は、記録ごと落とす。
+  // 下位領域を失って、どの年にも存在しなくなった上位領域（さらに上位の領域も含む）は、記録ごと
+  // 削除する。
   histories = dropParentsVacatedByMerge(root.histories, histories, snapshot.targetIds, calendar);
   // どの年にも無くなった地物への参照を外す。
   histories = scrubReferencesToVanished(root.histories, histories, calendar);
@@ -519,7 +520,7 @@ export function applyMergeProposal(
       withVertexRenameMarks(marked, mergeRenames(root, step, histories, calendar), step.at, calendar, histories),
     root,
   );
-  // 新しく作る上位領域は結合でできた地物ではないので、元を記録するのは結果地物だけ。
+  // 新しく作る上位領域は結合でできた地物ではないので、元の地物を記録するのは結果地物だけ。
   return withOrigins(
     current,
     pruneSelectionRenames(withHistories(renamed, histories)),

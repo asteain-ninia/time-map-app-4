@@ -1,5 +1,5 @@
-// 対象欄を自分で書くツールが、いまの年に存在しない対象を伝える文。`ToolOptionBar`と同じ
-// 言い方にする。
+// 対象欄を独自に描画するツールで、いまの年に存在しない対象を示す文言。`ToolOptionBar` と同じ
+// 表現にする。
 
 import { useMemo } from 'react';
 import { useStore } from 'zustand';

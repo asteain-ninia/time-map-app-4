@@ -178,7 +178,7 @@ function sameLeafGeometry(entry: GeometryCacheEntry, forest: Forest, store: Vert
   return true;
 }
 
-/** 覚えている形がまだ使えるか。地物と頂点が、すべて同じオブジェクトなら使える。 */
+/** キャッシュした形がまだ使えるか。地物と頂点が、すべて同じオブジェクトなら使える。 */
 function geometryEntryStillValid(
   entry: GeometryCacheEntry,
   snapshot: { featureRefs: Map<FeatureId, Feature>; vertexRefs: Map<VertexId, Vertex> },

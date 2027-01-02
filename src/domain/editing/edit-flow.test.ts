@@ -216,7 +216,7 @@ describe('decideSharePairAtRelease — snap survives to release (受け入れ基
 // 画面が理由を出せるようにする（無反応にしない）。
 
 describe('confirmRelease — 確定前の検査（A5 / A6）', () => {
-  /** `from` でつかんで `to` で離した結末。既定は、頂点を動かして、動く輪を渡さない形。 */
+  /** `from` でつかんで `to` で離した結果。既定では、頂点を動かし、移動する輪を渡さない。 */
   const releaseMoved = (
     from: ReturnType<typeof coord>,
     to: ReturnType<typeof coord>,
@@ -358,7 +358,7 @@ describe('confirmRelease — 確定前の検査（A5 / A6）', () => {
   });
 
   it('日付変更線をまたぐ**小さな**移動は断らない（誤爆させない）', () => {
-    // 継ぎ目の地物を掴んで 0.4 度動かしただけ。ここを断ると継ぎ目の地物が編集できなくなる。
+    // 継ぎ目の地物を掴んで 0.4 度動かしただけ。これを拒否すると継ぎ目の地物が編集できなくなる。
     const outcome = releaseMoved(coord(179.8, 10), coord(180.2, 10));
     expect(outcome.kind).toBe(RELEASE_OUTCOME.Processed);
   });
@@ -375,7 +375,7 @@ describe('confirmRelease — 確定前の検査（A5 / A6）', () => {
     expect(outcome.reason).toBe(EDIT_REFUSAL.OutsideWorld);
   });
 
-  // B143: 面・集約地物を丸ごと動かしても、辺の中点から頂点を足しても、同じ 1 本で断る。
+  // B143: 面・集約地物を丸ごと動かしても、辺の中点から頂点を足しても、同じ 1 本で拒否する。
   it.each([
     ['面の移動', { tool: EDIT_TOOL.FeatureMove, featureId: fid('L') }],
     ['辺からの頂点の追加', { tool: EDIT_TOOL.EdgeAdd, featureId: fid('L'), startVertexId: vid('a'), endVertexId: vid('b'), newVertexId: vid('gen') }],

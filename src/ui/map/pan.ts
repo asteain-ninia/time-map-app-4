@@ -40,7 +40,7 @@ export function panCameraTo(ref: PanReference, current: ScreenPoint): Camera {
   const dLat = worldAtCurrent.lat - worldAtOrigin.lat;
   return {
     zoom: camera.zoom,
-    // ポインターを右へ動かすと地図も右へ動くよう、カメラ中心は左へ移動させるため減算する。
+    // ポインターを右へ動かすと地図も右へ動くように、カメラ中心を左へ移動させるため減算する。
     centerLon: camera.centerLon - dLon,
     // 緯度は周期的でないので、[−90, 90] に収める。収めないと、極を越えて地図が画面の外へ
     // 出てしまう。

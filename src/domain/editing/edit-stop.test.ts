@@ -36,7 +36,7 @@ interface Rec {
   readonly cites: readonly string[];
   readonly secondary: boolean;
   readonly end: AnchorEnd | null;
-  /** 頂点の座標をずらす量。止まる年が座標に依らないことを見る例で使う。 */
+  /** 頂点の座標をずらす量。止まる年が座標に依らないことを確かめる例で使う。 */
   readonly shift: number;
   /** 頂点の表に持つ頂点。null なら、引く頂点と同じ。 */
   readonly held: readonly string[] | null;
@@ -127,7 +127,7 @@ describe('原則 3 の例: ハルナ君主国だけに 1600 年の歴史の錨�
   });
 
   it('1050 年にデーレ共和国の側から同じ角を動かすと、ハルナ君主国の 1200 年の手前で止まる', () => {
-    // デーレ共和国自身には歴史の錨が無く、ハルナ君主国の 1200 年の歴史の錨は b を引いていない。
+    // デーレ共和国自身には歴史の錨が無く、ハルナ君主国の 1200 年の歴史の錨は b を参照していない。
     expect(vertexStop(moved, 'b', 1050)).toEqual({ at: '1200', causes: ['haruna:haruna@1200'] });
   });
 
@@ -236,7 +236,7 @@ describe('頂点が止まる年', () => {
     expect(vertexStop(histories, 'v', 1200)).toEqual({ at: '1400', causes: ['tonari:tonari@1400'] });
     // 隣が現れた年からは、隣も「引いている地物」なので、隣の次の歴史の錨で止まる。
     expect(vertexStop(histories, 'v', 1400)).toEqual({ at: '1600', causes: ['tonari:tonari@1600'] });
-    // 自分だけが引く頂点は、その頂点を引かない隣の歴史の錨では止まらない。
+    // 自分だけが参照する頂点は、その頂点を参照しない隣の歴史の錨では止まらない。
     expect(vertexStop(histories, 'a', 1200)).toBeNull();
   });
 
@@ -245,7 +245,8 @@ describe('頂点が止まる年', () => {
       h('f', [rec(1000, ['v', 'a', 'b'])]),
       h('tonari', [rec(1000, ['n0', 'n1', 'n2']), rec(1300, ['n0', 'n1', 'n2']), rec(1400, ['v', 'n1', 'n2'])]),
     ];
-    // 1300 年の歴史の錨は v を引かず、隣は 1200 年に v を引いていないので、1300 年では止まらない。
+    // 1300 年の歴史の錨は v を参照せず、隣は 1200 年に v を参照していないので、1300 年では
+    // 止まらない。
     expect(vertexStop(histories, 'v', 1200)).toEqual({ at: '1400', causes: ['tonari:tonari@1400'] });
   });
 
@@ -361,7 +362,7 @@ describe('課題の材料', () => {
       h('K', [rec(1600, ['n1', 'ka', 'kb'])]),
       h('T', [rec(500, ['n1', 'ta', 'tb']), sec(1400, ['k', 'ta', 'tb']), sec(1600, ['n1', 'ta', 'tb'])]),
     ];
-    // 1200 年に T の角を動かす。T の二次錨でも、n1 を引かない M の歴史の錨でも止まらない。
+    // 1200 年に T の角を動かす。T の二次錨でも、n1 を参照しない M の歴史の錨でも止まらない。
     expect(vertexStop(histories, 'n1', 1200)).toEqual({ at: '1600', causes: ['K:K@1600'] });
     // T を描かずに N の角を動かしたときも同じ。
     expect(vertexStop(histories.slice(0, 3), 'n1', 1200)).toEqual({ at: '1600', causes: ['K:K@1600'] });

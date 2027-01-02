@@ -53,7 +53,7 @@ export function ringsOf(project: DomainProject, at: When, feature: Feature, kind
     );
 }
 
-/** 面の地球の上の面積（km²。アプリの面積の欄と同じ関数・同じ設定の楕円体）。 */
+/** 面の地球上の面積（km²。アプリの面積の欄と同じ関数・同じ設定の楕円体を使用）。 */
 export function areaKm2(project: DomainProject, at: When, feature: Feature): number {
   const settings = project.uiSettings.project;
   if (settings === undefined) throw new Error('設定が無い');

@@ -16,7 +16,7 @@ import { timePointKey } from '../../domain/anchor-id';
 import type { TimePoint } from '../../domain/time/time-point';
 import { TIME_CHANGE_SOURCE, type SessionStore, type TimeChangeSource, type TimeMoveOptions } from '../state/store';
 
-/** 下書きを聞かずに捨てた理由、または［破棄する］のあとの年の移動（状態行の言い方が変わる）。 */
+/** 下書きを確認せずに破棄した理由、または［破棄する］のあとの年の移動（状態行の文言が変わる）。 */
 export const DRAFT_LOSS_CAUSE = {
   /** 年を動かした（移動の知らせの後ろへ続ける）。 */
   TimeMoved: 'time-moved',
@@ -24,7 +24,7 @@ export const DRAFT_LOSS_CAUSE = {
   RangeClamped: 'range-clamped',
   /** ファイルを開いた・新規にした。 */
   ProjectSwitched: 'project-switched',
-  /** 一覧で別の地物を選んだ（素性を入れている局面の形を捨てた。頂点の数では言えない）。 */
+  /** 一覧で別の地物を選んだ（素性を入力している段階の形を破棄した。頂点数では表せない）。 */
   SelectionMoved: 'selection-moved',
   /** ツールの切り替えやロックで、聞かずに捨てた。 */
   ToolSwitched: 'tool-switched',
@@ -53,15 +53,18 @@ export interface DraftTimeGateOptions<S> {
    * 呼ぶ。戻り値は破棄したものの文（無ければ空文字）。
    */
   readonly onDiscardSilently: () => string;
-  /** 下書きを捨てて年が動いたあとに呼ぶ（捨てたものを状態行へ。移動の知らせの後ろに続く）。 */
+  /**
+   * 下書きを破棄して年が移動したあとに呼ぶコールバック（破棄したものを状態行に表示し、移動の通知の
+   * 後ろに続ける）。
+   */
   readonly onMovedAfterDiscard: (what: string, asked: boolean) => void;
-  /** 設定の補正で年が動く。聞かずに下書きを捨て（板が開いていれば閉じ）、そう言う。 */
+  /** 設定の補正で年が動くときの処理。確認せずに下書きを破棄し（ダイアログが開いていれば閉じ）、その旨を通知する。 */
   readonly onRangeClamped: (time: TimePoint) => void;
 }
 
 export function useDraftTimeGate<S>(options: DraftTimeGateOptions<S>): void {
   const { store } = options;
-  // 確認処理はマウントのあいだ 1 回だけ登録する。読む値はレンダーごとに ref で最新へ。
+  // 確認処理はマウントのあいだ 1 回だけ登録する。参照する値はレンダーごとに ref で最新に更新する。
   const latest = useRef(options);
   latest.current = options;
   const boardOpen = options.isBoardOpen();
@@ -70,9 +73,9 @@ export function useDraftTimeGate<S>(options: DraftTimeGateOptions<S>): void {
     store.getState().setDraftConfirmOpen(true);
     return () => store.getState().setDraftConfirmOpen(false);
   }, [boardOpen, store]);
-  // 「捨てる」と答えられたあとの移動を、自分の確認処理で止めないための印。
+  // 「捨てる」が選ばれたあとの移動を、自身の確認処理で止めないためのフラグ。
   const passingRef = useRef(false);
-  // 止めている移動の行き先と続き。確認が出ている間に次の移動が来たら差し替える。
+  // 保留している移動の移動先と後続処理。確認ダイアログが出ている間に次の移動が来たら差し替える。
   const heldRef = useRef<{
     readonly time: TimePoint;
     readonly source: TimeChangeSource;

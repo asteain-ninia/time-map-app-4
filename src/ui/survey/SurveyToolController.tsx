@@ -34,7 +34,7 @@ export interface SurveyToolControllerProps<S> {
   readonly store: StoreApi<SessionStore<S>>;
   /** 線を描く口。 */
   readonly drawSink: SurveyDrawSink;
-  /** 測りかけ（始点だけを決めた状態）かを伝える。真の間、ホストは全体のショートカットを止める。 */
+  /** 測りかけ（始点だけを決めた状態）かを通知する。真の間、ホストは全体のショートカットを止める。 */
   readonly onDrawingChange?: ((drafting: boolean) => void) | undefined;
   /** 描き方。 */
   readonly style?: SurveyStyle | undefined;
@@ -55,7 +55,7 @@ export function SurveyToolController<S>(
     drawSink.drawSurvey(buildSurveyPrimitives(survey, style));
   }, [survey, style, drawSink]);
 
-  // ツールを選んだら、測量をやめる。入力の層を 2 つ重ねないため。測った線は残す。
+  // ツールを選んだら、測量を終了する。入力レイヤーを 2 つ重ねないため。測った線は残す。
   useEffect(() => {
     if (survey.active && activeTool !== null) {
       store.getState().surveyDisable();
@@ -227,7 +227,7 @@ function SurveyInputLayer<S>(props: {
       if (pressRef.current?.pointerId === e.pointerId) pressRef.current = null;
       mapCameraInput.pointerCancel(e.pointerId);
     };
-    // 層の外へ出たら、押したことを無かったことにする。捕捉が効かないときのため。
+    // 領域の外へ出たら、押下状態を解除する。ポインター捕捉が効かないときのため。
     const onPointerLeave = (): void => {
       pressRef.current = null;
     };

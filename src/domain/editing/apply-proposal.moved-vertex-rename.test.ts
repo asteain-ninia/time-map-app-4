@@ -473,13 +473,13 @@ describe('後の年に付け替えて動かした角へ、前の年でつない�
     expect(cited(merged, 'f-n', 2500)).toContain('c@28,34');
     const added = addFace(merged, face('f-y', [['c', 30, 30], ['y1', 45, 40], ['y2', 45, 45]]), 1000);
     expect(cited(added, 'f-y', 2500)).toContain('c@28,34');
-    // c は組んだ記録で初めから 2 つの座標を持つ。追加が、ほかの番号に食い違いを増やさない。
+    // c は組んだ記録で初めから 2 つの座標を持つ。追加しても、ほかの番号の食い違いは増えない。
     const diverging = (at: DomainProject) => checkVertexCoordinateInvariant(at.histories).divergences.map((d) => d.vertexId);
     expect(diverging(added)).toEqual(diverging(merged));
   });
 
   it('同じ点の2つの角を1つにした結合を同じ年に重ねても、元の番号の書き置きがどれも残る', () => {
-    // 1 回目の結合が作った角の番号を、同じ点に別の角 q を持つ e との 2 回目の結合が作り直す。
+    // 1 回目の結合で作った角の番号を、同じ点に別の角 q を持つ e との 2 回目の結合で作り直す。
     let root = addFace(unshared(), face('f-n', [['c', 30, 30], ['n1', 25, 50], ['n2', 10, 50]]), 1000);
     root = addFace(root, face('f-e', [['q', 30, 30], ['b2', 60, 30], ['e2', 60, 60], ['e3', 30, 60]]), 1000);
     root = renameFace(root, 'f-n', 1500);
@@ -786,9 +786,9 @@ describe('後の年に付け替えて動かした角へ、前の年でつない�
     expect(cited(snapped, 'f-x', 2500)).toContain('c2@30,20');
   });
 
-  // 辺の両端の番号突き合わせ: 後の年で端が新しい番号になっている辺も、同じ辺として
-  // 見つけなければならない。見つけないと、前の年で辺に足した頂点・分割の切り口が
-  // 後の年の記録から消え、操作の順で記録が変わる。
+  // 辺の両端の番号の突き合わせ: より新しい年で端が新しい番号になっている辺も、同じ辺として
+  // 見つけなければならない。見つけないと、より古い年で辺に足した頂点や分割の切り口がより新しい年の
+  // 記録から消え、操作の順で記録が変わる。
   it('共有の辺へ頂点を足す: 3000年に角を引っ込めてから1500年に共有の辺へ頂点を足すと、3000年の両面にもその頂点が居る', () => {
     const insertM = (root: DomainProject): DomainProject => {
       const base = featureAt(root, 'f-a', 1500);
@@ -963,7 +963,7 @@ describe('後の年に付け替えて動かした角へ、前の年でつない�
     });
     const split = applySplitProposal(movedWhole, toEditProposal(proposal, timePointYear(1500)), calendar);
     const newId = String(proposal.newFeatures[0]!.id);
-    // 1500 年の新しい片は四角。3000 年も四角のままで、元の面の動きに付いて行かない。
+    // 1500 年の新しい片は四角。3000 年も四角のままで、元の面の動きに追従しない。
     expect(cited(split, newId, 1500)).toHaveLength(4);
     const at3000 = cited(split, newId, 3000).map((x) => x.split('@')[1]).sort();
     expect(at3000).toHaveLength(4);

@@ -1,10 +1,10 @@
-// 保存のボタンと断り、増えるファイルの量の文。ほかのモジュールは読み込まない。
+// 保存ボタン・拒否メッセージ・ファイルサイズの増加量の文言。ほかのモジュールは読み込まない。
 
 export const EDIT_PLAN_STRINGS = {
   /** バッジの区切り。 */
   badgeSeparator: '｜',
   noteOverwrite: (year: string): string => `${year}の歴史の錨を編集します`,
-  /** 「閲覧のみ」のとき。編集はできないので、表示している歴史の錨だけを言う。 */
+  /** 「閲覧のみ」のとき。編集はできないため、表示している歴史の錨だけを示す。 */
   noteViewing: (year: string | null): string => `${year === null ? '' : `${year}の`}歴史の錨を表示しています`,
   noteNewAnchor: '歴史の錨を新しく作成します',
   /** 増える量は、圧縮した後のファイルの大きさで言う。 */
@@ -35,17 +35,17 @@ export const EDIT_PLAN_STRINGS = {
     `${year}にはこの地物は存在しないため、歴史の錨を作成できません。存在する年へ移動してから押してください。`,
   createAnchorHereChangedContext: '表示中の地物や時点が変更されたため、歴史の錨を作成しませんでした。',
   /** 対象の地物が決まっていない（キーボードから押したときに起きる）。 */
-  createAnchorHereNoTarget: '記録を作成する地物が選択されていません。地図または一覧で 1 つ選択してください。',
+  createAnchorHereNoTarget: '歴史の錨を作成する地物が選択されていません。地図または一覧で 1 つ選択してください。',
   /** 「閲覧のみ」のとき。 */
-  createAnchorHereViewOnly: '現在は「閲覧のみ」です。編集ロックを解除すると記録を作成できます。',
-  /** より新しいどの歴史の錨まで同じ値が入るか。多いときは、先頭の 2 件と残りの本数にする。 */
+  createAnchorHereViewOnly: '現在は「閲覧のみ」です。編集ロックを解除すると歴史の錨を作成できます。',
+  /** より新しいどの歴史の錨まで同じ値が入るか。多いときは、先頭の 2 件と残りの件数にする。 */
   carryForwardSuffix: (years: readonly string[]): string => {
     if (years.length === 0) return '';
     if (years.length <= 2) return `（${years.join('・')}の記録にも同じ値を反映します）`;
     const head = years.slice(0, 2).join('・');
     return `（${head}ほか ${String(years.length - 2)} 件の記録にも同じ値を反映します）`;
   },
-  /** 保存した姿がいつまで続くか。この先ずっと続くときは、幅を取るだけなので出さない。 */
+  /** 保存した状態がいつまで続くか。この先ずっと続くときは、幅を取るだけなので表示しない。 */
   effectRangeUntil: (year: string): string => `この状態は${year}まで続きます。`,
   /** 値が変わっていないときは、保存を押せなくする。 */
   noChangeNote: '値が変更されていません。',

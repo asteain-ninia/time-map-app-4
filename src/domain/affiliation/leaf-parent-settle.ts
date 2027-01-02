@@ -297,7 +297,7 @@ export function settleLeafParentsAfterIntervalEdit(
 ): LeafParentSettleResult {
   const changed = changedHistories(before, after);
   if (changed.length === 0) return { ok: true, histories: after };
-  // 記録が変わっていなくても、上位領域と一緒に終わったままでなくなった地物を見る。
+  // 記録が変わっていなくても、上位領域と一緒に終わった状態ではなくなった地物を確認する。
   const returned = endedWithParentDiff(before, after, calendar).flatMap((d) => (d.returned.length > 0 ? [d.featureId] : []));
   const candidates = new Set([...candidateParents(changed), ...returned]);
   if (candidates.size === 0) return { ok: true, histories: after };

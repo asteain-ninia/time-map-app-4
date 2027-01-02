@@ -15,7 +15,7 @@ import { isTextEntryElement } from './focus-guard';
 
 /** 値を変えると、中の欄の履歴を捨てる印。 */
 const KEY_ATTRIBUTE = 'data-text-history-key';
-/** この印の付いた要素の中の欄は、どれか 1 つにでも履歴があれば、全部「履歴あり」と答える。 */
+/** この印の付いた要素の中の欄は、どれか 1 つにでも履歴があれば、すべて「履歴あり」を返す。 */
 const GROUP_ATTRIBUTE = 'data-text-history-group';
 /** 1 つの欄で覚えておく回数の上限。 */
 const MAX_STEPS = 200;
@@ -41,8 +41,8 @@ interface FieldHistory {
   /** 続けて打っている文字の種類。null なら次の文字から新しい 1 回分。 */
   run: 'insert' | 'delete' | 'compose' | null;
   /**
-   * 日本語の変換の途中か。変換中の取り消しのイベントには `isComposing` が載らないので、自分で
-   * 覚える。
+   * 日本語の変換の途中か。変換中の取り消しのイベントには `isComposing` が付かないので、別に
+   * 保持する。
    */
   composing: boolean;
   /** 最後に見た欄の姿。値がこれと違えば、プログラムが書き替えている。 */
@@ -129,7 +129,7 @@ function runOf(e: InputEvent): FieldHistory['run'] {
   return null;
 }
 
-/** `doc` の全部の欄の打鍵を覚え始め、ブラウザの文字の取り消しを止める。戻り値で外す。 */
+/** `doc` 内のすべての入力欄のキー入力を記録し始め、ブラウザ標準の文字の取り消しを止める。戻り値の関数で解除する。 */
 export function attachTextHistory(doc: Document): () => void {
   const onFocusIn = (e: FocusEvent): void => {
     const field = textFieldOf(e.target);
