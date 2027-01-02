@@ -74,7 +74,7 @@ function initial():Root{
   const b=leafTile('B',10,0,10,10,undefined,[a]);
   const c=leafTile('C',20,0,10,10,undefined,[b]);
   const d=leafTile('D',40,0,10,10);
-  // 日付変更線を挟んだ2面は179度側と-179度側ではなく、境の180度で同じ頂点を引用する。
+  // 日付変更線を挟んだ2面は179度側と-179度側ではなく、境の180度で同じ頂点を参照する。
   const border1=point('seam-bottom',180,20),border2=point('seam-top',180,25);
   const west=tile('seam-west',[point('west-bottom',170,20),border1,border2,point('west-top',170,25)]);
   const east=tile('seam-east',[border1,point('east-bottom',-170,20),point('east-top',-170,25),border2]);
@@ -237,7 +237,7 @@ describe('B177 実際の確定の列と自動配色',()=>{
   it('同じ根・年でも重なり解決のため読み替えた断面は末端の実際の輪で照合する',()=>{
     const root=initial(),at=y(1000);
     const command=createStateSwapCommand('outline',root,root,createCommandResult({survived:[]}));
-    // 重なり解決が読む形だけ替えるのと同じ口。記録の B 自身は変更しない。
+    // 重なり解決が読み取る形だけ替えるのと同じ処理。記録の B 自身は変更しない。
     const detached=createShape([createTerritoryRing(asRingId('read-only-b'),['another1','another2','another3'].map(asVertexId))]);
     const outlines=(features:readonly Feature[]):readonly Feature[]=>features.map(feature=>
       feature.kind===FEATURE_KIND.Leaf&&feature.id===fid('B')?{...feature,shape:detached}:feature);

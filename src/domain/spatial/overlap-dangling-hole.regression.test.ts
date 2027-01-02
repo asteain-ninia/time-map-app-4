@@ -43,7 +43,7 @@ describe('resolveLeafShape refuses a dangling-parent hole (bug-hunt 2 regression
     );
     const shape = createShape([outerRing, danglingHole]);
 
-    // 穴を黙って落として塗りつぶした形を返さず、頂点が欠けたときと同じく解決できないとする。
+    // 穴を黙って無視して塗りつぶした形を返さず、頂点が欠けたときと同じく解決できない扱いにする。
     expect(resolveLeafShape(shape, store)).toBeUndefined();
   });
 

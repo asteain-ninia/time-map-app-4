@@ -1,4 +1,4 @@
-// B94: 機械で確かめられる形だけを止める。教訓全体を検査できるとは限らない。
+// B94: 機械で検出できるパターンだけを防ぐ。教訓全体を検査できるとは限らない。
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -268,7 +268,7 @@ describe('§5.81 preventDefault するネイティブホイールは passive:fal
   it('製品コード全体で識別できる登録はいずれも passive:false', () => {
     const registrations = scanProduction().wheelRegistrations;
     expect(registrations.filter(({ passiveFalse }) => !passiveFalse)).toEqual([]);
-    // 既知の経路を走査できることも確かめる。走査が何も拾わず通るのを防ぐ。
+    // 既知の経路を走査できることも確かめる。走査が何も検出せずに通過するのを防ぐ。
     for (const file of ['src/ui/timeline/Timeline.tsx', 'src/ui/map/mount/input.ts',
       'src/ui/survey/SurveyToolController.tsx', 'src/ui/shell/ToolInputBridge.tsx']) {
       expect(registrations.some(({ where }) => where.startsWith(file + ':')), file).toBe(true);
@@ -330,7 +330,7 @@ interface RepoScan {
 
 let cachedScan: RepoScan | undefined;
 
-/** 全ファイルを 1 回だけ読み、構文木を貯めない。検査ごとに解析を繰り返さない。 */
+/** 全ファイルを 1 回だけ読み込み、構文木を保持しない。検査ごとに解析を繰り返さない。 */
 function scanProduction(): RepoScan {
   if (cachedScan !== undefined) return cachedScan;
   const result: RepoScan = {

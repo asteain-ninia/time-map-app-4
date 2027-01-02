@@ -1,5 +1,5 @@
-// 選んだだけのベースマップの画像を設定の［キャンセル］で捨てたら、「画像を選択しました…［保存］で反映され」の
-// 文を状態行に残さない。
+// 選んだだけのベースマップの画像を設定の［キャンセル］で破棄したら、「画像を選択しました…［保存］で反映され」
+// の文を状態行に残さない。
 import { act, fireEvent } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 

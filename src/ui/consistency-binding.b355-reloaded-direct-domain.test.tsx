@@ -92,7 +92,7 @@ describe('B355: 集約地物が再び載る年に、直轄領も戻る（画面�
     expectQuiet(moved);
     expect(seriesOf(moved, dd)).toEqual(seriesOf(root, dd));
     expect(featuresAt(moved, Y(2700)).some((f) => f.id === fid('B'))).toBe(false);
-    // B が居なくなる年からは、記録はそのままで、ふつうの最上位の地物として居る。
+    // B がなくなる年からは、記録はそのままで、通常の最上位の地物として存在する。
     expect(featuresAt(moved, Y(2700)).filter((f) => f.id === dd).map((f) => [isDirectDomainLeaf(f), f.parentId])).toEqual([[false, undefined]]);
     const deleted = commitInterval(moved, buildDeleteAnchorIntent(fid('B'), anchorIdOf(moved, 'B', 2700)));
     expectQuiet(deleted);

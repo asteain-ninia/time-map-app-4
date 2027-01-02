@@ -5,7 +5,7 @@ import { App } from './App';
 import { installBenchApi, stubAppCanvas } from './fixtures-app-bench';
 
 const events = vi.hoisted(() => [] as string[]);
-// 実物の組み立て口を包んで、呼んだ順を控える。地図/入力/購読/解除の中身は差し替えない。
+// 実際のマウント処理をラップし、呼び出し順を記録する。地図・入力・購読・解除の中身は差し替えない。
 vi.mock('./map/mount/observation', async (load) => {
   const actual = await load<typeof import('./map/mount/observation')>();
   return { ...actual, createMountObservation: (opts: Parameters<typeof actual.createMountObservation>[0]) => {

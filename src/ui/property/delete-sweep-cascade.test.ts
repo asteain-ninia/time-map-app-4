@@ -191,7 +191,7 @@ function del(root: DomainProject, id: string): DomainProject {
   return cmd.execute(root).state;
 }
 
-/** 頂点の削除で形を無くす（画面と同じ計画。地物ごと消える計画でなければ投げる）。 */
+/** 頂点の削除で形を無くす（画面と同じ計画。地物ごと消える計画でなければ例外を投げる）。 */
 function vanish(root: DomainProject, id: string, year: number): DomainProject {
   const t = Y(year);
   const f = featureByIdAt(root, t, fid(id));
@@ -295,7 +295,7 @@ describe('Q2-4: 下位領域の無い国の記録が残る連合', () => {
     const root = union();
     const after = del(root, 'X');
     expect(seriesOf(after, 'C')).toBe(seriesOf(root, 'C'));
-    // U の記録は切らない。1500 年（州の終わり）から存在しないことは、読む側が決める。
+    // U の記録は切らない。1500 年（州の終わり）から存在しないことは、読み取り側で判定する。
     expect(seriesOf(after, 'U')).toBe('1000{U} 1600{U}');
     expect(existenceIntervals(existenceIndexOf(after.histories, calendar), fid('U'))).toEqual([{ start: Y(1000), end: Y(1500) }]);
     expect(featuresAt(after, Y(1600)).map((f) => String(f.id))).toEqual(['Y']);
@@ -366,7 +366,8 @@ describe('F8 全部の年から削除の後に歴史の錨を削除しても、�
   });
 
   it('直轄領を形を無くした後に、上位領域をその直轄領ができた年より前に終わらせても、再び存在する年からの直轄領の記録は変わらない', () => {
-    // 1500 年に A を B の下へ（B の残りの土地が直轄領になる）→ 1800 年に直轄領を形を無くす → B を 1400 年に終わらせる。
+    // 1500 年に A を B の下へ（B の残りの土地が直轄領になる）→ 1800 年に直轄領の形を無くす → B を 1400 年に
+    // 終わらせる。
     let root = reparent(flat(), 1500, ['A'], parentExisting(fid('B')));
     const dd = directDomainOf(root, 1500, 'B');
     root = vanish(root, dd, 1800);
@@ -384,7 +385,7 @@ describe('F8 全部の年から削除の後に歴史の錨を削除しても、�
   });
 
   it('形を無くした年の歴史の錨を持つ地物を、始まりの年に合体（結合）しても、中身の無い錨だけの歴史が残らない', () => {
-    // E を 1800 年に形を無くす（E の歴史に 1800 年の中身の無い錨が残る）→ 0 年に B と E を合体する。
+    // 1800 年に E の形を無くす（E の歴史に 1800 年の空の錨が残る）→ 0 年に B と E を合体する。
     const root = vanish(flat(), 'E', 1800);
     expect(seriesOf(root, 'E')).toBe('0{E} 1800{}');
     const after = merge(root, 0, ['B', 'E']);
@@ -467,7 +468,7 @@ function childrenAt(root: DomainProject, id: string, year: number): string[] | u
 
 const F4_YEARS = [1000, 2998, 2999, 3199, 3200, 3499, 3500, 4000];
 
-/** 削除の結果が、A を 1000 年に形を無くした結果と、上位領域の出入りと下位領域で同じ。 */
+/** 削除の結果が、1000 年に A の形を無くした結果と、上位領域の出入りと下位領域で同じ。 */
 function expectSameAsVanish(root: DomainProject, ids: readonly string[]): void {
   const deleted = del(root, 'A');
   const vanished = vanish(root, 'A', 1000);

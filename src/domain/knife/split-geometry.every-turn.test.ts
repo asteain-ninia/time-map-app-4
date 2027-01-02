@@ -72,9 +72,9 @@ const inRing = ([x, y]: Point, ring: readonly Point[]): boolean => {
   return inside;
 };
 /**
- * 点を、輪の経度の範囲の中央へ 360 度単位で寄せたコピー。この検査の輪は幅が 360 度未満
- * （国は最大 340 度、片はその一部）なので、地図の上の点が輪の中にあるかどうかはこの
- * 1 コピーで決まる。片や国が何周先の座標に置かれていても当たる。
+ * 点を、輪の経度の範囲の中央へ 360 度単位で寄せたコピー。この検査の輪は幅が 360 度未満（国は最大
+ * 340 度、片はその一部）なので、地図の上の点が輪の中にあるかどうかはこの 1 コピーで決まる。片や国が
+ * 何周先の座標に置かれていても正しく判定できる。
  */
 const nearRing = ([x, y]: Point, ring: readonly Point[]): Point => {
   const lons = ring.map(([lon]) => lon);
@@ -129,7 +129,7 @@ function sidesOfLine(rings: readonly Ring[], kind: Kind, line: readonly Point[])
     }).filter(([p, q]) => inCountry(rings, p) && inCountry(rings, q) && passes([p, q]) === 1);
   });
 }
-/** 線の両脇の組を調べ、調べた組の数を返す。組が 1 つも無ければ何も確かめていないので、呼び側で数を見る。 */
+/** 線の両脇の組を調べ、調べた組の数を返す。組が 1 つも無ければ何も確かめていないので、呼び出し側で数を確認する。 */
 function expectCutAsSeen(rings: readonly Ring[], kind: Kind, line: readonly Point[], pieces: readonly GeoMultiPolygon[]): number {
   const pairs = sidesOfLine(rings, kind, line);
   for (const [p, q] of pairs) {

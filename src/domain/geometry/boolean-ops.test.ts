@@ -472,7 +472,7 @@ describe('settledIntersection: intersection が断る形でも共通部分を答
     ]);
     const b = face([[-1020067094, -406487285], [-1036558705, -383390612], [-1036558714, -383390599]]);
     expect(isOk(intersection(a, b))).toBe(false);
-    // 共通部分は目盛りより細く、丸めると残らない。断らずに「無い」と答える。
+    // 共通部分は目盛りより細く、丸めると残らない。エラーにせず「無い」と返す。
     expect(ok(settledIntersection(a, b))).toEqual([]);
     // 差は、A から針の分（面積で 1 億分の 1 平方度ほど）だけを引いた形。
     const rest = ok(settledDifference(a, b));

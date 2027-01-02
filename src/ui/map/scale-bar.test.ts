@@ -63,7 +63,8 @@ describe('chooseScaleBar', () => {
     expect(chooseScaleBar(Number.NaN, EQUATOR_KM, 0)).toBeNull();
     expect(chooseScaleBar(4, 0, 0)).toBeNull();
     expect(chooseScaleBar(4, EQUATOR_KM, Number.NaN)).toBeNull();
-    // 極端に小さい倍率では 1px あたりの距離が溢れる。終わらなくならずに「出さない」へ倒す。
+    // 極端に小さい倍率では 1px あたりの距離がオーバーフローする。無限ループにならずに「出さない」
+    // とする。
     expect(chooseScaleBar(Number.MIN_VALUE, EQUATOR_KM, 0)).toBeNull();
   });
 });

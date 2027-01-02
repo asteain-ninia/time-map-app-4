@@ -248,9 +248,8 @@ describe('MapContextMenu — 測量の線の項目（増分 8C）', () => {
     expect(menu.querySelectorAll('[data-testid="context-menu-item"]')[0]).toBe(surveyButtons[0]);
   });
 
-  // 線に当たった右クリックは地物を昇格しないので、地物の項目を組み
-  // 立てると **押していない、いま選んでいる別の地物** が対象になる。線の項目と見る側の
-  // 項目だけにする。
+  // 線に当たった右クリックは地物を選択状態に昇格しないので、地物の項目を組み立てると **
+  // 押していない、いま選んでいる別の地物** が対象になる。線の項目と表示操作の項目だけにする。
   it('線に当たった要求では地物の項目を組まない（composeFor を呼ばず、見る側の項目は残る）', () => {
     const composeFor = vi.fn(() => leafModel);
     renderAndOpen(

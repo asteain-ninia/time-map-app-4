@@ -88,7 +88,7 @@ describe('FR-110: fps cap reschedules instead of drawing twice in a budget windo
 });
 
 describe('FR-110: 画面の更新の時刻が揺れても、上限の回数まで描く', () => {
-  /** 毎回描き直しを頼みながら、渡した時刻の列で回を進め、描いた回数を返す。 */
+  /** 毎回再描画を要求しながら、渡した時刻の列で順に処理を進め、描画した回数を返す。 */
   const drawsOver = (fps: number, times: readonly number[]): number => {
     const { fake, fs, draws } = setup({ fps });
     for (const t of times) {

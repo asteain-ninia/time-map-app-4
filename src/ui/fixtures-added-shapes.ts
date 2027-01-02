@@ -1,4 +1,4 @@
-// 頂点から地物を作り、追加の確定と同じ書き込みで書類へ足す部品。頂点の番号は `接頭辞-添字`。
+// 頂点から地物を作り、追加の確定と同じ書き込みで書類へ追加する部品。頂点の番号は `接頭辞-添字`。
 
 import type { AddSnapshot } from '../domain/add/index';
 import { createBasicAttributes, createColorInfo, pointLineColorOf } from '../domain/attributes';

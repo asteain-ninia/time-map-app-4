@@ -112,7 +112,7 @@ function continuous(ring: readonly Point[]): readonly Point[] {
 const area = (rings: ReadonlyArray<readonly Point[]>): number =>
   Math.abs(rings.reduce((sum, ring) => sum + planarRingSignedAreaX2(ring) / 2, 0));
 
-/** その年の X の面積と、もとの形 `ring` から、残す地物 `keptIds` のその年の土地を引いた面積。 */
+/** その年の X の面積と、もとの形 `ring` から、残す地物 `keptIds` のその年の領域を除いた面積。 */
 function areasAt(
   root: DomainRoot, year: number, ring: readonly Corner[], id = 'X', keptIds: readonly string[] = ['K'],
 ): readonly [actual: number, expected: number] {
@@ -280,7 +280,8 @@ describe('追従した辺が 180 度以上になる年は、解決の前の形�
     expect(shapesAt(after, Y(2000)).get('X')![0]!.map((v) => v.lon)).toEqual([-80, 80, 80, -80]);
   });
 
-  // 削ってできた穴・切り欠きが、K と一緒に 180 度以上に広がる。K には途中の頂点があり、長い辺は無い。
+  // 削ってできた穴・切り欠きが、K と合わせて 180 度以上に広がる。K には途中の頂点があり、長い辺は
+  // 無い。
   it.each([
     ['穴、幅 200 度', 100, 0], ['穴、ちょうど 180 度', 90, 0],
     ['切り欠き、幅 200 度', 100, -15], ['切り欠き、ちょうど 180 度', 90, -15], ['切り欠き、幅 220 度', 110, -15],

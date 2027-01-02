@@ -1,4 +1,4 @@
-// Q229: 本体から検査・計測専用の部品を読まないことを、本物の ESLint 設定で固定する。
+// Q229: 本体から検査・計測専用の部品を読み込まないことを、本物の ESLint 設定で固定する。
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ESLint } from 'eslint';

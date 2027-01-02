@@ -1,4 +1,4 @@
-// B58: 診断関数の呼び出し回数ではなく、修復中に本当に走った U06 の交差演算を数える。
+// B58: 診断関数の呼び出し回数ではなく、修復中に実際に実行された U06 の交差演算を数える。
 import { expect, it, vi } from 'vitest';
 
 import { createAnchor, createAnchorSnapshot } from '../../domain/anchor';
@@ -81,7 +81,7 @@ it.each([false, true])('B58: 修復で関係のない重なりを照合し直さ
   }
   const choices = new Map(rows.map(({ index, inconsistency }) => [index, isBackground(inconsistency.featureIds)
     ? REPAIR_OPTION.KeepOverlap : REPAIR_OPTION.DropOverlappingFeature]));
-  // 入力と期待する結果は地物の記録を共有するので、修復を呼ぶ前に両方の値を控える。
+  // 入力と期待する結果は地物の記録を共有するので、修復を呼び出す前に両方の値を保存する。
   const expected = serialize({ ...project, histories: after });
   const before = serialize(project);
   work.intersections = 0;

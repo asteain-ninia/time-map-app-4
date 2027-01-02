@@ -1,5 +1,5 @@
-// 検査の入力に使う、頂点と矩形の輪。どちらも座標の検証は本体の生成関数に任せる。
-// 継ぎ目の +180 や一格子の前後を試す材料を変えないよう、経度を畳んだり丸めたりしない。
+// テストの入力に使う、頂点と矩形の輪。どちらも座標の検証は本体の生成関数に任せる。継ぎ目の +180 や
+// 一格子の前後を試す値を変えないよう、経度を折り返したり丸めたりしない。
 import { createCoordinate } from '../domain/coordinate';
 import type { GeoRing } from '../domain/geometry/index';
 import { asVertexId } from '../domain/ids';

@@ -64,7 +64,7 @@ const leavesAt = (root: DomainRoot, year: number): LeafFeature[] =>
   featuresAt(root, Y(year)).filter((f): f is LeafFeature => f.kind === FEATURE_KIND.Leaf);
 const areaAt = (root: DomainRoot, f: LeafFeature, year: number): WorldArea =>
   resolveWorldArea(f.shape, verticesAt(root, Y(year)))!;
-/** その年の末端の面が互いに重ならず、全部の土地が `land` と同じで、検査が何も言わない。 */
+/** その年の末端の面が互いに重ならず、全部の土地が `land` と同じで、検査が何も指摘しない。 */
 function expectTiles(root: DomainRoot, land: WorldArea, year = 1000): void {
   const areas = leavesAt(root, year).map((f) => areaAt(root, f, year));
   areas.forEach((a, i) => areas.slice(i + 1).forEach((b) => expect(worldOverlapDeg2(a, b)).toBe(0)));
@@ -240,7 +240,7 @@ describe('下位領域の居る年が変わったときの、直轄領の作り�
     for (const year of [1100, 1299]) {
       const domain = domainOf(app.root, year)!;
       expect(leavesAt(app.root, year).map((f) => f.id).sort()).toEqual(['C', domain.id].sort());
-      // 直轄領は、居なくなった B とちょうど同じ土地・同じ角・同じ輪の種類になる。
+      // 直轄領は、なくなった B とちょうど同じ土地・同じ角・同じ輪の種類になる。
       expect(sameWorldLand(areaAt(app.root, domain, year), landOf(face('B', first, side)))).toBe(true);
       const store = verticesAt(app.root, Y(year));
       const corners = domain.shape.rings[0]!.vertexIds.map((id) => store.byId.get(id)!.coordinate);

@@ -286,7 +286,7 @@ it('継ぎ目で古い端の頂点が作り直された場合は、水平でも�
   );
   expect(splitAlong(createHistory(initial), [c(179, -1), c(179, 11)]).outcome.status).toBe(PROCESS_STATUS.Committed);
   const later = timePointYear(10);
-  // 将来の錨が古い番号を引くため、目盛り上でも新しい片の端は作り直す。
+  // より新しい年の錨が古い番号を参照するため、目盛り上でも新しい片の端は作り直す。
   const root = { ...initial, histories: initial.histories.map(h => {
     if (h.featureId !== EAST) return h;
     const entry = h.series.entries[0]!;

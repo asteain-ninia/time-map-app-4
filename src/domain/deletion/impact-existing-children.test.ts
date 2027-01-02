@@ -1,4 +1,4 @@
-// B259: ある時点の状態を実際に読み取った結果を、削除の予告の区間による結果と比較する。
+// B259: 断面を実際に読み取った結果を、削除の予告の区間による結果と比較する。
 import { describe, expect, it } from 'vitest';
 import { existingSliceAt } from '../hierarchy/existence';
 import { effectiveParentId } from '../hierarchy/effective-parent';

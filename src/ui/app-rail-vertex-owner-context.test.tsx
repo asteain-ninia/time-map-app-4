@@ -281,7 +281,7 @@ describe('時間軸の開始年編集', () => {
     act(() => fireEvent.change(name, { target: { value: '未保存入力' } }));
     await choose(app, await menu(app, 0, 'changeAnchorStart'));
     expect(app.has('draft-discard-confirm')).toBe(true);
-    // 通常は確認が地図を覆う。外から選択が変わる場合も、古い要求で別の選択を奪わない。
+    // 通常は確認が地図を覆う。外から選択が変わる場合も、古い要求で別の選択を上書きしない。
     act(() => app.store.getState().replaceVertexSelection(fid('c'), [asVertexId('v-c-0')]));
     await app.flush();
     const newer = app.store.getState().selection;

@@ -1,4 +1,4 @@
-// 検査用: 編集ロックの切り替えをストアへつないだ `AppShell`。右サイドバーの確認は通さない。
+// テスト用: 編集ロックの切り替えをストアへつないだ `AppShell`。右サイドバーの確認は通さない。
 
 import { AppShell, type AppShellProps } from './AppShell';
 import { setShellLocked } from './useShell';

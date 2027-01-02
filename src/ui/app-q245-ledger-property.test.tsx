@@ -205,7 +205,7 @@ it('B1122: 事後確認の防御。不在年の入力先の記録がなくなっ
   const app = await absentDraft();
   const command = createDeleteFeatureCommandForRoot(root(app), fid('b'))!;
   const deleted = command.execute(root(app));
-  // 確定前のガードを通らない根の入れ替えを模して、PropertyPanel の最後の防御を独立に確認する。
+  // 確定前のガードを通らないルートの入れ替えを模して、PropertyPanel の最後の防御を独立に確認する。
   act(() => app.store.getState().applyCommandResult(deleted.state, deleted.result));
   await app.flush();
   expect(root(app).histories).toHaveLength(0);

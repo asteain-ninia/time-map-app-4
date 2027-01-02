@@ -90,7 +90,7 @@ it('B227: 接する組を除いても、年ごとの報告の順・地物・細�
     history('y', [{year:0, features:[y.feature], vertices:y.vertices}]),
     history('x', [{year:0, features:[x.feature], vertices:x.vertices}]),
   ];
-  // 枝の元版で得た完全な報告。集合やソート済みの一覧ではなく、各断面の順も固定する。
+  // 枝の元版で得た完全な報告。集合やソート済みの一覧ではなく、各断面の並び順も固定する。
   const rows = (year: number, pairs: readonly (readonly [string, string])[]) => [
     ...pairs.map(ids => ({
       kind: INCONSISTENCY.TerminalExclusion, featureIds: ids.map(fid),

@@ -74,7 +74,7 @@ describe('§5.87 畳んだ祖先を開いてから開始年に焦点を置く', 
     const spy = vi.spyOn(field, 'focus').mockImplementation((options) => {
       const states = ancestorDetails(field).map((detail) => detail.open);
       observed.push(states);
-      // 畳んだ祖先があるなら、実ブラウザのように焦点を受け取れないものとして扱う。
+      // 折りたたんだ祖先があるなら、実ブラウザのようにフォーカスを受け取れないものとして扱う。
       if (states.every(Boolean)) nativeFocus(options);
     });
     try {

@@ -35,7 +35,7 @@ import { F, project, Y } from './fixtures-vanish-shape';
 import { box, circle, face, N, oneYear, type RingSpec } from './fixtures-world-circling';
 import { featureByIdAt } from './live-lookup';
 
-/** `target` を、`kept` の全部を残して削る行を順に当てる。最初の行の区切りの数も返す。 */
+/** `target` に対し、`kept` をすべて残して削る行を順に適用する。最初の行の区切りの数も返す。 */
 function trimAll(target: RingSpec, kept: readonly RingSpec[]): { root: DomainRoot | undefined; firstSteps: number } {
   let root: DomainRoot | undefined = project([face('A', target), ...kept.map((k, i) => face(`K${String(i)}`, k))].map((f) => oneYear(f)));
   const rows = kept.map((_, i): ResolutionRow => {
@@ -96,7 +96,7 @@ describe('合わせて全部覆われるかの判定の、引き算の回数', (
     expect(work.differences).toBeLessThanOrEqual(2 * kept.length);
   });
 
-  // 残す側の面は南へ長くはみ出すので、広さの合計は削る面より広い。10 枚目の所が空いている。
+  // 残す側の面は南へ長くはみ出すので、面積の合計は削る面より大きい。10 枚目の位置が空いている。
   const strips = (): RingSpec[] => Array.from({ length: 9 }, (_, i) => box(i * 4, -30, i * 4 + 4, 10));
   it.each([
     ['', []],

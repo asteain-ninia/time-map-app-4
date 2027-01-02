@@ -20,7 +20,7 @@ function fixture(lon: number): { root: DomainProject; vertices: readonly Vertex[
   };
 }
 
-/** 独立の画素上の全周走査。通常倍率の試料では±100周より外の複製は画面に届かない。 */
+/** 独立した画素単位の全周走査。通常倍率のテストデータでは±100周より外の複製は画面に入らない。 */
 function oracle(vertices: readonly Vertex[], camera: Camera, viewport: Viewport, a: ScreenPoint, b: ScreenPoint): string[] {
   const [left, right] = [Math.min(a.x, b.x), Math.max(a.x, b.x)];
   const [top, bottom] = [Math.min(a.y, b.y), Math.max(a.y, b.y)];
@@ -50,7 +50,7 @@ describe('矩形の周回候補は画素と度の単位をそろえる', () => {
     { lon: -180, from: { x: 60, y: 320 }, to: { x: -3140, y: 280 } },
     { lon: 176, from: { x: 740, y: 320 }, to: { x: 3940, y: 280 } },
   ])('画面外へ捕捉ドラッグを伸ばしても日付変更線側の画面内の頂点は落とさない ($lon)', ({ lon, from, to }) => {
-    // 800px / 2px/度 = 400度。左右とも画面内に複製があり、矩形の中央だけが遠く画面外へ行く。
+    // 800px / 2px/度 = 400度。左右とも画面内に複製があり、矩形の中央だけが画面外に大きくはみ出す。
     const { root, vertices } = fixture(lon);
     const camera = { centerLon: 0, centerLat: 0, zoom: 2 };
     const expected = oracle(vertices, camera, viewport, from, to);
@@ -62,7 +62,7 @@ describe('矩形の周回候補は画素と度の単位をそろえる', () => {
 
   it('画面内の倍率・幅・周回・縁を変えて画素上の独立計算と照合する', () => {
     let cases = 0, selected = 0, empty = 0;
-    // 保存経度は負側、正側、連続して180度を越える側、非日付変更線の対照を含む。
+    // 保存経度は負側、正側、連続して180度を越える側、日付変更線にかからない対照用を含む。
     for (const lon of [-180, 176, 178, 10]) {
       const { root, vertices } = fixture(lon);
       // 0.1〜10000 は設定で許す倍率を含む。倍数は二進で正確な境界、非整数倍率も使う。

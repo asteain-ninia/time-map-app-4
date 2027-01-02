@@ -1,4 +1,5 @@
-// メニューの吹き出しの置き場所の計算。実機で項目を隠さないことは `e2e/inc8e-visual-unity.spec.ts` が見る。
+// メニューの吹き出しの表示位置の計算。実機で項目を隠さないことは `e2e/inc8e-visual-unity.spec.ts` で
+// 確認する。
 
 import { describe, expect, it } from 'vitest';
 
@@ -32,7 +33,7 @@ describe('bubbleBesideMenu', () => {
     const tall = { left: 100, right: 420, top: 32, bottom: 590 };
     const placed = bubbleBesideMenu({ ...item, left: 100, right: 420 }, tall, { width: 432, height: 20 }, windowSize);
     expect(placed).toEqual({ left: 424, top: 66, maxWidth: 372 });
-    // 下のほうの項目では、狭めて増えた行も窓の中に収まる高さへ上げる。
+    // 下のほうの項目では、狭めて増えた行もウィンドウの中に収まる高さへ上げる。
     const last = bubbleBesideMenu(
       { left: 100, right: 420, top: 560, bottom: 588 }, tall, { width: 432, height: 20 }, windowSize,
     );

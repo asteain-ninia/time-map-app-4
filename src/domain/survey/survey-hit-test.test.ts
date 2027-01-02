@@ -53,7 +53,7 @@ describe('surveyLinesAt — 2 本の曲線の当たり判定', () => {
     // 赤道沿いの線は 2 本とも緯度 0 の上にある。
     expect(surveyLinesAt([flat], { lon: 10, lat: 2 }, ZOOM)).toHaveLength(1); // 2° × 4 = 8px
     expect(surveyLinesAt([flat], { lon: 10, lat: 2.01 }, ZOOM)).toHaveLength(0);
-    // 倍率を上げると同じ世界の距離は画面で遠くなる（判定は画面の 8px で行う）。
+    // 倍率を上げると、地図上の同じ距離が画面上では長くなる（判定は画面上の 8px で行う）。
     expect(surveyLinesAt([flat], { lon: 10, lat: 2 }, ZOOM * 2)).toHaveLength(0);
   });
 

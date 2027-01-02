@@ -218,7 +218,7 @@ describe('useAddTool flow (FR-76, 教訓 5.7 完了トリガー)', () => {
         kindLabel: '',
         parent: parentSelection(asFeatureId('P')),
       });
-      // 断られた理由は直す手がかりなので残し、重なりで止まった側は文を持たない。
+      // 拒否された理由は修正の手がかりになるため残し、重なりで止まった場合はメッセージを持たない。
       expect(result.current.message).toBe(paused === ADD_PHASE.Rejected ? '時間が不正です。' : null);
     });
 
@@ -426,7 +426,7 @@ describe('useAddTool — 吸着と FR-29 の断り（増分 3 / C1）', () => {
     expect(result.current.session?.vertices[0]?.sharedVertexId).toBeUndefined();
     // 供給元も呼ばない（都市が国境の角と繋がる余地を残さない）。
     expect(resolveProximity).not.toHaveBeenCalled();
-    // 面の道具では今までどおり吸着する（道具ごとの規則であることを示す）。
+    // 面のツールでは今までどおり吸着する（ツールごとの規則であることを示す）。
     act(() => result.current.start(ADD_TOOL_KIND.Face));
     act(() => result.current.preview(C(5, 5)));
     expect(result.current.session?.previewSnap).not.toBeNull();
@@ -683,7 +683,8 @@ describe('世界の外には置かない（B143）', () => {
     act(() => result.current.toggleGridSnap(true));
     act(() => result.current.placeAt(C(0, 96)));
     expect(result.current.session?.vertices ?? []).toEqual([]);
-    // 北緯 94 度は外だが、10 度の格子で 90 度へ寄せると中なので置ける（寄せる前の値で断らない）。
+    // 北緯 94 度は範囲外だが、10 度の格子で 90 度へ寄せると範囲内なので置ける（寄せる前の値で
+    // 拒否しない）。
     act(() => result.current.placeAt(C(0, 94)));
     expect(result.current.session?.vertices.map((v) => v.coordinate.lat)).toEqual([90]);
   });

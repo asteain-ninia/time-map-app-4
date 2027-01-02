@@ -61,7 +61,7 @@ describe.skipIf(!existsSync(canonicalPath))('実データを開く流れ — 下
     const t = transport();
     if (!t.ok || t.parse.outcome !== PARSE_OUTCOME.Ok) throw new Error('parse');
     const before = manifestToProject(t.parse.manifest);
-    // ファイルの中は、最上位の地物の 687 本。上位領域 3 つの歴史の錨の中に、下位領域 85 件が書かれている。
+    // ファイルの中は、最上位の地物 687 本。上位領域 3 つの歴史の錨の中に、下位領域 85 件が書かれている。
     expect(before.histories).toHaveLength(687);
     expect(detectRecordsOutsideOwnSeries(before.histories)).toHaveLength(3);
 
@@ -118,7 +118,7 @@ describe.skipIf(!existsSync(canonicalPath))('実データを開く流れ — 下
     }
     // 見え方が全部空なら上の比べ方は何も確かめていないので、全体の件数を確かめる。
     expect(visibleTotal).toBeGreaterThan(0);
-    // 揃える前の検査は置き場の検出 3 件（上位領域ごと）だけで、揃えた後は何も言わない。
+    // 揃える前の検査では置き場の検出が 3 件（上位領域ごと）だけで、揃えた後は何も検出しない。
     expect(checkConsistency(before, calendar).inconsistencies.map((i) => i.kind)).toEqual(
       Array(3).fill(INCONSISTENCY.RecordOutsideOwnSeries),
     );

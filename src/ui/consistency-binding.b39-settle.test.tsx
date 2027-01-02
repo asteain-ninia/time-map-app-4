@@ -293,7 +293,7 @@ describe('B39 — 面の中に下位領域を描いて確定すると、その�
     const refused = createLiveAddBinding(accessOf(root0)).startProcess(proposalOf(c1, 1000));
     if (refused.status !== PROCESS_STATUS.Rejected) throw new Error(refused.status);
     expect(refused.message).toBe(msgAffiliationLaterDirectDomain('1200年', 'P', '追加'));
-    // 描いた年の形が解けないときは、年を言わない（画面に出ている年なので）。
+    // 描いた年の形が解けないときは、年を表示しない（画面に出ている年なので）。
     const now = createLiveAddBinding(accessOf(project([histOfFaces('P', [{ year: 1000, face: withSliver }])]))).startProcess(
       proposalOf(c1, 1000),
     );
@@ -601,7 +601,7 @@ function citedAt(root: DomainRoot, id: FeatureId, year: number): readonly string
   return referencedVertexIds(f).map(String);
 }
 
-/** その年に `a` と `b` が同じ座標で別の id を引いている頂点（共有が切れている所）。 */
+/** その年に `a` と `b` が同じ座標で別の id を参照している頂点（共有が切れている箇所）。 */
 function unsharedCoincident(root: DomainRoot, a: FeatureId, b: FeatureId, year: number): readonly string[] {
   const store = verticesAt(root, Y(year));
   const bodies = (id: FeatureId) =>
@@ -625,7 +625,7 @@ function idAtCoord(root: DomainRoot, id: FeatureId, year: number, lon: number, l
   });
 }
 
-/** その年に上位領域 `parent` の下に居る地物（直轄領を含む）のどの 2 つの間でも、共有が切れている所。 */
+/** その年に上位領域 `parent` の下にある地物（直轄領を含む）のうち、任意の 2 つの間で共有が切れている箇所。 */
 function unsharedUnder(root: DomainRoot, parent: FeatureId, year: number): readonly string[] {
   const ids = at(root, year)
     .filter((f) => f.parentId === parent)
@@ -689,7 +689,7 @@ describe('B39 — 本体の変更との組み合わせ: 吸着先がより新し
     expect(loadIssues(s)).toEqual([]);
     expect(reloadIssues(s)).toEqual([]);
     // 直轄領を削って新しく振った交点 (40,10)・(40,20) は、2 人目の辺にも入る（`loadIssues` は
-    // `inconsistencies` だけを見るので、直接呼ぶ）。
+    // `inconsistencies` だけを確認するので、直接呼ぶ）。
     expect(detectUnsharedSeamInconsistencies(s.histories, calendar)).toEqual([]);
     expect(two.command.undo(s).state).toBe(one);
   });
@@ -730,7 +730,7 @@ describe('B39 — 本体の変更との組み合わせ: 吸着先がより新し
     }
     expect(areaAt(s, dd, 1000)).toBeCloseTo(1500, 6);
     expect(areaAt(s, dd, 1100)).toBeCloseTo(1800 - 150, 6);
-    // 親の錨は所有者が書いた 2 本のまま（子の割れる年と同じ年なので増えない）。
+    // 親の歴史の錨は所有者が書いた 2 本のまま（子が分割される年と同じ年なので増えない）。
     expect(startsOf(s, P)).toEqual([1000, 1100]);
     expect(startsOf(s, dd)).toEqual([1000, 1100]);
     expect(loadIssues(s)).toEqual([]);
@@ -791,8 +791,8 @@ describe('B39 — 本体の変更との組み合わせ: 吸着先がより新し
   });
 
   // 親 P の東の外に面 G（南西の角 g は P の東の辺の上 (40,25)）と、角 h が g と同じ座標の別の頂点である面 H がある。
-  // 1100 年に G の g を H の h へ吸着し直す。子 C は北東の角を g へ吸着して描く。G は P の下に居ないので、
-  // C を描く前の直轄領は g を引かない。座標は変わらず id だけが変わる年でも割るかどうかを見る。
+  // 1100 年に G の g を H の h へ吸着し直す。子 C は北東の角を g へ吸着して描く。G は P の下に属していないので、C を
+  // 描く前の直轄領は g を参照しない。座標は変わらず id だけが変わる年でも分割するかどうかを確認する。
   describe('吸着先がより新しい年に別の頂点へ吸着し直される（B205・B208。面情報どうし）', () => {
     const G = asFeatureId('G');
     const gFace = () => faceWithIds('G', [['g', 40, 25], ['g1', 50, 25], ['g2', 50, 35], ['g3', 40, 35]], 1000);
@@ -827,7 +827,7 @@ describe('B39 — 本体の変更との組み合わせ: 吸着先がより新し
       return root;
     }
 
-    /** 年ごとの、C・直轄領・G が引く頂点と面積、錨の始まりの年。2 つの順番で比べる。 */
+    /** 年ごとの、C・直轄領・G が参照する頂点と面積、歴史の錨の開始年。2 つの順番で比べる。 */
     function recordOf(root: DomainRoot) {
       const dd = [...directDomainIds(root)][0]!;
       return [1000, 1100, 1200].map((year) => ({
@@ -889,9 +889,9 @@ describe('B39 — 本体の変更との組み合わせ: 吸着先がより新し
     });
   });
 
-  // 順番 A: 先に 2 人目を描いて c12 へ吸着し、そのあと 1100 年に 1 人目の角を動かす。
-  // 順番 B: 先に 1100 年に 1 人目の角を動かし、そのあと 2 人目を描いて吸着する。
-  // 直轄領の穴の角は c12 そのものなので、順番 A では動かす確定が直轄領も 1100 年で割る。
+  // 順番 A: 先に 2 人目を描いて c12 へ吸着し、そのあと 1100 年に 1 人目の角を動かす。順番 B: 先に
+  // 1100 年に 1 人目の角を動かし、そのあと 2 人目を描いて吸着する。直轄領の穴の角は c12
+  // そのものなので、順番 A では動かす確定処理が直轄領も 1100 年で分割する。
   describe('操作の順番によらない（吸着と、吸着先をより新しい年に動かすこと）', () => {
     const C1 = asFeatureId('C1');
     const c1Face = () => face('C1', C1_BOX, 1000, P); // 角は c10 (5,5)、c11 (15,5)、c12 (15,15)、c13 (5,15)
@@ -899,7 +899,10 @@ describe('B39 — 本体の変更との組み合わせ: 吸着先がより新し
       add(project([histOfFaces('P', [{ year: 1000, face: face('P', PARENT_BOX, 1000) }])]), c1Face(), 1000).state;
     const second = () => faceWithIds('C', [['c12', 15, 15], ['d1', 25, 15], ['d2', 25, 25], ['d3', 15, 25]], 1000, P);
 
-    /** 「頂点」の道具で 1 人目の角 c12 を 1100 年に `to` へ動かす確定（本物の束ね）。板が出たら確定せず、ここで落ちる。 */
+    /**
+     * 「頂点」ツールで 1 人目の角 c12 を 1100 年に `to` へ動かす確定処理（本物の束ね）。板が出たら確定せず、ここで
+     * 失敗する。
+     */
     function moveC1CornerAt1100(root: DomainRoot, to: readonly [number, number]): DomainRoot {
       const binding = createLiveEditBinding(accessOf(root), UI_COMMAND_LABEL.VertexMove);
       const proposal = createEditProposal(C1, Y(1100), {
@@ -911,7 +914,7 @@ describe('B39 — 本体の変更との組み合わせ: 吸着先がより新し
       return result.state;
     }
 
-    /** 年ごとの姿（種別・子の名前・親と各子の面積・共有の切れた頂点）。順番 A と B で比べる。 */
+    /** 年ごとの状態（種別・子の名前・親と各子の面積・共有の切れた頂点）。順番 A と B で比べる。 */
     function shapesOf(root: DomainRoot) {
       return [1000, 1100, 1200].map((year) => ({
         year,
@@ -952,10 +955,10 @@ describe('B39 — 本体の変更との組み合わせ: 吸着先がより新し
   });
 });
 
-// 2 人目 C2 は 1 人目 C1 の東の辺をまたぎ、交点 (15,8)・(15,12) は C1 の辺の途中にある。
-// 追加の後始末は削る前の C2 で直轄領を削るので、切り欠きの角は直轄領が採番する。板で C2 を削ると
-// C2 の新しい角も同じ座標に生まれる。別の id だと、あとで C2 の角を動かしても直轄領が付いてこない。
-// 板の削りは C1 の辺にも同じ頂点を入れる。入れないと C2 の角を動かしても C1 の辺は動かず、親が 1593 に減る。
+// 2 人目 C2 は 1 人目 C1 の東の辺をまたぎ、交点 (15,8)・(15,12) は C1 の辺の途中にある。追加の後処理は削る
+// 前の C2 で直轄領を削るので、切り欠きの角は直轄領が採番する。板で C2 を削ると C2 の新しい角も同じ座標に
+// 生まれる。別の id だと、あとで C2 の角を動かしても直轄領が付いてこない。板の削りは C1 の辺にも同じ頂点を
+// 入れる。入れないと C2 の角を動かしても C1 の辺は動かず、親が 1593 に減る。
 describe('B198 — 2 人目が 1 人目に重なり、板で 2 人目を削っても、直轄領は削った角を 2 人目と共有する', () => {
   const C1 = asFeatureId('C1');
   const C2 = asFeatureId('C2');
@@ -1220,7 +1223,8 @@ describe('B324 の C-2 — 板で削られた面の角が、直轄領だけに�
       expect(idAtCoord(s, dd, 1000, lon, lat)).toBe(idAtCoord(s, C1, 1000, lon, lat));
       expect(idAtCoord(s, dd, 1600, lon, lat)).toBe(idAtCoord(s, C2, 1600, lon, lat));
     }
-    // 終わった C1 の元の角 (15,5)・(15,15) は直轄領に残り、1500 年からは C2 の辺の途中に来る。C2 もその角を引く。
+    // 終了した C1 の元の角 (15,5)・(15,15) は直轄領に残り、1500 年からは C2 の辺の途中に来る。C2 もその角を
+    // 参照する。
     expect(detectUnsharedSeamInconsistencies(s.histories, calendar)).toEqual([]);
     expect(loadIssues(s)).toEqual([]);
   });

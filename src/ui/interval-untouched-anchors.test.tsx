@@ -45,7 +45,10 @@ const yearsOf = (root: DomainProject, id: string) =>
   existenceIntervals(existenceIndexOf(root.histories, calendar), fid(id)).map((iv) => [iv.start.year, iv.end?.year ?? null]);
 
 describe('国を終わらせてから終了年を消す', () => {
-  /** 国 P（州 a・b）と国 Q（州 q）。a は 1300 年に Q へ移り、その後 Q が全部の年から消えて、1300 年から最上位にある。 */
+  /**
+   * 国 P（州 a・b）と国 Q（州 q）。a は 1300 年に Q へ移り、その後 Q がすべての年から消えたため、1300 年から
+   * 最上位にある。
+   */
   function released(): DomainProject {
     const a = leafTile('a', 0, 0, 10, 10, 'P');
     const b = leafTile('b', 20, 0, 10, 10, 'P');

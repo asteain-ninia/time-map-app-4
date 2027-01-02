@@ -154,8 +154,8 @@ describe('FR-113 Phase 2 — emphasis 操作の純関数 (UI は委譲のみ)', 
   });
 });
 
-// 「強調中か」の述語は 1 本 (教訓 5.29 単一判定)。`emphasisActive` が数えるものは
-// `clearEmphasis` が全部消し、`isFilterInert` も効いていると判定する。
+// 「強調中か」の述語は 1 つ（教訓 5.29 単一判定）。`emphasisActive` が数えるものは `clearEmphasis`
+// がすべて消し、`isFilterInert` も効いていると判定する。
 describe('強調中の述語は単一', () => {
   const emphasized = [
     setFeatureEmphasized(DEFAULT_FILTER_STATE, A, true),

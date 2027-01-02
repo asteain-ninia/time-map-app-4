@@ -1,5 +1,5 @@
-// U10 受け入れ検査 — 末端の組の排他検出（FR-26 / FR-27）と、その候補を絞る空間索引
-// （NFR 5.1 / 5.2）。題名に criterion の付いた describe は specs/U10.md の受け入れ基準に対応する。
+// U10 受け入れ検査 — 末端地物の組の排他検出（FR-26 / FR-27）と、その候補を絞る空間索引（NFR 5.1 /
+// 5.2）。題名に criterion の付いた describe は specs/U10.md の受け入れ基準に対応する。
 
 import { describe, expect, it, vi } from 'vitest';
 import fc from 'fast-check';
@@ -275,8 +275,8 @@ describe('criterion 3 (narrowing): overlap-box early-reject never drops a detect
   });
 
   it('does NOT falsely report a feature in the concave notch of an L-shaped wide feature', () => {
-    // L は右上が欠けた形で、小さい四角は欠けの中（L の外接矩形の中だが面積の外）にある。
-    // 除いても除かなくても答えは「重なり無し」。
+    // L は右上が欠けた形で、小さい四角は欠けの中（L の外接矩形の中だが領域の外）にある。除いても
+    // 除かなくても答えは「重なり無し」。
     const L: GeoMultiPolygon = [
       [
         [
@@ -296,7 +296,7 @@ describe('criterion 3 (narrowing): overlap-box early-reject never drops a detect
   });
 
   it('indexed result matches the naive reference with WIDE and NESTED shapes (property)', () => {
-    // 大きい・広い外接矩形と小さい形に寄せ、除く判定と内包の両方を通す。
+    // 大きく広い外接矩形と小さい形に偏らせ、除く判定と内包の両方を通す。
     const box = fc.record({
       x: fc.integer({ min: -80, max: 80 }),
       y: fc.integer({ min: -80, max: 80 }),
@@ -316,16 +316,17 @@ describe('criterion 3 (narrowing): overlap-box early-reject never drops a detect
   });
 });
 
-// criterion 3（入力の種類）: 上の性質検査は軸平行な長方形だけなので、難しい種類へ広げる。
-// 穴の中の地物は外接矩形に含まれても面積は重ならず、角の判定は組を残して積に決めさせる。
-// 穴と飛び地、折り返した継ぎ目（179 → −179、M6）、辺・角での接触（FR-26）も入れる。
-// 目盛り（1e-7）前後のずれでは、除く判定は丸める前の外接矩形、積は量子化した入力を読む。
-// 丸めは単調なので、離れている組が接触になることはあっても正の面積の重なりにはならない。
+// criterion 3（入力の種類）: 上の性質検査は軸平行な長方形だけなので、難しい種類へ広げる。穴の中の
+// 地物は外接矩形に含まれても面積は重ならず、角の判定では組を残して積の計算で判定する。穴と飛び地、
+// 折り返した継ぎ目（179 → −179、M6）、辺・角での接触（FR-26）も入れる。目盛り（1e-7）
+// 前後のずれでは、除く判定は丸める前の外接矩形、積は量子化した入力を参照する。丸めは単調なので、
+// 離れている組が接触になることはあっても正の面積の重なりにはならない。
 
 describe('criterion 3 (input classes): holes / enclaves / seam folds / touches / sub-grid offsets', () => {
   it("still agrees when a terminal sits wholly inside another feature's hole", () => {
-    // 住人は穴の中にあり、ドーナツの辺は共通の外接矩形（=住人の外接矩形）に届かない。
-    // 角の判定だけが組を残し、積が空と決める。判定は穴を見ない（除く機会を逃すだけの安全側）。
+    // 内側の地物は穴の中にあり、ドーナツの辺は共通の外接矩形（=内側の地物の外接矩形）に届かない。
+    // 角の判定だけが組を残し、積が空と判定される。判定では穴を考慮しない（除く機会を逃すだけの
+    // 安全側）。
     const donut: GeoMultiPolygon = [[centeredSquare(0, 0, 20), centeredSquare(0, 0, 8)]];
     const resident: GeoMultiPolygon = [[centeredSquare(0, 0, 5)]];
     const terminals = [term('A', donut), term('B', resident)];
@@ -334,7 +335,7 @@ describe('criterion 3 (input classes): holes / enclaves / seam folds / touches /
   });
 
   it('detects a hole resident that DOES cross onto the donut solid', () => {
-    // 住人は穴の右の辺をまたいで輪の実体にかかるので、正の面積がある。
+    // 内側の地物は穴の右の辺をまたいでドーナツの本体に重なるので、正の面積がある。
     const donut: GeoMultiPolygon = [[centeredSquare(0, 0, 20), centeredSquare(0, 0, 8)]];
     const crossing: GeoMultiPolygon = [[centeredSquare(8, 0, 3)]];
     const terminals = [term('A', donut), term('B', crossing)];
@@ -364,8 +365,8 @@ describe('criterion 3 (input classes): holes / enclaves / seam folds / touches /
       .array(fc.record({ x: pos, y: pos, w: size, h: size }), { minLength: 1, maxLength: 2 })
       .map((pcs) => [pcs.map((p) => rect(p.x, p.y, p.x + p.w, p.y + p.h)[0]!)]);
 
-    // ドーナツ（[[outer, hole]]）に、穴の中の飛び地と、穴の中だけに居る／辺をまたぐ
-    // 別の住人を任意に付ける。
+    // ドーナツ（[[outer, hole]]）に、穴の中の飛び地と、穴の中だけにある／辺をまたぐ別の地物を任意に
+    // 付ける。
     const donutFeatures: fc.Arbitrary<GeoMultiPolygon[]> = fc
       .record({
         cx: pos,
@@ -390,8 +391,8 @@ describe('criterion 3 (input classes): holes / enclaves / seam folds / touches /
         return out;
       });
 
-    // ±180 近くの折り返した継ぎ目（0 < off < w でまたぐ。off = 0 は端が接するだけ）。ずらした相方を付けると、
-    // 折り返しの向こうで重なる／接する／離れる組ができる。
+    // ±180 近くの折り返した継ぎ目（0 < off < w でまたぐ。off = 0 は端が接するだけ）。ずらしたもう一方の地物を
+    // 付けると、折り返しの向こうで重なる／接する／離れる組ができる。
     const seamFeatures: fc.Arbitrary<GeoMultiPolygon[]> = fc
       .record({
         y: fc.integer({ min: -40, max: 40 }),
@@ -420,8 +421,8 @@ describe('criterion 3 (input classes): holes / enclaves / seam folds / touches /
           : rect(x + w, y, x + w + w2, y + h),
       ]);
 
-    // 向かい合う辺の差が目盛り（1e-7）前後の 2 つの長方形。丸めの境目（.5）を含め、
-    // 「接触」と「細片」の両側を置く。
+    // 向かい合う辺の差が目盛り（1e-7）前後の 2 つの長方形。丸めの境目（.5）を含め、「接触」と
+    // 「細片」の両方のケースを作る。
     const microFeatures: fc.Arbitrary<GeoMultiPolygon[]> = fc
       .record({
         x: pos,
@@ -484,9 +485,9 @@ describe('criterion 4: seam-crossing overlap (U05)', () => {
     expect(pairs).toHaveLength(0);
   });
 
-  // M6: 継ぎ目をまたぐ葉が折り返して保存されると、輪の中で 179 → −179 と跳ぶ。
-  // そのまま読むと外接矩形が世界を逆回りに約 358°（[−179, 179]）広がり、遠い地物が
-  // その中に入って見かけの重なりが出る。正規化すると約 2° 幅で、2 つは離れている。
+  // M6: 継ぎ目をまたぐ末端地物が折り返して保存されると、輪の中で 179 → −179 と跳ぶ。そのまま読むと
+  // 外接矩形が世界を逆回りに約 358°（[−179, 179]）広がり、遠い地物がその中に入って見かけの重なりが
+  // 出る。正規化すると約 2° 幅で、2 つは離れている。
   it('does NOT report a folded seam-crossing leaf as overlapping a distant Greenwich terminal (no phantom 358° bbox)', () => {
     const folded: GeoMultiPolygon = [
       [
@@ -593,8 +594,8 @@ describe('criterion 3 (geometry): a pair overlapping at two seam turns keeps bot
     const indexed = detectTerminalOverlaps(terminals);
     const naive = detectTerminalOverlapsNaive(terminals);
 
-    // naive が実際に 2 片出すことを確かめる。位置合わせで 1 片に潰れると、
-    // この検査は何も見ずに通ってしまう。
+    // naive が実際に 2 片出すことを確かめる。位置合わせで 1 片に潰れると、この検査は何も検証せずに
+    // 通ってしまう。
     expect(naive[0]!.overlap.length).toBe(2);
 
     expectSameDetections(indexed, naive);
@@ -690,8 +691,8 @@ describe('前に調べた組の積の覚え（後の年の切れ目を続けて�
 
 describe('組の鍵は、区切りの文字を含む id でも別の組と混ざらない（B137 の審査）', () => {
   it('A=a・B=b(NUL)c の組と C=a(NUL)b・D=c の組を、両方とも別々に返す', () => {
-    // id を NUL でつなぐだけの鍵にすると、どちらの組も 'a\u0000b\u0000c' になり、後の組が
-    // 先の組に形だけ足されて消える。id は任意の文字列を許す。
+    // id を NUL でつなぐだけのキーにすると、どちらの組も 'a\u0000b\u0000c' になり、後の組が先の組に
+    // 形だけ足されて消える。id は任意の文字列を許す。
     const terminals = [
       term('a', square(0, 0, 10)),
       term('b\u0000c', square(5, 0, 10)),

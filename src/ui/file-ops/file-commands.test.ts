@@ -59,7 +59,7 @@ afterEach(() => {
 });
 
 const CAL = getCalendar('gregorian');
-/** 成功の結末（保存できた先つき）。ほとんどのテストはここを既定にする。 */
+/** 成功時の結果（保存先つき）。ほとんどのテストはこれを既定にする。 */
 const SAVED: SaveOutcome = { kind: SAVE_OUTCOME.Saved, path: '/tmp/x.gimoza' };
 const FAKE_PROJECT = { histories: [], settings: {}, baseMap: {} } as unknown as DomainProject;
 const CLEAN_REPORT: ConsistencyReport = { ok: true, inconsistencies: [] };
@@ -321,7 +321,7 @@ describe('newProjectCommand / quitGuard (FR-107 / FR-03)', () => {
   });
 
   it('quit guard: dirty + 保存 + save success → may close', async () => {
-    // 保存が書けたら未保存の印は下りる（確認は保存のあとで印を見直す。B202 (a)）。
+    // 保存を書き終えたら未保存の印は外れる（確認は保存のあとで印を見直す。B202 (a)）。
     let dirty = true;
     const ok = await quitGuard(
       makePorts({
@@ -339,7 +339,7 @@ describe('newProjectCommand / quitGuard (FR-107 / FR-03)', () => {
     expect(ok).toBe(true);
   });
 
-  // B35 の残り: 終了の確認も下書き（描きかけ・右の欄・一覧の打ちかけ）を数える。
+  // B35 の残り: 終了の確認でも、下書き（描きかけ・右の欄・一覧の入力途中）を対象に含める。
   const snapshotWith = (over: Partial<{ drawing: object | null; propertyDraft: object | null; ledgerDraft: object | null; settingsDraft: object | null; pausedChange: object | null; calculatingEdit: object | null }> = {}) => () => ({
     drawing: null,
     drawingFields: null,
@@ -480,8 +480,8 @@ describe('newProjectCommand / quitGuard (FR-107 / FR-03)', () => {
     expect(notify).toHaveBeenCalledOnce();
   });
 
-  // OS のウィンドウでフォーカスを失うと一覧の入力途中の内容が
-  // 消える。確認で答えた入力途中の内容が消えただけなら「変わった」とは数えない。
+  // OS のウィンドウでフォーカスを失うと一覧の入力途中の内容が消える。確認で答えた入力途中の内容が
+  // 消えただけなら「変わった」とはみなさない。
   it('open: 確認のあと一覧の打ちかけが消えても開く', async () => {
     let ledgerDraft: object | null = {};
     const reflectProject = vi.fn();

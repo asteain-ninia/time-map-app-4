@@ -47,7 +47,7 @@ type Shell = 'empty' | 'plain' | 'domain' | 'domain-only' | 'apart';
 
 const withDomain = (shell: Shell): boolean => shell === 'domain' || shell === 'domain-only';
 
-/** 国 N と、`year` 年から N の下にいる b。前からどの年にも存在しない国 O と、離れた面 w も置く。 */
+/** 国 N と、`year` 年から N に属する b。前からどの年にも存在しない国 O と、離れた面 w も置く。 */
 function world(shell: Shell, year: number, near: Tile, others: readonly History[]): DomainProject {
   const b = shell === 'apart' ? leafTile('b', -60, -40, 2, 2) : near;
   const inN: Feature = { ...b.feature, parentId: fid('N') };
@@ -381,7 +381,7 @@ describe('重なりの解決で、国 N の最後の下位領域 b が消える'
         ? '下位領域 1 件を移動しました。' : `${operation}を実行しました。`), statusOf(app)).toBe(true);
       expect(statusOf(app)).toContain(whole('国 N', withDomain(shell)));
       expect(statusOf(app).split('国 N')).toHaveLength(2);
-      // 前からどの年にも存在しない国・関わりの無い面には触らない。N の直轄領の、存在しない年の記録は一緒に消える。
+      // 前からどの年にも存在しない国や無関係な面は変更しない。N の直轄領の、存在しない年の記録は一緒に消える。
       expect(never(after)).toEqual(never(before).filter((id) => id !== 'd'));
       expect(statusOf(app)).not.toContain('国 O');
       for (const id of ['O', 'w']) expect(recordOf(after, id)).toBe(recordOf(before, id));
@@ -469,7 +469,8 @@ describe('重なりの無い確定で、国 N が最後の下位領域 b を失�
       expect(never(after)).toEqual(never(before).filter((id) => id !== 'd'));
       for (const id of ['O', 'w']) expect(recordOf(after, id)).toBe(recordOf(before, id));
       expect(recordOf(after, 'd')).toBeUndefined();
-      // 所属変更・合体（結合）は自分でも片付けている。確定した記録にもう一度当てても変わらない。
+      // 所属変更・合体（結合）の処理自体も後処理を行っている。確定した記録にもう一度適用しても
+      // 変わらない。
       expect(settleVacatedAggregates(before.histories, after.histories, CAL)).toBe(after.histories);
       expect(checkConsistency(after, CAL).inconsistencies.length).toBeLessThanOrEqual(broken);
       await undoRedo(app, before);

@@ -168,7 +168,7 @@ function cellSnapshot(i: number, j: number, k: number, step: CellStep): AnchorSn
   return createAnchorSnapshot([feature], createVertexStore([...territory, ...(hole ?? [])]));
 }
 
-/** 年ごとのスナップショット (null は無い年、'keep' は前の錨を続ける) から履歴を作る。 */
+/** 年ごとのスナップショット (null は存在しない年、'keep' は前の歴史の錨を引き継ぐ) から履歴を作る。 */
 function historyOf(
   featureId: string,
   perYear: readonly (AnchorSnapshot | null | 'keep')[],

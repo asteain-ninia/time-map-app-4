@@ -62,7 +62,7 @@ describe('多数の頂点が同じ年に動く境', () => {
       const result = binding.startProcess(proposal);
       if (result.status !== PROCESS_STATUS.Committed) throw new Error(result.status);
       expect([shared(result.state, 100), shared(result.state, 200)]).toEqual([n, 0]);
-      // 試し当てと確定で最大 3 回。まとめた呼び出しの中でも、A を 200 年で分けるのは毎回 1 回だけ。
+      // 仮適用と確定で最大 3 回。まとめた呼び出しの中でも、A を 200 年で分けるのは毎回 1 回だけ。
       const cuts = splitMany.mock.calls.filter(([, id]) => id === F('A')).map(([, , times]) => times.map((t) => t.year));
       expect(cuts.length).toBeGreaterThan(0);
       expect(cuts.length).toBeLessThanOrEqual(3);

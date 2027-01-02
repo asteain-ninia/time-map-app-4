@@ -115,7 +115,7 @@ const renamed = (root: DomainRoot, id: string, name: string, from = 0): DomainRo
   })),
 });
 
-/** 四角の国。名前は番号と違うものにする（番号と同じ名前は「名前が無い」と読まれる）。 */
+/** 四角の国。名前は番号と違うものにする（番号と同じ名前は「名前が無い」と扱われる）。 */
 const country = (id: string, x: number) => box(id, x, 10, 0, '', `${id}国`);
 const CUT: readonly LonLat[] = [[5, -5], [5, 15]];
 const land = (...drawn: ReturnType<typeof country>[]): DomainRoot =>

@@ -78,11 +78,11 @@ function changePaths(a:unknown,b:unknown,key=''):string[]{
 async function editingAt(app:AppBench,year:number):Promise<void>{
   if(app.store.getState().mode===EDIT_MODE.View)await app.click('mode-view');
   expect(app.store.getState().mode).toBe(EDIT_MODE.Edit);
-  // 実際の確定用の道具を選んでから操作。取り残した下書きは黙って先に進めない。
+  // 実際の確定用ツールを選んでから操作する。残った下書きを無視して先に進めない。
   if(app.text('app-active-tool')!=='edit.select')await app.click('tool-edit.select');
   await app.moveTo(year);
 }
-/** 前の手で選択した地物を最初の対象にせず（B590）、地図で対象を押すところから始める。 */
+/** 直前の操作で選択した地物を最初の対象にせず（B590）、地図で対象を押すところから始める。 */
 async function clearSelection(app:AppBench):Promise<void>{
   act(()=>app.store.getState().setActiveFeature(null));await app.flush();
 }
@@ -122,7 +122,8 @@ async function resolveConflictRound(app:AppBench,before:Root,pick:number):Promis
   const current=screen.getByTestId('conflict-dialog');
   const keys=options.map(el=>el.dataset.testid).join('|');
   await confirm(app,'conflict-apply');
-  // 解決中に別の年の重なりが見つかると次の板が出る。閉じた一瞬だけで確定とは数えない。
+  // 解決中に別の年の重なりが見つかると次のダイアログが出る。一時的に閉じただけで
+  // 確定とはみなさない。
   await waitFor(()=>{
     const modal=screen.queryByTestId('conflict-dialog'),next=policies();
     expect(root(app)!==before||modal===null||modal!==current||next.map(el=>el.dataset.testid).join('|')!==keys||
@@ -234,7 +235,7 @@ async function operation(app:AppBench,op:Op,step:number):Promise<OpResult>{
     await openDetails(app,'anchor-interval-'+anchor,'anchor-interval-summary-'+anchor);
     await app.click('anchor-interval-end-'+anchor+'-clear');
     await confirm(app,'save-button');
-    // OC の後の錨を先に消した／形を写した場合は、延ばしても重ならないことがある。
+    // OC の後の歴史の錨を先に消した／形を写した場合は、延ばしても重ならないことがある。
     await waitFor(()=>expect(app.has('conflict-dialog')||root(app)!==before).toBe(true));
   }else{
     const id=op.variant?.startsWith('oc')?'OC':op.variant?.startsWith('p')?'P':'T';
@@ -304,7 +305,7 @@ async function operation(app:AppBench,op:Op,step:number):Promise<OpResult>{
     rounds++;
   }
   if(rounds===0)verify?.();
-  // 「overlap」の手順でも実際の板が出なかった場合は存続期間編集として数える。
+  // 「overlap」の手順でも実際のダイアログが出なかった場合は存続期間編集として数える。
   return {kind:op.kind==='overlap'&&rounds===0?'interval':op.kind,rounds};
 }
 
@@ -368,7 +369,7 @@ async function runSequence(seed:number,ops:readonly Op[],direct=false,resident=f
         if(accepted!==false&&'noop' in accepted){noops++;noopRounds+=accepted.rounds;}
         else{declines++;if(accepted!==false)refusals.push(accepted.refusal);}
         expect(recorded(root(app))).toEqual(before);
-        // 明示的な拒否・無変更は手数として数えない。残した道具を次の手に持ち越さない。
+        // 明示的な拒否・無変更は操作回数として数えない。残っているツールを次の操作に持ち越さない。
         await app.key('Escape',{code:'Escape'});await app.key('Escape',{code:'Escape'});
         if(app.has('knife-draft-discard-yes'))await app.click('knife-draft-discard-yes');
         await app.click('tool-edit.select');
@@ -489,7 +490,7 @@ if(process.env.GIMOZA_Q102_EXPLORE==='1'){
   it.each(Array.from({length:24},(_,i)=>10240+i).filter(seed=>seed!==10256&&seed!==10258))('追加の探索 %s',async(seed)=>{
     const result=await runSequence(seed,extendedOperations(seed),seed%2===0,false,seed%3===0);
     console.log('Q102 extended result',seed,result);
-    // 断られた操作まで「確定10回」と数えない。少なくとも5回の確定を見た列だけを採用する。
+    // 断られた操作まで「確定10回」と数えない。少なくとも5回確定した操作列だけを採用する。
     expect(result.done.length).toBeGreaterThanOrEqual(5);
   });
 }

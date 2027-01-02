@@ -56,7 +56,7 @@ import { childIdsIn } from '../../domain/hierarchy/fixtures-existence';
 const calendar = getCalendar('gregorian');
 const Y = timePointYear;
 
-/** 国 R の省 1〜3 が 1949 年に全部 P の下へ移った後も、R の記録が続いている形。P にはもとからの省 PA が居る。 */
+/** 国 R の省 1〜3 が 1949 年に全部 P の下へ移った後も、R の記録が続いている状態。P にはもとからの省 PA がある。 */
 function republic(): DomainProject {
   const s = (n: number, parent: string) => leafTile(`S${String(n)}`, n * 10, 0, 10, 10, parent);
   const pa = leafTile('PA', 0, 20, 10, 10, 'P');
@@ -140,7 +140,7 @@ function at(root: DomainProject, year: number, id: string): Feature | undefined 
 }
 
 /**
- * データ整合性チェック（年ごと・年をまたぐ所属）と、保存の前の確認が言うこと。
+ * データ整合性チェック（年ごと・年をまたぐ所属）と、保存前の確認で出る指摘。
  */
 function said(root: DomainProject): string[] {
   const line = (i: { detail?: string; featureIds: readonly unknown[]; atTime?: { year: number } }): string =>
@@ -230,7 +230,7 @@ describe('所属変更: その年に存在しない集約地物を行き先に�
       [1900, 1949],
       [1955, null],
     ]);
-    // データ整合性チェック・保存の前の確認の指摘は増えず、保存して開き直しても同じ。
+    // データ整合性チェック・保存前の確認の指摘は増えず、保存して開き直しても同じ。
     expectNoNewComplaints(root, next);
   });
 
@@ -343,7 +343,8 @@ describe('所属変更: その年に存在しない集約地物を行き先に�
   });
 
   it('行き先の上の存在する上位領域の記録は変わらない（子の並びの写しの順が、記録のままになる）', () => {
-    // P（存在）＞ R（存在しない）・S。R の系列は S より前に並ぶ。最上位の L を、P の錨の年でない 1950 年に R へ移す。
+    // P（存在）＞ R（存在しない）・S。R の系列は S より前に並ぶ。最上位の L を、P の歴史の錨の年でない 1950 年に R へ
+    // 移す。
     const s = leafTile('S', 0, 0, 10, 10, 'P');
     const l = leafTile('L', 20, 0, 10, 10);
     const root = project([
@@ -369,7 +370,7 @@ describe('所属変更: その年に存在しない集約地物を行き先に�
   });
 
   it('選んでいない存在しない集約地物の記録は、確定で変わらない', () => {
-    // R のほかに、下位領域の無い集約地物 Q が居る。省 3 を R へ移しても、Q の記録はそのまま。
+    // R のほかに、下位領域の無い集約地物 Q がある。省 3 を R へ移しても、Q の記録はそのまま。
     const base = republic();
     const root = project([...base.histories, histOfSingles('Q', [[1900, aggregate('Q'), []]])]);
     const qBefore = root.histories.find((h) => h.featureId === fid('Q'));

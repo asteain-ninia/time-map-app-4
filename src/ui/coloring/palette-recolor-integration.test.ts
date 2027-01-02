@@ -142,7 +142,8 @@ function makeFunnel(initialDomain: DomainProject) {
     store.getState().applyCommandResult(step.history.state, step.result, undefined);
     return true;
   };
-  // App の設定の板の［保存］と同じ: 店のプロジェクト設定の下書きにパレットを書いて命令にする。
+  // App の設定パネルの［保存］と同じ: ストアのプロジェクト設定の下書きにパレットを書いて
+  // 命令にする。
   const commitPalette = (palette: PaletteSelection): boolean =>
     commitCommand(
       createProjectSettingsChangeCommand(
@@ -189,7 +190,7 @@ describe('palette change → immediate auto-recolor as ONE undo unit (ユーザ�
   it('a SINGLE undo reverts BOTH the palette and the recoloured fill; redo re-applies both', () => {
     clearLiveLookupCache();
     const { store, commitPalette, undo, redo } = makeFunnel(rootWithLeaf(true));
-    // 開いた直後の中身を、保存済みの中身として覚えさせる（未保存の印の行き来を見るため）。
+    // 開いた直後の中身を、保存済みの中身として記録する（未保存の印の変化を確認するため）。
     store.getState().reflectLoadedProject(store.getState().domain, {
       projectSettings: store.getState().projectSettings,
     });

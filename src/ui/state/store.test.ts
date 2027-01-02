@@ -1,4 +1,5 @@
-// 存在の判定は偽物を注入する。再実装していないことの確認（受け入れ基準 3 / 5、単一の真実源）。
+// 存在の判定にはテスト用の実装を注入する。再実装していないことを確認する（受け入れ基準 3 / 5、
+// 単一の情報源）。
 
 import { describe, expect, it, vi } from 'vitest';
 
@@ -219,8 +220,8 @@ describe('受け入れ基準 2: domain bridge via subscribe', () => {
     expect([...vs.vertexIds]).toEqual([v('nv1'), v('nv2')]);
   });
 
-  // 頂点削除が残る形では結果は地物だけを survived と報告し、消えた頂点 id は
-  // result.deleted に入らない。だから見直しでは外せず、明示の空選択で外す必要がある。
+  // 頂点削除後も地物が残る場合、結果は地物だけを survived とし、消えた頂点 id は result.deleted に
+  // 入らない。そのため再確認では外せず、明示的に選択を空にして外す必要がある。
   it('a survive vertex-delete leaves a ghost vertex id that the explicit clear must drop (HOLE-1)', () => {
     const store = makeStore(undefined, {
       activeFeature: f('A'),
@@ -292,7 +293,7 @@ describe('受け入れ基準 2: domain bridge via subscribe', () => {
   });
 
   it('PRESERVES a promoted next-target that DOES exist at the current time (add/split/merge/reparent正常コミット)', () => {
-    // 通常の確定で昇格した対象がその年に在るなら、年の見直しで落としてはいけない。
+    // 通常の確定で昇格した対象がその年に存在するなら、年ごとの再確認で外してはいけない。
     const existence = resolverWith(new Set(['M']), new Set(['nv1', 'nv2']));
     const store = makeStore(existence, { ...VERTEX_TOOL, activeFeature: null });
     const result = createCommandResult({
@@ -464,8 +465,8 @@ describe('受け入れ基準 4: settings boundary + immediate reflection', () =>
     });
   });
 
-  // 競合の案内の表示・非表示は画面の好みなので、未保存の印を付けも消しもしない。付けると、
-  // 案内を消しただけで終了のときに未保存の警告が出る。
+  // 競合の案内の表示・非表示は表示上の設定なので、未保存の印を付けも消しもしない。付けると、案内を
+  // 消しただけで終了時に未保存の警告が出る。
   it('toggling showConflictGuide leaves a pre-existing dirty flag unchanged', () => {
     const store = makeStore();
     store.getState().updateProjectSetting('gridSpacingDeg', 5);
@@ -495,8 +496,8 @@ describe('受け入れ基準 4: settings boundary + immediate reflection', () =>
     expect(store.getState().projectDirty).toBe(false);
   });
 
-  // 取り消し・やり直しでは未保存の印を保存済みの基準と比べ直す。確定と同じく常に
-  // 立てると、保存した状態へ戻っても未保存の警告が残る。
+  // 取り消し・やり直しでは、現在の状態と保存済みの基準を比べ直して未保存の印を更新する。確定と
+  // 同じく常に未保存にすると、保存した状態へ戻っても未保存の警告が残る。
   describe('undo/redo dirty recomputation against the saved baseline (bughunt)', () => {
     // tag の値で比べるので、参照が新しくても保存済みと等しいと分かる。
     function dirtyStore() {
@@ -636,10 +637,9 @@ describe('受け入れ基準 4: settings boundary + immediate reflection', () =>
     });
   });
 
-  // 底図の画像そのものはドメインの外にあり、ドメインは source/meta だけを持つ。
-  // 既存プロジェクトの差し替えでは source/meta が変わらないため、ドメインの比較では
-  // 画像の差し替えが見えない。別に持つ印を、保存と読み込み・新規で消し、
-  // 取り消し・やり直しでは消さず、未保存の判定に加える。
+  // 底図の画像そのものはドメインの外にあり、ドメインは source/meta だけを持つ。既存プロジェクトの
+  // 差し替えでは source/meta が変わらないため、ドメインの比較では画像の差し替えを検出できない。別に
+  // 持つ印を、保存・読み込み・新規作成で消し、取り消し・やり直しでは消さず、未保存の判定に加える。
   describe('byte-only base-map replace dirty tracking (F2 review 点4)', () => {
     // 差し替えでも tag は同じなので、ドメインの比較では見えない。
     function replaceStore() {
@@ -818,7 +818,7 @@ describe('受け入れ基準 4: settings boundary + immediate reflection', () =>
       },
     });
     store.getState().setCurrentTime(timePointYear(80), TIME_CHANGE_SOURCE.NumericJump);
-    // 設定が無くても、保たれた設定から範囲を導き、時間はその始まりへ戻る（B62）。
+    // 設定が無くても、保持している設定から範囲を導き、年はその開始年へ戻る（B62）。
     store.getState().reflectLoadedProject({ tag: 'd0' }, {});
     const s = store.getState();
     expect(s.timelineMin).toEqual(timePointYear(0));
@@ -981,7 +981,8 @@ describe('受け入れ基準 4: settings boundary + immediate reflection', () =>
     expect(s.currentTime).toEqual(timePointYear(9000));
   });
 
-  // 範囲が逆転する書き込みは、丸めずに断る（timelineMinYear を上げて逆転する側は、次の検査が見る）。
+  // 範囲が逆転する書き込みは、丸めずに拒否する（timelineMinYear を上げて逆転するケースは、次の
+  // テストで確認する）。
   it('updateProjectSetting rejects lowering timelineMaxYear below the current min (finding)', () => {
     const store = makeStore();
     store.getState().updateProjectSetting('timelineMinYear', 200);
@@ -1107,9 +1108,9 @@ describe('mode/tool switch discards transient selection (教訓 5.2)', () => {
     expect(store.getState().activeFeature).toBe(f('A'));
   });
 
-  // 道具を替えても選択を残す（B28）。全消しにすると、一覧で選んでからナイフを構えた
-  // 瞬間に選び直しになる（実測 2.65 秒／回）。教訓 5.2 が捨てるのは一時的な UI 状態で、
-  // 選択は作業文脈である（設計書 §D.7）。
+  // 道具を替えても選択を残す（B28）。全消しにすると、一覧で選んでからナイフを選んだ瞬間に選び
+  // 直しになる（実測 2.65 秒／回）。教訓 5.2 で捨てるのは一時的な UI 状態で、選択は作業文脈である
+  // （設計書 §D.7）。
   it('道具を持ち替えても地物の選択は残る（B28 の解消）', () => {
     const store = makeStore(undefined, {
       // **鍵は開けておく**。ストアの既定は「読むだけ」で、そのあいだは
@@ -1343,8 +1344,8 @@ describe('display control — independent axis (FR-42 非干渉, U34)', () => {
     expect(dc.focus.originId).toBeNull();
   });
 
-  // 表示の入力が変わると選択頂点の所有者が引けなくなり、素性欄が特定できないと言う。
-  // ストアは注入された表示所有者の問い合わせで見直す（教訓 5.5/5.6、単一真実源）。
+  // 表示の入力が変わると選択頂点の所有者を引けなくなり、素性欄で特定できない状態になる。ストアは
+  // 注入された表示所有者の問い合わせで再確認する（教訓 5.5/5.6、単一の情報源）。
 
   /**
    * A display-owner port over a fixed vid→owner map, with `hidden` features treated
@@ -1501,7 +1502,7 @@ describe('display control — independent axis (FR-42 非干渉, U34)', () => {
     expect(store.getState().selection.vertexIds.size).toBe(1);
   });
 
-  // 偽物は年と現在のドメインで答えを変え、変更後の入力が渡ることを見る。
+  // テスト用の実装は年と現在のドメインによって返す値を変え、変更後の入力が渡ることを確認する。
 
   it('[Codex HIGH] setCurrentTime re-validates against the display owners at the NEW time', () => {
     const t1 = timePointYear(10);
@@ -1588,7 +1589,7 @@ describe('display control — independent axis (FR-42 非干渉, U34)', () => {
     expect(store.getState().selection.vertexIds.size).toBe(0);
   });
 
-  // 表示のメモと再描画は displayControl の参照で判定する。同じ深さの書き込みで新しい
+  // 表示のメモ化と再描画は displayControl の参照で判定する。同じ深さの書き込みで新しい
   // オブジェクトを作ると、変わっていないのに表示の計算と再描画が走る。
   it('no-op display-control writes preserve the displayControl reference (identity stability)', () => {
     const store = makeStore();
@@ -1628,8 +1629,8 @@ describe('display control — independent axis (FR-42 非干渉, U34)', () => {
     expect(store.getState().displayControl).toBe(ref);
   });
 
-  // 焦点が既に消えている読み込みでは displayControl の参照を保つ。無条件に作り直すと、
-  // 深さも形も変わっていないのに表示のメモが外れて再計算と再描画が走る。
+  // 焦点が既に消えている読み込みでは displayControl の参照を保つ。無条件に作り直すと、深さも形も
+  // 変わっていないのに表示のメモ化が無効になり、再計算と再描画が走る。
   it('reflectLoadedProject preserves the displayControl reference when focus is already cleared (bughunt3 identity)', () => {
     const store = makeStore();
     store.getState().setGlobalDepth(2);
@@ -1703,14 +1704,13 @@ describe('display control — independent axis (FR-42 非干渉, U34)', () => {
   });
 });
 
-// A5: activeTool を書く場所で mode を書き忘れると、左クリックの行き先だけ追加のまま
-// 受け手が居なくなる。操作ごとではなく不変条件で見る。操作の表は全キーを並べ、
-// ストアの関数と集合として一致することを検査する（足し忘れで落ちる）。
+// A5: activeTool を書く場所で mode を書き忘れると、左クリックの行き先だけ追加のまま受け
+// 手がいなくなる。操作ごとではなく不変条件で確認する。操作の表は全キーを並べ、ストアの関数と
+// 集合として一致することを検査する（追加漏れがあると失敗する）。
 
 /**
- * 不変条件（設計書 §D.1）。導出式そのままだと読むだけの側が素通りするので、
- * 読むだけなら道具が外れていることと、それ以外では mode が道具からの導出と
- * 一致することの2節に分ける。
+ * 不変条件（設計書 §D.1）。導出式そのままだと読むだけの側が素通りするので、読むだけなら道具が
+ * 外れていることと、それ以外では mode が道具からの導出と一致することの2点に分ける。
  */
 function expectToolModeInvariant(
   state: { readonly mode: EditMode; readonly activeTool: ToolId | null },
@@ -2104,8 +2104,8 @@ describe('A5 scenario: 鍵と道具の組み合わせ（引数に意味がある
   });
 
   it('setMode: 鍵の開け閉め（読むだけ ⇄ 編集）では式が成り立つ', () => {
-    // 画面から setMode を呼ぶのは鍵1個で、渡す値は読むだけ／編集の2値だけ。
-    // 追加を渡す経路は次の検査が見る。
+    // 画面から setMode を呼ぶのは鍵1個で、渡す値は読むだけ／編集の2値だけ。追加を渡す経路は次の
+    // 検査で確認する。
     for (const start of START_STATES) {
       for (const mode of [EDIT_MODE.View, EDIT_MODE.Edit] as const) {
         const store = makeStore(undefined, start.initial);
@@ -2116,8 +2116,8 @@ describe('A5 scenario: 鍵と道具の組み合わせ（引数に意味がある
   });
 
   it('setMode(追加) も不変条件を保つ ―― 道具の欄を書く場所は 1 本の関数を通す', () => {
-    // 追加を渡す呼び出しが無くても、導出を通さないと「内部は追加・道具は無し」が作れる。
-    // 道具を外す入口では必ず編集へ落ちる。
+    // 追加を渡す呼び出しが無くても、導出を通さないと「内部は追加・道具は無し」の状態を作れる。
+    // 道具を外す入口では必ず編集へ戻る。
     const store = makeStore(undefined, { mode: EDIT_MODE.Edit });
     store.getState().setMode(EDIT_MODE.Add);
     expect(store.getState().mode).toBe(EDIT_MODE.Edit);
@@ -2144,8 +2144,8 @@ describe('A5 scenario: 鍵と道具の組み合わせ（引数に意味がある
 
 describe('A5 結合: 面の道具 → 測量 ON → 測量 OFF で、地図クリックが選択に戻る', () => {
   it('測量を入り切りしたあと mode は編集で、地図クリックの行き先は選ぶになる', () => {
-    // ストアの値だけでなく、その値で地図の押下がどこへ行くかまで見る。
-    // 行き先まで通さないと、受け手が居ない形の再発を検出できない。
+    // ストアの値だけでなく、その値で地図を押したときの処理の行き先まで確認する。行き先まで通して
+    // 確認しないと、受け手がない状態の再発を検出できない。
     const store = makeStore(undefined, { mode: EDIT_MODE.Edit });
     store.getState().setActiveTool(TOOL_ID.AddArea);
     expect(store.getState().mode).toBe(EDIT_MODE.Add);
@@ -2165,9 +2165,9 @@ describe('A5 結合: 面の道具 → 測量 ON → 測量 OFF で、地図ク�
   });
 });
 
-// A7: 直前が頂点の道具だったかで捨てる形にすると、見えない頂点選択が残り、
-// Delete でその頂点が消える（掴めるのは「頂点」だけ、所有者の裁定）。
-// ハンドルを出す条件と選択を残す条件は同じ述語にする。
+// A7: 直前が頂点の道具だったかどうかで捨てる形にすると、見えない頂点選択が残り、Delete でその頂点が
+// 消える（掴めるのは「頂点」だけ、所有者の裁定）。ハンドルを出す条件と選択を残す条件は同じ
+// 述語にする。
 
 describe('A7: 頂点の選択が落ちるのは「掴める道具から出るとき」だけ', () => {
   /** 頂点を 1 つ掴んだ状態のストア（開始の道具を指定できる）。 */

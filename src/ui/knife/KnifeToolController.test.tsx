@@ -1,6 +1,6 @@
-// 層をまたぐ検査（受け入れ基準 1 / 5 / 8）: 実物の KnifeToolController を 1 つの
-// セッションストアで載せ、UI から全工程を駆動する。ドメイン単体は src/domain/knife で見る。
-// jsdom で描画変換と描画先を差し替え、決定的にする（教訓 5.2 / 5.7）。
+// 層をまたぐ検査（受け入れ基準 1 / 5 / 8）: 実物の KnifeToolController を 1 つのセッションストアで
+// 動かし、UI から全工程を実行する。ドメイン単体は src/domain/knife で確認する。jsdom で描画変換と
+// 描画先を差し替え、結果を決定的にする（教訓 5.2 / 5.7）。
 
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi, type Mock } from 'vitest';
@@ -133,7 +133,7 @@ interface Harness {
   readonly drawSink: KnifeDrawSink & { batches: number[] };
   /** 帯（オプションバー）―― 確定欄・次の一手・対象欄はここに出る（設計書 §C.4）。 */
   readonly optionBar: OptionBarStore;
-  /** 右パネルへの橋 ―― 非継承側の素性入力はここを通って「新規の姿」になる。 */
+  /** 右パネルへの中継 ―― 非継承側の素性入力はここを通って「新規の姿」になる。 */
   readonly addDraft: AddDraftStore;
   readonly unmount: () => void;
 }
@@ -183,7 +183,8 @@ function mountKnife(
   const featureAtPoint: FeatureAtPoint = (p) =>
     p.lon >= 0 && p.lon <= 10 && p.lat >= 0 && p.lat <= 10 ? TARGET_ID : null;
 
-  // 確定欄はオプションバーに出るので、帯を一緒に載せないと［分断線を確定］が DOM に現れない。
+  // 確定欄はオプションバーに出るので、オプションバーを一緒に配置しないと［分断線を確定］が DOM に
+  // 現れない。
   const optionBar = new OptionBarStore();
   // 非継承側の素性は右パネルで受ける（設計書 §B.5 台帳 #9 / §C.2 27）ので AddDraftForm も載せる。
   // 載せないと、実機には無い「入力の口が無い局面」を固定してしまう。
@@ -563,9 +564,9 @@ describe('KnifeToolController — inheritor modal + save → U13 (受け入れ�
   });
 });
 
-// 非継承側の素性は右パネルで受ける（設計書 §B.5 台帳 #9 / §C.2 27）。地図中央に出すと
-// 切り口の上に重なる。jsdom はレイアウトを計算しない（開発ガイド §5.49）ため、覆いの外に
-// あるかで見る。実際に覆っていないことは E2E（e2e/inc5-shell.spec.ts）が実寸で見る。
+// 非継承側の素性は右パネルで受ける（設計書 §B.5 台帳 #9 / §C.2 27）。地図中央に出すと切り口の上に
+// 重なる。jsdom はレイアウトを計算しない（開発ガイド §5.49）ため、覆いの外にあるかで確認する。
+// 実際に覆っていないことは E2E（e2e/inc5-shell.spec.ts）で実寸により確認する。
 describe('KnifeToolController — 非継承側の素性は右パネルで受ける (司令塔の決定 (5))', () => {
   function enterProperties(h: Harness): void {
     activateKnife(h.store);
@@ -605,7 +606,7 @@ describe('KnifeToolController — 非継承側の素性は右パネルで受け�
     const h = mountKnife();
     enterProperties(h);
 
-    // 保存は右パネルの［保存］が担当するので、帯に同じ働きの［確定］を置かない。
+    // 保存は右パネルの［保存］で行うので、オプションバーに同じ働きの［確定］を置かない。
     expect(screen.getByTestId('knife-cancel')).toBeInTheDocument();
     expect(screen.queryByTestId('knife-confirm-cut')).not.toBeInTheDocument();
     // **わざと壊すなら**: nextStep の局面分岐を外すと、行き先を言わない案内文に戻り赤くなる。
@@ -636,7 +637,7 @@ describe('KnifeToolController — 非継承側の素性は右パネルで受け�
   });
 });
 
-// 設計書 §D.2: 確定しても道具は保ち、次の対象待ちへ戻る。続けて分けるときに
+// 設計書 §D.2: 確定してもツールは選択されたままにし、次の対象待ちへ戻る。続けて分割するときに
 // ツールを選び直さなくてよいようにするため。
 
 describe('KnifeToolController — 確定したあとも道具を持ったまま (増分 5 の手直し B2)', () => {
@@ -667,8 +668,8 @@ describe('KnifeToolController — 確定したあとも道具を持ったまま 
   });
 
   it('確定直後は道具が鍵盤を持っていない（＝ Ctrl+Z が大域の履歴へ届く）', async () => {
-    // 設計書 §D.4: 確定直後は focusOwner が map に戻る。道具が下書きありと報告し続けると
-    // 大域の割り振りが解除されたままになり、直後の Ctrl+Z が無反応になる。
+    // 設計書 §D.4: 確定直後は focusOwner が map に戻る。ツールが下書きありと報告し続けると大域の
+    // 割り振りが解除されたままになり、直後の Ctrl+Z が無反応になる。
     const drawing: boolean[] = [];
     const h = mountKnife(committed, targetLeaf(), (v) => drawing.push(v));
     activateKnife(h.store);
@@ -799,7 +800,7 @@ describe('KnifeToolController — 断りと対象欄はオプションバーが�
   it('対象欄は道具が自分で押し込む ―― 掴む前は空、掴んだら名前と「手順 n/4」が出る', () => {
     const h = mountKnife();
     activateKnife(h.store);
-    // まだ対象を押していないので空。一覧で選んだ名前を出すと、掴んだように見える。
+    // まだ対象を押していないので空。一覧で選んだ名前を出すと、対象を選択したように見える。
     expect(h.optionBar.get().target).toEqual({ stage: KNIFE_STRINGS.stage(1), name: null });
 
     clickInput(5, 5);
@@ -998,7 +999,8 @@ describe('KnifeToolController — 一時状態全経路破棄 (受け入れ基�
     h.unmount();
   });
 
-  // 消してよいのは道具が自分で昇格させた対象だけ。道具の外で選んだ地物は階段で消えない。
+  // 解除してよいのは、ツールが自分で選択対象にした地物だけ。ツールの外で選んだ地物は、キャンセルの
+  // 各段階では解除されない。
   it('道具が掴んでいない選択は、階段の 1 段目・2 段目で消えない', () => {
     const h = mountKnife();
     activateKnife(h.store);
@@ -1010,7 +1012,8 @@ describe('KnifeToolController — 一時状態全経路破棄 (受け入れ基�
     act(() => fireEvent.keyDown(window, { key: 'Escape' })); // 1 段目
     expect(h.store.getState().activeFeature).toBe(OTHER);
     act(() => fireEvent.keyDown(window, { key: 'Escape' })); // 2 段目
-    // 昇格させた id と一致しないので触らない。消すと選び直した地物まで消える。
+    // ツールが選択状態にした id と一致しないので触らない。解除すると、選び直した地物の選択まで
+    // 外れる。
     expect(h.store.getState().activeFeature).toBe(OTHER);
     h.unmount();
   });
@@ -1058,9 +1061,9 @@ describe('KnifeToolController — キャンセルはツール選択も解除し�
     h.unmount();
   });
 
-  // 競合モーダルが開いている間はモーダルが Escape の持ち主。道具側の受け口が生きていると
-  // 開いたままのモーダルの下で setActiveTool(null) が走り、閉じた後の reArmActiveTool が
-  // activeTool === null を読んで道具が戻らなくなる。
+  // 競合モーダルが開いている間は、モーダル側が Escape を受け持つ。ツール側のキー処理が
+  // 有効なままだと、開いたモーダルの背後で setActiveTool(null) が実行され、モーダルを閉じた後の
+  // reArmActiveTool が activeTool === null を読んでツールが戻らなくなる。
   it('ConflictPaused 中の Escape はツールを解除しない (競合モーダルが Esc の持ち主)', () => {
     const h = mountKnife(conflictsPending);
     activateKnife(h.store);
@@ -1072,8 +1075,8 @@ describe('KnifeToolController — キャンセルはツール選択も解除し�
     fireEvent.click(screen.getByTestId('add-save'));
     expect(screen.getByTestId('knife-conflict-paused')).toBeInTheDocument();
 
-    // 非継承側フォームが残り自動焦点の入力欄があるため、編集できない要素から打つ。
-    // そうしないと焦点の番人に引っかかり、受け口そのものが見えなくなる。
+    // 非継承側フォームが残って自動フォーカスの入力欄があるため、編集できない要素からキーを送る。
+    // そうしないとフォーカス判定に引っかかり、キー処理そのものの動作を確認できなくなる。
     (document.activeElement as HTMLElement | null)?.blur();
     act(() => {
       fireEvent.keyDown(document.body, { key: 'Escape' });
@@ -1084,9 +1087,9 @@ describe('KnifeToolController — キャンセルはツール選択も解除し�
   });
 });
 
-// 道具自身の keydown 受け口（Escape / Ctrl+Z）は、大域と同じ焦点の番人を守る（教訓 5.13）。
-// 文字の欄に焦点がある間の打鍵は文字を編集するもので、分断線の取り消しや
-// キャンセルにしてはいけない。
+// ツール自身の keydown ハンドラー（Escape / Ctrl+Z）は、グローバルと同じフォーカス判定に従う（教訓
+// 5.13）。文字の入力欄にフォーカスがある間のキー入力は文字編集のためのものなので、分断線の取り
+// 消しやキャンセルとして扱ってはいけない。
 describe('KnifeToolController — バグハント第11波 (#3/#6): focus guard on the keydown listener', () => {
   function focusedInput(type = 'text'): HTMLInputElement {
     const input = document.createElement('input');
@@ -1152,8 +1155,8 @@ describe('KnifeToolController — バグハント第11波 (#3/#6): focus guard o
     button.focus();
     act(() => fireEvent.keyDown(button, { key: 'z', ctrlKey: true }));
     expect(screen.getByTestId('knife-cut-count').textContent).toBe('1');
-    // Escape は最初の段階として、残りの点列を一括で破棄する（道具は終了しない。
-    // 設計書 §D.4.1「1 つずつ戻すのは Ctrl+Z、まとめて捨てるのは Escape」）。
+    // Escape は最初の段階として、残りの点列を一括で破棄する（ツールは終了しない。設計書 §D.4.1「1
+    // つずつ戻すのは Ctrl+Z、まとめて捨てるのは Escape」）。
     act(() => fireEvent.keyDown(button, { key: 'Escape' }));
     expect(screen.getByTestId('knife-tool')).toBeInTheDocument();
     expect(screen.getByTestId('knife-cut-count').textContent).toBe('0');
@@ -1162,9 +1165,9 @@ describe('KnifeToolController — バグハント第11波 (#3/#6): focus guard o
   });
 });
 
-// 固定円の半径と閉線判定は現在の zoom に追従する。zoom を描画時に1回だけ読むと
-// 初回描画の値で固まり、拡大後に見た目とずれる（技術方針 2.3: 描画は React を通さない）。
-// ここでは同じ操作が、ストアの zoom だけで閉線と頂点追加に分かれることを見る。
+// 固定円の半径と閉線判定は現在の zoom に追従する。zoom を描画時に1回だけ読むと初回描画の値で
+// 固定され、拡大後に見た目とずれる（技術方針 2.3: 描画は React を通さない）。ここでは同じ操作が、
+// ストアの zoom だけで閉線と頂点追加に分かれることを確認する。
 describe('KnifeToolController — 固定円閉線判定 tracks the LIVE store camera zoom (回帰)', () => {
   function mountZoomWired(initialZoom: number): Harness {
     const { feature, store: vstore } = targetLeaf();
@@ -1277,8 +1280,8 @@ describe('KnifeToolController — 固定円閉線判定 tracks the LIVE store ca
   });
 
   it('changing the LIVE store zoom mid-session flips the verdict (the stale-zoom bug)', () => {
-    // 拡大前は閉じる距離でも、載せ直さずに zoom を上げると同じ操作が頂点追加になる。
-    // 初回描画の zoom を持ち続けると判定が変わらない。
+    // 拡大前は閉じる距離でも、再マウントせずに zoom を上げると同じ操作が頂点追加になる。初回描画の
+    // zoom を使い続けると判定が変わらない。
     const h = mountZoomWired(1);
     activateKnife(h.store);
     drawThreePoints();
@@ -1293,9 +1296,9 @@ describe('KnifeToolController — 固定円閉線判定 tracks the LIVE store ca
   });
 });
 
-// zoom の購読は道具の中だけに置く。App 側で購読して渡すと、ホイールのたびに
-// 覆いの兄弟まで描き直す（技術方針 2.3）。ここでは zoom を読まない兄弟を並べ、
-// zoom だけ変えても兄弟が描き直されないことを見る。
+// zoom の購読はツールの中だけに置く。App 側で購読して渡すと、ホイール操作のたびにオーバーレイの
+// 兄弟要素まで再描画される（技術方針 2.3）。ここでは zoom を読まない兄弟要素を並べ、zoom だけを
+// 変えても再描画されないことを確認する。
 describe('KnifeToolController — a wheel-notch zoom change does NOT re-render overlay siblings (回帰 bughunt2)', () => {
   it('the zoom subscription is local to the knife controller (sibling render count is flat)', () => {
     const { feature, store: vstore } = targetLeaf();
@@ -1315,8 +1318,8 @@ describe('KnifeToolController — a wheel-notch zoom change does NOT re-render o
     const featureAtPoint: FeatureAtPoint = (p) =>
       p.lon >= 0 && p.lon <= 10 && p.lat >= 0 && p.lat <= 10 ? TARGET_ID : null;
 
-    // 同じストアを購読するが camera.zoom は読まない兄弟（mode を読む）。
-    // その描画回数が、zoom だけで描き直されていないかの物差しになる。
+    // 同じストアを購読するが camera.zoom は読まない兄弟要素（mode を読む）。その描画回数が、zoom
+    // だけで再描画されていないことを確認する指標になる。
     let siblingRenders = 0;
     function SiblingOverlay(): JSX.Element {
       useStore(store, (s) => s.mode);
@@ -1428,7 +1431,7 @@ describe('増分 8B — 分断線を引いている間（N-10）', () => {
       expect(says()).toBe(!(screen.getByTestId('knife-confirm-cut') as HTMLButtonElement).disabled);
       clickInput(x, y);
     }
-    // 3 点からは線を閉じられる。もう足りているので「3 点以上配置してから」とは言わない。
+    // 3 点以上あれば線を閉じられる。点数は足りているので、「3 点以上配置してから」とは表示しない。
     expect(says()).toBe(true);
     expect(nextStepText()).toContain('最初の点の円をクリックすると、線が閉じます');
     expect(nextStepText()).not.toContain('点以上');
@@ -1614,7 +1617,7 @@ describe('増分 8B — 素性を入れている最終段階（N-13）と確定�
     fireEvent.click(screen.getByTestId('knife-confirm-inheritor'));
 
     fireEvent.submit(screen.getByTestId('add-property-form'));
-    // まだ走っていない（1 コマ描かせてから走る）。その間、進行表示が出ている。
+    // まだ実行されていない（1 フレーム描画してから実行される）。その間、進行表示が出ている。
     expect(h.startProcess).not.toHaveBeenCalled();
     expect(screen.getByTestId('add-save')).toHaveTextContent(
       KNIFE_STRINGS.committing,
@@ -1900,7 +1903,8 @@ describe('増分 8B の手直し — 素性入力の段の Escape は、打ち�
     const name = screen.getByTestId('add-name') as HTMLInputElement;
     name.focus();
     fireEvent.change(name, { target: { value: '北アルラーク' } });
-    // 幕を押す。実機ではここで焦点が名前欄から外れる（jsdom は外さないので blur で代える）。
+    // 入力レイヤーを押す。実機ではここでフォーカスが名前欄から外れる（jsdom では外れないので blur
+    // で代用する）。
     fireEvent.pointerDown(screen.getByTestId('knife-input-layer'), {
       clientX: 5,
       clientY: 5,

@@ -106,7 +106,8 @@ describe('B463〜B465の原因と対照', () => {
       });
       store.getState().applyUndoRedoResult(undone.history.state, undone.result, registry.preferenceForNextUndo(history));
       unlisten();
-      // 吸着元は旧番号へ、吸着先の隣の面は同じ番号のまま。店の購読も途中の別番号を見ない。
+      // 吸着元は旧番号へ、吸着先の隣の面は同じ番号のまま。ストアの購読も途中の一時的な別番号を
+      // 参照しない。
       const expected=[v(owner === 'A' ? 'A1' : 'B0')];
       expect([...store.getState().selection.vertexIds]).toEqual(expected);
       expect(published.length).toBeGreaterThan(0);

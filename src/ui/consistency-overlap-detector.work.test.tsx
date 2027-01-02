@@ -86,7 +86,7 @@ function hotHistory(later: number, moving: boolean): FeatureHistory {
 
 /** 錨の多い面・そのすぐ隣の面（右の辺に接する）・`others` 個の触っていない面。 */
 function world(later: number, others: number, moving: boolean, insideHole = false): DomainRoot {
-  // 積の覚えを試すときは、外接矩形が正の面積で交わるが実際には穴の中の面を置く。
+  // 積のキャッシュを試すときは、外接矩形が正の面積で交わるが、実際には穴の内側にある面を置く。
   const near = insideHole ? leafTile('near', 1.25, 1.25, 0.5, 0.5) : leafTile('near', 5, 0, 5, 5);
   const still = [near, ...Array.from({ length: others }, (_, i) => leafTile(`o${String(i)}`, -170 + i * 6, -40, 5, 5))];
   return project([
@@ -126,7 +126,7 @@ function commit(later: number, others: number, moving = true, insideHole = false
 describe('検出を止めているあいだに、同じ形の覚えをほかの確定が使ったとき', () => {
   it('覚えを信じず確かめ直すので、答えは止めなかったときと同じ', () => {
     const root = world(3, 2, true);
-    // 隣の面が、地物は同じ物のまま、頂点の体だけ左へ寄って重なる別の根。
+    // 隣の面が、地物は同じまま、頂点本体だけ左へ寄って重なる別のルート。
     const near = root.histories[1]!;
     const { features, vertices } = near.series.entries[0]!.anchor.snapshot;
     const shifted = [...vertices.byId.values()].map((v) => createVertex(v.id, { lon: v.coordinate.lon - 2, lat: v.coordinate.lat }));

@@ -91,7 +91,7 @@ function split(root: DomainRoot, owner: string, year: number, line: readonly At[
   return settle(createLiveKnifeBinding(access), toEditProposal(proposal, t), proposal.newFeatures.map((f) => f.id));
 }
 
-/** 画面の［穴あけ］と同じ材料で、`year` 年に `owner` の範囲 `region` を新しい地物（名前は「新しい地物」）にする。 */
+/** 画面の［穴あけ］と同じ入力で、`year` 年に `owner` の範囲 `region` を新しい地物（名前は「新しい地物」）にする。 */
 function drill(root: DomainRoot, owner: string, year: number, region: readonly At[]): Outcome {
   const access = accessOf(root);
   const t = Y(year);

@@ -30,21 +30,24 @@ import { PROPERTY_STRINGS } from './property/messages';
 import { MENU_ITEM_LABELS } from './shell/strings';
 import { TIME_CHANGE_SOURCE, type SessionStore } from './state/store';
 
-/** 地物に名前を付ける（`leafTile`・`aggregate` の名前は内部 id なので、画面に出る名前を見る検査で使う）。 */
+/**
+ * 地物に名前を付ける（`leafTile`・`aggregate` の名前は内部 id なので、画面に表示される名前を確認する検査で
+ * 使う）。
+ */
 export function withName<F extends Feature>(feature: F, name: string): F {
   return { ...feature, attributes: { ...feature.attributes, name } };
 }
 
 const MAP_BOX = { width: 800, height: 600 } as const;
 
-/** 地図の canvas に描画の口と大きさ、ポインタの捕捉を与える（jsdom はどれも持たない）。 */
+/** 地図の canvas に描画の口と大きさ、ポインタの捕捉を設定する（jsdom はこれらを実装していない）。 */
 export function stubAppCanvas(): void {
   Object.assign(HTMLElement.prototype, {
     setPointerCapture: () => {},
     releasePointerCapture: () => {},
     hasPointerCapture: () => true,
   });
-  // 時間軸の錨の列など、FakeContext2D が持たない描画の命令は何もしない関数で受ける。
+  // 時間軸の錨の列など、FakeContext2D が実装していない描画の命令は何もしない関数で処理する。
   const ctx = new Proxy(new FakeContext2D(), {
     get: (target, key) => (key in target ? (Reflect.get(target, key) as unknown) : () => ({ width: 0 })),
   });
@@ -280,7 +283,7 @@ export async function mountApp(
   };
 }
 
-/** 地理座標 → 画面の位置。レンダラの逆変換は経度・緯度ごとに 1 次なので、2 点から引く。 */
+/** 地理座標 → 画面の位置。レンダラの逆変換は経度・緯度ごとに 1 次なので、2 点から求める。 */
 export function clientOf(lon: number, lat: number): { readonly clientX: number; readonly clientY: number } {
   const hook = (window as unknown as {
     readonly __E2E__: {

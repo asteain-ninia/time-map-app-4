@@ -51,7 +51,7 @@ describe('B453: useToolBarChrome / useToolBarTarget',()=>{
     const first=renderHook(useBar);
     const snapshot=bar.get();
     const second=renderHook(useBar);
-    // 値の一致は再描画の理由にならないが、解除の権利は後の登録に移る。
+    // 値が同じであれば再描画は起きないが、解除の権利は後の登録に移る。
     expect(bar.get()).toBe(snapshot);
     first.unmount();
     expect(bar.get()).toBe(snapshot);

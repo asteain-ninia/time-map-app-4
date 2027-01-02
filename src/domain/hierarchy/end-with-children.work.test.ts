@@ -1,5 +1,6 @@
-// 下位領域ごと終わる印（B730）を読む仕事の量。印の有無と終わったままの年は地物ごと・錨ごとに聞かれるので、そのたびに全部の
-// 系列を走査したり、錨の列を写したりしないことを、記録を読んだ回数で固定する。印の無いプロジェクトでも同じ。
+// 下位領域ごと終わる印（B730）を読み取る処理量。印の有無と終わったままの年は地物ごと・錨ごとに参照されるため、
+// そのたびに全系列を走査したり、錨の配列をコピーしたりしないことを、記録を読んだ回数で確認する。印の無い
+// プロジェクトでも同じ。
 import { describe, expect, it } from 'vitest';
 
 import { absorbRepeatedAnchorsAfterEdit } from '../affiliation/absorb-repeated-anchors';
@@ -47,7 +48,8 @@ function expectLinear(readsFor: (count: number) => number): void {
 describe.each([['印が無い', false], ['印がある', true]])('%s', (_, marked) => {
   it('境の頂点を隣と共有する処理は、面ごとに全部の系列を走査しない', () => {
     expectLinear((count) => {
-      // L 字の面 L の凹みに、接しない四角を並べる。四角は L の囲む矩形に入るので、どれも候補になる。
+      // L 字の面 L の凹みに、接しない四角形を並べる。各四角形は L を囲む矩形に入るため、どれも
+      // 候補になる。
       const corners = ([[-50, -45], [50, -45], [50, -44], [-49, -44], [-49, 45], [-50, 45]] as const)
         .map(([lon, lat], i) => createVertex(asVertexId(`L${String(i)}`), createCoordinate(lon, lat)));
       const ring = createTerritoryRing(asRingId('L'), corners.map((v) => v.id));
@@ -82,7 +84,7 @@ describe.each([['印が無い', false], ['印がある', true]])('%s', (_, marke
       const { array, reads } = counted(made.series.entries);
       const after = [nation('N', marked), { featureId: fid('P'), series: { entries: array } }];
       const [, state] = absorbRepeatedAnchorsAfterEdit([], after, calendar);
-      // 国が終わる年の錨は、まとめると州がその年から居なくなるので残る。
+      // 国が終わる年の錨は、まとめると州がその年から存在しなくなるため残る。
       expect(state!.series.entries.map((e) => e.start.year)).toEqual(marked && count > 250 ? [1000, 1500] : [1000]);
       return reads();
     });

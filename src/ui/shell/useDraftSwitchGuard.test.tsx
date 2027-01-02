@@ -121,7 +121,7 @@ describe('useDraftSwitchGuard — 一覧で別の地物を選んだ', () => {
         onDisarm: () => {},
         onDiscardPoints: () => {},
       });
-      // 宿主の対象の見張りと同じ置き方。見張りの hook の後ろで、選択が動いた回に読む。
+      // 呼び出し元の対象監視と同じ配置。監視の hook の後ろで、選択が変わったときに読む。
       const activeFeature = useStore(store, (s) => s.activeFeature);
       useEffect(() => {
         seen.push([activeFeature, guard.isBoardOpen()]);

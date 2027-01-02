@@ -35,7 +35,7 @@ interface Form {
 }
 const box = (w: number, s: number, e: number, n: number): Points => [[w, s], [e, s], [e, n], [w, n]];
 
-/** `forms` の年ごとの形を持つ面の歴史。頂点の番号は並びで決まる（後の年に動いた角も同じ頂点）。 */
+/** `forms` の年ごとの形を持つ面の歴史。頂点の番号は並びで決まる（より新しい年に動いた角も同じ頂点）。 */
 function area(id: FeatureId, forms: readonly (readonly [year: number, form: Form])[], parentId?: FeatureId): FeatureHistory {
   const name = idToString(id);
   const entries = forms.map(([year, { outer, hole = [] }], i) => {

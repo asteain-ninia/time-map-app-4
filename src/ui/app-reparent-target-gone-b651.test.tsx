@@ -82,7 +82,7 @@ async function endHere(app: AppBench, lon: number, lat: number): Promise<void> {
   await settle(app);
 }
 
-/** 対象を離して、対象を選ぶ所へ戻っている。確定へ進むボタンは押せない。 */
+/** 対象の選択を解除して、対象を選ぶ状態に戻っている。確定へ進むボタンは押せない。 */
 function expectReleased(app: AppBench): void {
   expect(app.text('reparent-target')).toBe('');
   expect(flow()).toBe('pick-target');

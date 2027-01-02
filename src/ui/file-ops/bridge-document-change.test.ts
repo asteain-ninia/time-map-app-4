@@ -67,7 +67,8 @@ describe('B197: 保存は頼まれた時点の文書だけを書く', () => {
     const answer = deferred<PreSaveGateResult>();
     const { host, api, onSaved, swapDocument, preSaveGate } = makeHost({ gate: () => answer.promise });
     const outcome = buildFileCommandPorts(host).save();
-    // 板が出る（preSaveGate が呼ばれる）まで待ってから差し替える。板の「後」の比べを確かめる。
+    // 確認画面が出る（preSaveGate が呼ばれる）まで待ってから差し替える。確認画面の「後」の比較を
+    // 確かめる。
     await vi.waitFor(() => expect(preSaveGate).toHaveBeenCalledTimes(1));
     swapDocument();
     answer.resolve({ kind: 'proceed' });
@@ -81,7 +82,8 @@ describe('B197: 保存は頼まれた時点の文書だけを書く', () => {
     const answer = deferred<PreSaveGateResult>();
     const { host, api, swapDocument, preSaveGate } = makeHost({ gate: () => answer.promise });
     const outcome = buildFileCommandPorts(host).saveAs();
-    // 板が出る（preSaveGate が呼ばれる）まで待ってから差し替える。板の「後」の比べを確かめる。
+    // 確認画面が出る（preSaveGate が呼ばれる）まで待ってから差し替える。確認画面の「後」の比較を
+    // 確かめる。
     await vi.waitFor(() => expect(preSaveGate).toHaveBeenCalledTimes(1));
     swapDocument();
     answer.resolve({ kind: 'proceed' });

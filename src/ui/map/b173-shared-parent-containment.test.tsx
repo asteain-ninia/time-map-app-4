@@ -140,7 +140,7 @@ describe('B173: 同じ頂点を使う輪の全入口', () => {
     expect(query(createCoordinate(-4,10),session).containment?.additional).toBeUndefined();
     const unrelated=beginDrag({tool:EDIT_TOOL.VertexMove,featureId:asFeatureId('B'),vertexId:asVertexId('b1'),ringId:asRingId('B-outer')},createCoordinate(10,6));
     expect(query(createCoordinate(9,6),unrelated).containment).toBeUndefined();
-    // 同じ座標でもIDが別なら、他の地物の親輪はこのドラッグに参加しない。
+    // 同じ座標でも ID が別なら、他の地物の親輪はこのドラッグの対象にならない。
     current = project(0, { distinctVertex: true });
     const privateDrag = beginDrag({ tool: EDIT_TOOL.VertexMove, featureId: asFeatureId('B'),
       vertexId: asVertexId('B-private'), ringId: asRingId('B-outer') }, shared.coordinate);
@@ -215,7 +215,7 @@ it('B173: 複数の親の凹部を通り抜けて反対側の内側へ飛ばさ�
   expect(result.boundaries.map(b=>b.featureId)).toContain('notch');
 });
 
-// 動かした頂点は番号が変わることがあるので、B の外周の輪の位置（5 番目）で引く。
+// 動かした頂点は番号が変わることがあるので、B の外周の輪の位置（5 番目）で参照する。
 function movedSharedCoord(root: DomainProject, time: ReturnType<typeof timePointYear>) {
   const b = featuresAt(root, time).find(f => f.id === asFeatureId('B'));
   if (b?.kind !== 'leaf') return undefined;
@@ -272,7 +272,7 @@ it('B173: Appを描いて共有頂点をドラッグ、合法な移動とUndo/Re
 });
 
 it('B173: 親輪自身も足す共有辺を引くとき、残りの固定辺の番号と頂点を保つ', () => {
-  // 辺を共有する親輪と穴は画面から作れるとは限らないため、記録を直接組む。
+  // 辺を共有する親輪と穴は画面から作れるとは限らないため、データを直接組み立てる。
   const root = project(0, { sharedEdgeInParent: true });
   const session = beginDrag({ tool: EDIT_TOOL.EdgeAdd, featureId: asFeatureId('B'),
     startVertexId: asVertexId('top'), endVertexId: shared.id, ringId: asRingId('B-hole'), newVertexId: asVertexId('new') },
@@ -364,8 +364,8 @@ describe('B173: 既に壊れた親がある単一頂点の下見', () => {
     expect(h.root()).toBe(root);
     expect(h.commits()).toBe(0);
 
-    // 吸着先での再検査も、正しい親Bは守り、壊れたAだけが理由で吸着を捨てない。
-    // 吸着できるのは同じ種類の地物の頂点。穴の中と親の外に小さな面を置く。
+    // 吸着先での再検査でも、正しい親 B は維持し、壊れた A だけを理由に吸着を破棄しない。
+    // 吸着できるのは同じ種類の地物の頂点である。穴の中と親の外に小さな面を置く。
     const pins=[
       [v('inside-pin',7.5,5),v('inside-1',7.4,4.95),v('inside-2',7.4,5.05)],
       [v('outside-pin',10.05,5),v('outside-1',10.15,4.95),v('outside-2',10.15,5.05)],

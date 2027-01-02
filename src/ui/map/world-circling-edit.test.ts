@@ -140,7 +140,7 @@ class Screen {
     return this.app.deleteVertices(id, year, indexes.map((i) => String(ids[i]!))).status;
   }
 
-  /** 保存の前の確認・開き直しで何も言われず、輪が一周と記録されたままであること。 */
+  /** 保存前の確認や開き直しで問題が報告されず、輪が一周として記録されたままであること。 */
   expectSound(id: string, side: PoleSide = 'north', year = 1000): void {
     expect(this.leaf(id, year).shape.rings[0]!.circlingSide).toBe(side);
     expect(issues(this.root)).toEqual([]);

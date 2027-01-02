@@ -168,7 +168,8 @@ describe('方針選択と確定抑止 (受け入れ基準 4 / 5)', () => {
     const apply = screen.getByTestId('conflict-apply');
     const status = screen.getByTestId('conflict-apply-status');
     expect(apply).toBeDisabled();
-    // B593: 適用できない間も、できるようになった後も、「残す地物を選ぶ」と言う（「方針」と言い分けない）。
+    // B593: 適用できない間も、できるようになった後も、「残す地物を選ぶ」と表示する（「方針」とは書き
+    // 分けない）。
     expect(status).toHaveTextContent('残す地物を選ぶと');
     await user.click(screen.getByTestId(`policy-c1-${String(FA)}`));
     expect(apply).toBeDisabled(); // c2 が未選択 (部分確定の禁止)

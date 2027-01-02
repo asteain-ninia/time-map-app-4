@@ -193,7 +193,8 @@ describe('B29: 名前などと存続期間を 1 回の［保存］で確定す�
     expect(neighbour!.series.entries.map((e) => e.start.year)).not.toContain(1300);
   });
 
-  // d は b の隣に 1000 年まで居て、b と同じ自動の色。b の開始を 900 年へ動かすと、b の自動の色が変わる。
+  // d は b の隣に 1000 年まであり、b と同じ自動の色。b の開始年を 900 年へ動かすと、b の自動の色が
+  // 変わる。
   it.each([
     ['そのまま確定する', false],
     ['重なりの解決を通る', true],
@@ -313,7 +314,7 @@ const crossesNewer = (year: string): string =>
   `${PROPERTY_STRINGS.intervalEditFailedPrefix}${PROPERTY_TEXT.intervalStartCrossesNewer(year)}`;
 
 describe('B29: 名前と一緒でも、開始はほかの歴史の錨をまたげない', () => {
-  // 名前と一緒に終了も変えると、断りは欄の読み取りでなく確定の側（editRecordSteps）が出す。
+  // 名前と一緒に終了も変えると、拒否は欄の読み取りではなく確定の側（editRecordSteps）が出す。
   it.each([
     ['名前と開始', false, 1150], ['名前と開始と終了', true, 1150], ['名前と開始（開始年を見ている）', false, 1100],
     ['名前と開始と終了（開始年を見ている）', true, 1100],
@@ -488,7 +489,7 @@ describe('B29: 選んだ歴史の錨と、見ている年に効いている歴�
     expect(app.store.getState().domain).toBe(before);
     cleanup();
 
-    // 組み立ての段で断られる形（終わりが次の歴史の錨の終わりを越える）。
+    // 組み立ての段階で拒否される形（終了年が次の歴史の錨の終了年を越える）。
     const again = await editing({
       ...buildEmptyProject(),
       histories: [history('b', [{ year: 1000 }, { year: 1100, end: 1200 }, { year: 1300, end: 1500 }].map((spec) => ({
@@ -782,7 +783,8 @@ describe('B29: 歴史の錨の削除は、確認の後に確定する', () => {
   });
 
   it('捨てると答えた後の削除が重なりの解決で止まったら、取りやめれば入力が残り、適用すればもう聞かない', async () => {
-    // b は 1000 年に広く、1100 年から狭い。c は 1100 年から、b の空けた所に居る。1100 年の錨を消すと重なる。
+    // b は 1000 年に広く、1100 年から狭い。c は 1100 年から、b の空けた所にある。1100 年の歴史の錨を消すと
+    // 重なる。
     const wide = leafTile('b', 10, 0, 20, 10);
     const narrow = leafTile('b', 10, 0, 10, 10);
     const c = leafTile('c', 22, 0, 8, 10);

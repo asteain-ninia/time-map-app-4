@@ -102,7 +102,7 @@ describe('一覧のコマンドの配線', () => {
     focusList(); await app.key('o', { ctrlKey: true, code: 'KeyO' });
     expect(app.store.getState().documentLoadActive).toBe(true);
     const before = app.store.getState();
-    // 一覧自身のキー処理とは分けて、登録したコマンドの読み込み中の可否を見る。
+    // 一覧自身のキー処理とは分けて、登録したコマンドの読み込み中の可否を確認する。
     act(() => { (document.activeElement as HTMLElement | null)?.blur(); });
     await rename(app);
     expect(app.has('ledger-name-input-a')).toBe(false);

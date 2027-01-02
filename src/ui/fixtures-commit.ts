@@ -10,7 +10,7 @@ import type { DomainProject } from '../domain/persistence/serialize';
 
 /**
  * 決まった書類と、呼ぶたびに 1 から数える番号を渡す口。同じ書類へ確定を重ねるときは、新しい番号が前の確定と
- * ぶつからないように `prefix` を変える。
+ * 重複しないように `prefix` を変える。
  */
 export function accessOf(root: DomainProject, prefix = 'new') {
   let n = 0;

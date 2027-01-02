@@ -628,7 +628,8 @@ describe.each(WAYS)('B200・B205 — 直轄領を割る年は、境の形（座�
     const s = materializeDirectDomainOverTime(prepare(root), P, calendar, options);
     expect(directDomainIds(s).size).toBe(1);
     const dd = [...directDomainIds(s)][0]!;
-    // 同じ座標なら元の面の id が勝つ（B192）ので、直轄領は 1000 年から p4 を引き、k0 も k0b も引かない。
+    // 同じ座標なら元の面の id が優先される（B192）ので、直轄領は 1000 年から p4 を参照し、k0 も k0b も
+    // 参照しない。
     expect(citedAt(s, dd, 1000)).toContain('p4');
     expect(citedAt(s, dd, 1000)).not.toContain('k0');
     expect(startsOf(s, dd)).toEqual([1000]);

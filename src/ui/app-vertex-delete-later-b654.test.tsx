@@ -136,7 +136,8 @@ describe('頂点の削除は、より新しい年の歴史の錨にも効く（B
   });
 
   it('より新しい年にだけ居る隣と重なる削除は、重なりの解決で止まり、解決して確定した文にも同じ知らせが付く', async () => {
-    // a の角 d は a の内側へ入り込んでいる。a から d を削除すると、1300 年から居る b の出っ張り（q・d・p の三角）を覆う。
+    // a の角 d は a の内側へ入り込んでいる。a から d を削除すると、1300 年から存在する b の出っ張り（q・d・p の
+    // 三角形）を覆う。
     const COLOR = createColorInfo(true, '#102030', '#405060', '#708090');
     const v = (id: string, lon: number, lat: number): Vertex => createVertex(asVertexId(id), { lon, lat });
     const leaf = (id: string, name: string, ring: readonly string[]): Feature =>

@@ -420,7 +420,7 @@ async function runDirect(seed:number):Promise<void>{
   untouched(beforeMerge,afterMerge,['W','E']);
   expectConsistent(root(app));
   await roundTrip(app,zip,beforeMerge,afterMerge);
-  // 結合後の子の存在期間を変更する。結合前の C/B の記録、上位領域と直轄領を追う。
+  // 結合後の子の存続期間を変更する。結合前の C/B の記録、上位領域と直轄領を確認する。
   const anchor=row(root(app),merged).series.entries.find(e=>e.start.year===1250)!.anchor.id;
   const mergedArea=640+(east-west)*30-overlap, directArea=capArea+extra-mergedArea;
   let movedStart=false, ended=false;
@@ -575,7 +575,7 @@ describe('Q106 一周同士の重なりと第三の面へ割った点を配る',
     expect(actual.get(String(x.id))).toBeCloseTo(1600,4);
     sharedAt(root(app),1200,oldC,x,[[-70,55*sign],[-30,55*sign],[-70,60*sign],[-30,60*sign]]);
     sharedAt(root(app),1200,oldA,oldC,[[-70,60*sign],[-30,60*sign]]);
-    // 他面の境の上に追加された点があるなら、同じ番号でその面にも載っている。
+    // ほかの面の境の上に追加された点があるなら、同じ番号でその面にも含まれている。
     const store=verticesAt(root(app),y(1200)).byId;
     for(const id of referencedVertexIds(oldA)){
       const {lon,lat}=store.get(id)!.coordinate;

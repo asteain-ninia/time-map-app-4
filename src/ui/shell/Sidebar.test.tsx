@@ -141,7 +141,8 @@ describe('Sidebar（増分 4: 上下 2 区画の同時表示）', () => {
     const afterDown = list.getAttribute('style') ?? '';
     fireEvent.keyDown(splitter, { key: 'Home' });
     expect(list.getAttribute('style') ?? '').toContain('172px');
-    // 窓が低くなったら CSS の下限まで縮む（B501）。縮まない `0 0` だと下の区画が枠の外へ出る。
+    // ウィンドウが低くなったら CSS の下限まで縮む（B501）。縮まない `0 0` だと下の区画が枠の外へ
+    // 出る。
     expect(list.style.flex).toBe('0 1 172px');
     expect(list.getAttribute('style') ?? '').not.toBe(afterDown);
   });

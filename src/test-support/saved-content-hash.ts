@@ -1,4 +1,4 @@
-// 地物の確定結果を照合するため、プロジェクト設定だけを除いて保存内容の照合値を取る。
+// 地物の確定結果を照合するため、プロジェクト設定だけを除いて保存内容のハッシュ値を計算する。
 import { createHash } from 'node:crypto';
 
 import { serialize, type DomainProject } from '../domain/persistence';

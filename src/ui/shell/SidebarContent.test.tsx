@@ -5,9 +5,9 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 
-// 面積の計算で `featuresAt` を何回調べるか数えるため、実物を通しながら回数だけ記録する。
-// `featureByIdAt` の中の1回は外から見えないので、こちらも1回として数える。
-// 入れ物は `vi.mock` の hoisting を越えて残るよう、参照で渡す。
+// 面積の計算で `featuresAt` が何回呼ばれるか数えるため、実際の処理を通しながら回数だけ記録する。
+// `featureByIdAt` の中の1回は外から見えないので、こちらも1回として数える。カウンタ用の
+// オブジェクトは `vi.mock` の hoisting を越えて残るよう、参照で渡す。
 const featuresAtCalls = { count: 0 };
 vi.mock('../live-lookup', async (importActual) => {
   const actual = await importActual<typeof import('../live-lookup')>();
@@ -502,8 +502,8 @@ describe('SidebarContent — HB-3 wiring', () => {
     expect(filter).toHaveFocus();
   });
 
-  // 行の名前は、その行の錨の年の姿から取る。最初の錨の名前を使い回すと、
-  // 新しい錨での改名がどの行にも出ない。
+  // 行の名前は、その行の錨の年の状態から取る。最初の錨の名前を使い回すと、新しい錨での改名がどの
+  // 行にも出ない。
   it('resolves each event row label from its own anchor (a non-first rename shows on its row)', () => {
     const a = squareLeaf('f-a', '織田領');
     let root = withAdded(projectOf([]), a, 1000); // anchor 1 @1000: 織田領
@@ -610,8 +610,8 @@ describe('SidebarContent — HB5-3 錨起点の視点合わせ', () => {
   });
 });
 
-// 絞り込みは地物一覧と通史の両方に付け、一致件数も出す。
-// 全角・半角と大文字・小文字の寄せ方は検索と同じにする。
+// 絞り込みは地物一覧と通史の両方に設け、一致件数も表示する。全角・半角と大文字・小文字の正規化は
+// 検索と同じにする。
 describe('SidebarContent — A1 一覧フィルタ (検索)', () => {
   it('filters the 地物一覧 by name (partial match) and shows the 一致/全件 count', () => {
     let root = withAdded(projectOf([]), squareLeaf('f-oda', '織田領'), 1000);
@@ -662,8 +662,8 @@ describe('SidebarContent — A1 一覧フィルタ (検索)', () => {
     expect(screen.getByTestId('unified-list-count').textContent).toBe('1 / 2件');
   });
 
-  // 絞り込みは1本で、状態が持つ。母集団を替えても語を残し、
-  // 同じ語で「いまの年」と「通史」を見比べられるようにする。
+  // 絞り込み条件は1つだけで、状態として保持する。対象を切り替えても検索語を残し、同じ語で「いまの
+  // 年」と「通史」を見比べられるようにする。
   it('母集団を切り替えても絞り込みの語は残る（絞り込みは 1 本＝E-6）', () => {
     let root = withAdded(projectOf([]), squareLeaf('f-oda', '織田領'), 1000);
     root = withAdded(root, squareLeaf('f-toku', '徳川領'), 1000);
@@ -769,7 +769,7 @@ describe('SidebarContent — 面積表示 (FR-20 / FR-35, bughunt review)', () =
       store.getState().setActiveFeature(aggregate.id);
     });
 
-    // 集約地物にも面積の行を出し、下位領域を合わせた面積と一致することを見る。
+    // 集約地物にも面積の行を出し、下位領域を合わせた面積と一致することを確認する。
     expect(screen.getByTestId('area-row')).toBeInTheDocument();
     const shown = screen.getByTestId('area-value').textContent;
     expect(shown).toBe(formatAreaKm2(expectedAreaKm2(store, aggregate.id)));
@@ -915,12 +915,11 @@ describe('SidebarContent — 面積 resolve is not recomputed per frame (FR-20 p
     fireEvent.click(screen.getByTestId('feature-list-item-f-a'));
     expect(screen.getByTestId('area-value').textContent).not.toBe('');
 
-    // 同じ錨の区間内で年を動かし、記録は替えない。このとき全部の記録を調べるのは4回だけのはず:
-    // 一覧で1回、面積で1回、地物の姿の引き直しで1回、上位領域の表示で1回。
-    // 地物の姿は錨ごとに違うので、年を動かしたら引き直す必要がある（引き直さないと、
-    // 古い錨の姿を今の錨へ保存してしまう）。
-    // 上位領域の表示は本番では描画側と共有されるが、ここではこの1回がその計算になる。
-    // 面積の中で2度調べると合計は5回になる。
+    // 同じ錨の区間内で年を動かし、記録は替えない。このとき全部の記録を調べるのは4回だけのはずである
+    // （一覧で1回、面積で1回、地物の状態の再取得で1回、上位領域の表示で1回）。地物の状態は錨ごとに
+    // 違うので、年を動かしたら再取得する必要がある（再取得しないと、古い錨の状態を今の錨へ
+    // 保存してしまう）。上位領域の表示は本番では描画側と共有されるが、ここではこの1回がその
+    // 計算になる。面積の中で2度調べると合計は5回になる。
     featuresAtCalls.count = 0;
     act(() => {
       store.getState().setCurrentTime(timePointYear(1050), TIME_CHANGE_SOURCE.NumericJump);

@@ -17,7 +17,7 @@ export const EPOCHS = [1000, 1100, 1200, 1300, 1400] as const;
 export const LEAVES = ['a', 'b', 'c', 'e'] as const;
 export const COUNTRIES = ['P', 'Q'] as const;
 export const UNION = 'U';
-/** 下位領域の居ない集約地物 `Z`（前からどの年にも存在しない）と、関わりの無い末端地物 `w`。 */
+/** 下位領域を持たない集約地物 `Z`（前からどの年にも存在しない）と、関わりの無い末端地物 `w`。 */
 export const OUTSIDERS = ['Z', 'w'] as const;
 
 /** 末端地物 1 件の、区切り 1 つぶんの姿。`parent` は 0 = 最上位、1・2 = 国。`away` は隣の場所へ移る。 */
@@ -56,7 +56,7 @@ export const planArb: fc.Arbitrary<Plan> = fc.record({
 });
 
 type Entry = Parameters<typeof history>[1][number];
-/** 区切りごとの姿（居なければ null）を、終わりの年を打った歴史の錨の列にする。 */
+/** 区切りごとの状態（存在しなければ null）を、終了年を付けた歴史の錨の列にする。 */
 function runs(owner: string, states: readonly (Omit<Entry, 'year' | 'end'> | null)[], merge: boolean): FeatureHistory[] {
   const out: Entry[] = [];
   let last = '';

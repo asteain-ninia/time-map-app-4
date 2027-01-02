@@ -209,7 +209,8 @@ function drawingHook(root: DomainRoot, camera: Camera = CAMERA) {
   return { hook, committed };
 }
 
-// 押す位置は頂点から 0.01 度（2px）北。吸着の許容の内側で、チェコの凹んだ角では内側に当たる場所。
+// クリック位置は頂点から 0.01 度（2px）北。吸着の許容範囲の内側で、チェコの凹んだ角では内側に当たる
+// 場所。
 const near = (id: string) => ({ lon: corner(id).lon, lat: corner(id).lat + 0.01 });
 
 describe('隣の境を頂点から頂点へなぞって面を描く', () => {
@@ -243,7 +244,8 @@ describe('隣の境を頂点から頂点へなぞって面を描く', () => {
     act(() =>
       hook.result.current.save({ attributes: createBasicAttributes('新しい面', 1950, 9999), color: COLOR }),
     );
-    // 確定した（重なりの解決へ止まらず、断られもしない）。onCommitted は確定したときだけ呼ばれる。
+    // 確定した状態（重なりの解決で止まらず、拒否もされていない）。onCommitted は確定したときだけ
+    // 呼ばれる。
     expect(hook.result.current.phase).toBe(ADD_PHASE.Idle);
     expect(committed.featureId).toBe(asFeatureId('new-face'));
     const after = committed.state!;

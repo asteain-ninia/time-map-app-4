@@ -56,7 +56,10 @@ const agg = (id: string, ...specs: Spec[]): FeatureHistory => series(id, specs, 
 const leaf = (id: string, ...specs: Spec[]): FeatureHistory => series(id, specs, 'leaf');
 const domain = (id: string, ...specs: Spec[]): FeatureHistory => series(id, specs, 'domain');
 
-/** その年に存在する地物を `id<上位領域` で並べたもの（直轄領は `*` を付ける。居ない上位領域は最上位と読む）。 */
+/**
+ * その年に存在する地物を `id<上位領域` で並べたもの（直轄領は `*` を付ける。存在しない上位領域は最上位として
+ * 扱う）。
+ */
 function at(histories: readonly FeatureHistory[], year: number): string {
   const { features } = existingSliceAt(histories, y(year), calendar);
   const ids = new Set(features.map((f) => f.id));
@@ -204,7 +207,7 @@ const worldArb = fc.array(fc.array(planArb, { minLength: 1, maxLength: 3 }), { m
     return series(id, specs, 'leaf');
   }));
 
-/** 年を古い順に進めながら「一緒に終わったまま」の印を持ち歩く数え方。区間の計算を使わない。 */
+/** 年を古い順に進めながら「一緒に終わったまま」の印を保持して数える方法。区間の計算を使わない。 */
 function walk(histories: readonly FeatureHistory[], visit: (year: number, existing: readonly string[], gone: ReadonlySet<string>) => void): void {
   const entriesOf = new Map(histories.map((h) => [String(h.featureId), h.series.entries]));
   const recordAt = (id: string, year: number): { start: number; feature: Feature } | undefined => {

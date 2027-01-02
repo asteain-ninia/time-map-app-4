@@ -338,7 +338,7 @@ describe('(e) 下位領域の和の中の穴', () => {
    * 持つ。
    */
   function projectWithInterChildGap(): DomainProject {
-    // 上下の帯は、左右の四角の角 (10・20 の位置) も頂点に持ち、境を共有頂点でつなぐ。
+    // 上下の帯は、左右の四角の角 (10・20 の位置) も頂点に持ち、境界を共有頂点でつなぐ。
     const bottom = polyLeaf('g-fb', '下', [[0, 0], [30, 0], [30, 10], [20, 10], [10, 10], [0, 10]], 'g-agg'); // y[0,10]
     const top = polyLeaf('g-ft', '上', [[0, 20], [10, 20], [20, 20], [30, 20], [30, 30], [0, 30]], 'g-agg'); // y[20,30]
     const left = polyLeaf('g-fl', '左', [[0, 10], [10, 10], [10, 20], [0, 20]], 'g-agg', [bottom, top]); // x[0,10], y[10,20]
@@ -461,8 +461,8 @@ describe('time-slice sweep inspects interval ENDs, not only starts (regression)'
   });
 
   it('子の終わりの年で初めて末端に戻る面と、別の面の重なりをその年で報告する', () => {
-    // 壊れた記録: 0 年には面 P に子 C が居るので、末端排他で P 自身の輪は調べない。
-    // C の終わり（150 年）に始まる錨は無いが、ここから P の輪と X の輪が重なる。
+    // 壊れた記録: 0 年には面 P に子 C があるため、末端排他で P 自身の輪は調べない。C の終わり（150
+    // 年）に始まる錨は無いが、ここから P の輪と X の輪が重なる。
     const p = squareLeaf('P', '親', 0, 0, 10);
     const c = squareLeaf('C', '子', 40, 0, 10);
     const x = squareLeaf('X', '別の面', 5, 0, 10);
@@ -874,7 +874,8 @@ describe('repair purity (教訓5.22)', () => {
     const repaired = repairAndRecheck(project, inc, REPAIR_OPTION.DropFeatureWithMissingVertex, CAL);
     expect(repaired.resolved).toBe(true);
     expect(repaired.project.histories.map((h) => h.featureId)).toEqual(clean.histories.map((h) => h.featureId));
-    // Map を含むスナップショットの地物・頂点の中身も入力に残る。JSON 化すると頂点表が空の物に化ける。
+    // Map を含むスナップショットの地物・頂点の中身も入力に残る。JSON 化すると頂点表が空の
+    // オブジェクトになる。
     expect(project).toEqual(before);
   });
 });

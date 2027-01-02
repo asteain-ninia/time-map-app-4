@@ -1,4 +1,4 @@
-// 集約地物の形の検査に渡す場面（末端地物と集約地物の列と、頂点の表）を組む道具。
+// 集約地物の形状検査に渡すデータ（末端地物・集約地物の配列と頂点の表）を組み立てる補助関数。
 
 import { createBasicAttributes, createColorInfo } from '../attributes';
 import { createCoordinate, type WorldCoordinate } from '../coordinate';
@@ -29,7 +29,7 @@ export interface Scene {
   readonly store: VertexStore;
 }
 
-/** 葉と集約地物から、地物の列と頂点の表を作る。経度は保存の範囲（-180〜180）へ畳む。 */
+/** 末端地物と集約地物から、地物の配列と頂点の表を作る。経度は保存の範囲（-180〜180）に収める。 */
 export function scene(leaves: readonly LeafSpec[], aggs: readonly AggSpec[], order: 'aggs-first' | 'aggs-last' = 'aggs-last'): Scene {
   const vertices: Vertex[] = [];
   const mint = (owner: string, tag: string, ring: readonly WorldCoordinate[], drop: boolean) =>

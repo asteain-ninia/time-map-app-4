@@ -204,7 +204,8 @@ describe('存続期間の編集: 削った面は、重なりの終わる年で�
     expect(lonAt(after, 'A', 1200)).toBe('0,10');
     expect(lonAt(after, 'A', 1300)).toBe('0,10');
     expect(lonAt(after, 'A', 1600)).toBe('0,10');
-    // 割るのは重なりの終わりの 1 か所だけ（元の開始の 1500 年に、同じ中身の錨を余計に挿さない）。
+    // 分割するのは重なりの終わりの 1 か所だけにする（元の開始年である 1500 年に、同じ内容の
+    // 歴史の錨を余計に挿入しない）。
     expect(anchorYears(after, 'A')).toEqual([1100, 1200]);
   });
 });
@@ -275,9 +276,10 @@ describe('全部覆われて存在しなくなった面は、残した面が縮�
 
 describe('多くの相手の重なりが、別々の年に終わる（B153 の GPT の審査）', () => {
   it('1 回の解決で収まる: 9 つの相手が 1600〜2400 年に順に終わっても、確定できて、それぞれの終わりで削りが止まる', () => {
-    // A1〜A9 は 1500 年に始まり、1600〜2400 年に順に終わる。Ai は経度 [2i−1, 2i]・緯度 5〜15。1000 年に経度 0〜
-    // 20・緯度 0〜10 の Z を足し、全部の組で Ai を残して Z を削る。前の解決が挿入した戻しの錨で後の解決の削りが
-    // 途切れると、検出のやり直しのたびに 1 つずつしか進まない。相手を 9 つにするのは、やり直しの上限を超えるためである。
+    // A1〜A9 は 1500 年に始まり、1600〜2400 年に順に終わる。Ai は経度 [2i−1, 2i]・緯度 5〜15。1000 年に経度 0〜20・
+    // 緯度 0〜10 の Z を追加し、すべての組で Ai を残して Z を削る。前の解決が挿入した戻し用の歴史の錨で後の解決の
+    // 削りが途切れると、再検出のたびに 1 つずつしか進まない。相手を 9 つにしているのは、再検出の上限を
+    // 超えるためである。
     const partners = [1, 2, 3, 4, 5, 6, 7, 8, 9].map((i) =>
       history(`A${String(i)}`, [{ year: 1500, end: 1500 + 100 * i, lon: [2 * i - 1, 2 * i], lat: [5, 15] }]),
     );
@@ -347,7 +349,7 @@ describe('面の移動: 削った面は、重なりの終わる年で元の形�
 
   it('集約地物の下位領域を削る: 下位領域の系列を重なりの終わる年で割り、その年からは動かした形', () => {
     const g = createAggregateFeature(asFeatureId('G'), createBasicAttributes('Gの名', 0, 9999), COLOR);
-    // G の錨に A を並べて書き、A の自分の歴史の錨へ写す（ファイルを開いた後の形。B58）。
+    // G の歴史の錨に A を並べて記述し、A 自身の歴史の錨へ写す（ファイルを開いた後の形。B58）。
     const root = project(eachInOwnSeries([
       {
         featureId: asFeatureId('G'),
@@ -409,7 +411,8 @@ describe('面の移動: 削った面は、重なりの終わる年で元の形�
       const proposal = moveFace(root, 'A', 8);
       const first = binding.startProcess(proposal);
       if (first.status !== PROCESS_STATUS.ConflictsPending) throw new Error(first.status);
-      // 先に解く組が、長く続く相手か短い相手かを確かめる（この見本が両方の順を通ること）。
+      // 先に解決する組が、長く続く相手か短い相手かを確かめる（このテストケースが両方の順を
+      // 通ること）。
       expect(first.conflicts[0]!.id.endsWith(east < west ? east : west)).toBe(true);
       const after = resolveTrimming(root, binding, proposal, 'A');
       expect(lonAt(after, 'A', 1500)).toBe('9,11');

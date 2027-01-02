@@ -19,7 +19,7 @@ for (const op of ['union', 'difference', 'intersection']) {
   }
 }`;
 
-/** 3 つの演算の答えか例外の文。`ms` のうちに戻らなければ、戻った分だけを返す。 */
+/** 3 つの演算の結果か例外メッセージ。`ms` のうちに戻らなければ、戻った分だけを返す。 */
 async function answers(a: Ring, b: Ring, ms: number): Promise<string[]> {
   const worker = new Worker(new URL(`data:text/javascript,${encodeURIComponent(WORKER)}`), {
     workerData: { a: [a], b: [b], library: new URL('./polygon-clipping.js', import.meta.url).href },

@@ -41,7 +41,9 @@ function loaded(border: number, east: number): DomainProject {
   ]);
 }
 
-/** 1000 年に W の頂点 b を、同じ端の少し外れた所で押して (`toLon`, `toLat`) で離す（App と同じ配線。画素 = 度）。 */
+/**
+ * 1000 年に W の頂点 b を、同じ端の少し外れた位置で押して (`toLon`, `toLat`) で離す（App と同じ構成。画素 = 度）。
+ */
 function dragB(initial: DomainProject, toLon: number, toLat: number): DomainProject {
   const time = timePointYear(1000);
   let root = initial;

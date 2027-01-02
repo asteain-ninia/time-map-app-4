@@ -97,7 +97,7 @@ describe('readIntervalDraft', () => {
         });
       }
       expect(of({ start: year(200) }).startError).toBe(PROPERTY_TEXT.intervalStartCrossesOlder('200年'));
-      // 続く期間の途中の終わりは地図に効かないので、終わりを一緒に変えても開始が先。
+      // 続く期間の途中の終了年は地図に反映されないため、終了年を一緒に変えても開始年が先になる。
       expect(of({ start: year(600), end: year(800) }).intents.map((i) => i.op)).toEqual([ChangeStart, SetEnd]);
     }
     // 途切れの前の歴史の錨は、自分の終わりまで。

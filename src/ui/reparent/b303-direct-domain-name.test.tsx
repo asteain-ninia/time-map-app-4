@@ -79,7 +79,7 @@ function history(owner: string, entries: ReadonlyArray<{ readonly year: number; 
 const ddName = (root: DomainProject, year: number): string | undefined =>
   recordedFeaturesAt(root, year).find((f) => isDirectDomainLeaf(f) && f.parentId === P)?.attributes.name;
 
-/** 画面と同じ道で、`year` に C1 を P の下へ移す（`name` はダイアログで付けた直轄領の名前）。 */
+/** 画面と同じ経路で、`year` に C1 を P の下へ移す（`name` はダイアログで付けた直轄領の名前）。 */
 function reparent(root: DomainProject, year: number, name?: string): DomainRoot {
   const r = buildAffiliationProposalForTargets(recordedFeaturesAt(root, year), [C1], parentExisting(P), {
     idState: createIdGeneratorState(0, 0),
@@ -284,7 +284,7 @@ describe('B303: 直轄領の名前は、上位領域の後の年の改名に付�
     ]);
     const renamed = committed(renameAt(root, Q, 2500, '後の Q'));
     expect(recordedFeaturesAt(renamed, 2600).find((f) => f.id === D)?.attributes.name).toBe('後の Q 直轄領');
-    // Q の下に居る記録は、改名の前の年も「Q 直轄領」になる（Q の直轄領として名前を揃える）。
+    // Q の下にある記録は、改名の前の年も「Q 直轄領」になる（Q の直轄領として名前を揃える）。
     expect(recordedFeaturesAt(renamed, 2100).find((f) => f.id === D)?.attributes.name).toBe('Q 直轄領');
     expect(recordedFeaturesAt(renamed, 1000).find((f) => f.id === D)?.attributes.name).toBe('P 直轄領');
   });
@@ -352,7 +352,7 @@ describe('直轄領の色は、上位領域の色に付いて行く（所有者�
   });
 
   it('自動の塗り分けが付けた色は、上位領域の改名・直轄領の名前の直しでは変わらず、上位領域の色を変えた年から付いて行く（所有者の答え 2026-12-13）', () => {
-    // 自動の塗り分けは「利用者が色を直した」印を立てずに、直轄領の色だけを書く。
+    // 自動の塗り分けは「利用者が色を直した」印を立てずに、直轄領の色だけを設定する。
     const s0 = reparent(PLAIN, 1000);
     const dd = ddIdOf(s0, 1000);
     const auto: DomainRoot = {

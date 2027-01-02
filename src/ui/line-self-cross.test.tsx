@@ -1,5 +1,5 @@
-// 線情報は自分と交わってよい（FR-32。所有者の裁定）。形を作る・変える・写す・読み込む・保存する
-// 処理のいずれも、交わりや同じ位置の通り直しを理由に拒否せず、通知も出さない。
+// 線情報は自己交差してよい（FR-32。所有者の裁定）。作成・変形・複製・読み込み・保存のいずれの
+// 処理でも、交差や同じ位置を再び通ることを理由に拒否せず、通知も出さない。
 import { describe, expect, it } from 'vitest';
 
 import { ADD_TOOL_KIND, confirmShape, placeVertex, startSession, PARENT_UNSET } from '../domain/add/index';
@@ -59,7 +59,7 @@ function access(root: DomainRoot) {
 const pointsOf = (root: DomainRoot, id = 'L'): At[] =>
   shapesAt(root, YEAR).get(id)![0]!.map(({ lon, lat }) => [Math.round(lon * 100) / 100, Math.round(lat * 100) / 100]);
 
-/** 開き直しても同じ記録で、修復の行も、知らせも、保存前の確認も出ない。 */
+/** 開き直しても同じデータであり、修復の行も、通知も、保存前の確認も出ない。 */
 function expectClean(root: DomainRoot): void {
   expect(checkConsistency(root, CAL)).toEqual({ ok: true, inconsistencies: [] });
   expect(checkBeforeSave(root, CAL)).toEqual([]);

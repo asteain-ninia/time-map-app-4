@@ -51,7 +51,8 @@ describe('右サイドバーの入力を捨てる前の確認', () => {
     expect(dialog).toHaveAccessibleName(PROPERTY_STRINGS.draftDiscardTitle);
     expect(screen.getByTestId('draft-discard-confirm-backdrop')).toBeInTheDocument();
     expect(screen.getByTestId('draft-discard-confirm-message')).toHaveTextContent('織田領（1200年）');
-    // 焦点はボタンでなく確認の根に置く。押したままの Enter が届いても、どちらの答えにもならない。
+    // フォーカスはボタンではなく確認ダイアログのルート要素に置く。押したままの Enter キーが
+    // 届いても、どちらの選択も確定しない。
     expect(dialog).toHaveFocus();
     expect(onModalChange).toHaveBeenLastCalledWith(true);
     close();

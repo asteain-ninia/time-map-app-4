@@ -80,7 +80,7 @@ function harness(): PortHarness {
 
 describe('createLiveContextMenuPort (FR-96 right-click wiring, bughunt2)', () => {
   it('a feature-body right-click promotes the hit feature and opens the menu at the cursor', () => {
-    // promotes を渡していない。省略時に昇格が止まると、合成ルートが渡し忘れた瞬間に、右クリックの
+    // promotes を渡していない。省略時に昇格が止まると、合成ルートが渡し忘れた場合に、右クリックの
     // ［削除］が「右クリックした地物」に効かなくなる（教訓 5.11 の退行）。
     const h = harness();
     const hit = featureBodyHit(asFeatureId('f-1'));

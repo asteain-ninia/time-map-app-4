@@ -47,7 +47,7 @@ function boxRing([w, s, e, n]: Box): GeoRing {
 
 /**
  * 東西の辺を `step` 度ごとに刻み、0.5 度ずつ波打たせた枠。まっすぐな幅広の帯の場合は
- * `direct-domain.long-edge.test.ts` が見る（B105）。
+ * `direct-domain.long-edge.test.ts` で確認する（B105）。
  */
 function wavyBoxRing([w, s, e, n]: Box, step: number): GeoRing {
   const south: WorldCoordinate[] = [];

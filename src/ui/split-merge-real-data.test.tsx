@@ -170,8 +170,8 @@ describe.skipIf(!existsSync(canonicalPath))('実データ — 分ける・結ぶ
     const split = classifyNewAnchors(root, afterSplit, 3000);
     expect(split.idsOnly).toEqual([]);
     expect(split.nothing).toEqual([]);
-    // 増えるのは、アルラーク国と、残りの 4 つの片をまとめた新しい地物の計 2 本。
-    // 切り口が共有辺の途中に入る隣（領域06）は、錨を増やさずに既存の錨へ切り口が入る（形は変わらない。B368）。
+    // 増えるのは、アルラーク国と、残りの 4 つの断片をまとめた新しい地物の計 2 本。切り口が共有辺の途中に入る
+    // 隣接する地物（領域06）は、歴史の錨を増やさずに既存の歴史の錨へ切り口が入る（形は変わらない。B368）。
     expect(anchorCount(afterSplit) - anchorCount(root)).toBe(split.shapeOrMembers.length);
     expect(split.shapeOrMembers.length).toBe(2);
     expect(split.shapeOrMembers).toContain('アルラーク国');
@@ -212,7 +212,7 @@ describe.skipIf(!existsSync(canonicalPath))('実データ — 分ける・結ぶ
       expect(at(afterMerge, 3199).features.some((f) => f.id === gone.id)).toBe(true);
     }
 
-    // 読み込みの検査も保存前の検査も何も言わず、保存して読み直しても同じ。
+    // 読み込みの検査も保存前の検査も問題を報告せず、保存して読み直しても同じ。
     expect(checkConsistency(afterMerge, calendar).inconsistencies).toEqual([]);
     expect(checkBeforeSave(afterMerge, calendar)).toEqual([]);
     const parsed = parseManifest(JSON.parse(JSON.stringify(serialize(afterMerge))));

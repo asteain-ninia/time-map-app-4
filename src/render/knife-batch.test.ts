@@ -140,7 +140,7 @@ describe('buildKnifePrimitives — cut line + fixed circle (受け入れ基準3 
         l.points[1]!.lat === 2,
     );
     expect(closing).toBeDefined();
-    // N-10: 閉じたら閉じる辺も分断線と同じ実線になる（薄い細線だと見落とされる）。
+    // N-10: 閉じたときは、閉じる辺も分断線と同じ実線になる（薄い細線だと見落とされる）。
     expect(closing!.stroke).toBe(DEFAULT_KNIFE_STYLE.cutStroke);
     expect(closing!.widthPx).toBe(DEFAULT_KNIFE_STYLE.cutWidthPx);
   });

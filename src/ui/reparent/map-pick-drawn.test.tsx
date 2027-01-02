@@ -97,7 +97,7 @@ function mount(options: { readonly marked?: readonly string[]; readonly centerLo
     click: ([lon, lat]: readonly [number, number]): void => {
       fireEvent.pointerDown(screen.getByTestId('reparent-input-layer'), { clientX: lon, clientY: lat, button: 0 });
     },
-    /** 選んでいる対象と行き先。地図の強調が、その 2 つの形と同じことも見る。 */
+    /** 選択中の対象と行き先。地図の強調表示が、その 2 つの形と同じことも確認する。 */
     picked: (): readonly [string, string] => {
       const target = text('reparent-target');
       const parent = text('reparent-parent');

@@ -62,7 +62,7 @@ function twoTopLevelLeaves(): DomainRoot {
   return project;
 }
 
-/** `project` に、下位領域の無い集約地物 `hollow`（記録はあるが、その年に存在しない）を足す。 */
+/** `project` に、下位領域のない集約地物 `hollow`（記録はあるが、その年に存在しない）を追加する。 */
 function withHollowAggregate(project: DomainRoot): DomainRoot {
   const hollow = createAggregateFeature(asFeatureId('hollow'), createBasicAttributes('空の国', 1000, 1000), color);
   return applyAddProposal(project, {
@@ -251,8 +251,8 @@ describe('ReparentToolController — 所属変更 actually reparents (bughunt3 r
     clickInput(1, 1);
     expect(screen.getByTestId('reparent-target').textContent).toBe('leaf-a');
     expect(screen.getByTestId('reparent-guide').textContent).toContain('新しい上位領域');
-    // ［所属を変更］は対象さえ掴んでいれば押せる（押すと 3 択の板が開く）。地図に描かれていない集約地物も
-    // 上位領域に選べるようにするためである。
+    // ［所属を変更］は対象を選択していれば押せる（押すと 3 択のダイアログが開く）。地図に描かれていない
+    // 集約地物も上位領域に選べるようにするためである。
     expect(screen.getByTestId('reparent-confirm')).not.toBeDisabled();
 
     // Second click = new parent (leaf-b) — 板の「既存から選ぶ」枝の初期値になる。
@@ -267,7 +267,8 @@ describe('ReparentToolController — 所属変更 actually reparents (bughunt3 r
     expect(parentIdOf(effectiveById(h.store, 'leaf-a'))).toBe(asFeatureId('leaf-b'));
   });
 
-  // B594: 3 つの段がそれぞれ次の操作を言う。文は、案内に必ず残る 160px（12px の全角で 13 字）に収める。
+  // B594: 3 つの段階がそれぞれ次の操作を案内する。文は、案内に必ず残る 160px（12px の全角で 13 字）に
+  // 収める。
   it('案内は、地物の選択 → 上位領域の選択 → ［所属変更を確定］と進み、どれも切れない長さ', () => {
     const h = mountReparent();
     activateReparent(h.store);
@@ -392,7 +393,8 @@ describe('ReparentToolController — 所属変更 actually reparents (bughunt3 r
 
     clickInput(1, 1); // 対象 = leaf-a
     fireEvent.click(screen.getByTestId('reparent-confirm'));
-    // 候補の木には添え書き付きで出て、選べる（確定と同じ判定が、存在しない集約地物も見る）。
+    // 候補のツリーには添え書き付きで表示され、選択できる（確定と同じ判定で、存在しない集約地物も
+    // 対象に含める）。
     const row = screen.getByTestId('reparent-parent-existing-pick-item-hollow');
     expect(row).not.toBeDisabled();
     expect(screen.getByTestId('reparent-parent-existing-pick-absent-hollow').textContent).toBe(
@@ -428,7 +430,8 @@ describe('ReparentToolController — 所属変更 actually reparents (bughunt3 r
       target: { value: '試しの本国' },
     });
     fireEvent.click(screen.getByTestId('reparent-options-confirm'));
-    // 板は閉じない。理由が板の中に出て、打った名前も選んだ行き先もそのまま。
+    // ダイアログは閉じない。理由がダイアログ内に表示され、入力した名前も選んだ行き先もそのまま
+    // 残る。
     expect(screen.getByTestId('reparent-options-dialog')).toBeInTheDocument();
     expect(screen.getByTestId('reparent-options-message').textContent).toContain('試しの断り');
     expect(
@@ -491,7 +494,7 @@ describe('ReparentToolController — 所属変更 actually reparents (bughunt3 r
     expect(screen.getByTestId('reparent-target').textContent).toBe('leaf-a');
     expect(screen.getByTestId('reparent-confirm-none')).not.toBeDisabled();
 
-    // Click 最上位へ → 独立の枝で 3 択の板が開く。確定そのもの（parentNone）はこの経路でしか
+    // Click 最上位へ → 独立の枝で 3 択のダイアログが開く。確定処理（parentNone）はこの経路でしか
     // 到達できないので、ここで UI から最後まで通す。
     fireEvent.click(screen.getByTestId('reparent-confirm-none'));
     expect(screen.getByTestId('reparent-detach-confirm')).toBeInTheDocument();
@@ -533,7 +536,8 @@ describe('ReparentToolController — 所属変更 actually reparents (bughunt3 r
     const h = mountReparent({ onModalChange: (open) => modal.push(open) });
     activateReparent(h.store);
     clickInput(1, 1);
-    // 板が出るまでは 1 度も名乗らない（板の側が出ている間だけ名乗る＝決定 (13)）。
+    // ダイアログが出るまでは 1 度も通知しない（ダイアログ側が表示されている間だけ通知する＝決定
+    // (13)）。
     expect(modal[modal.length - 1] ?? false).toBe(false);
     fireEvent.click(screen.getByTestId('reparent-confirm-none'));
     expect(modal[modal.length - 1]).toBe(true);

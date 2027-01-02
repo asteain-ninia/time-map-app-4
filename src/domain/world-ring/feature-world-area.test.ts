@@ -1,4 +1,4 @@
-// 世界を一周する輪を持つ地物の、地図に描く面（技術方針 §6.27）。集約地物は下位領域の和になる。
+// 世界を一周する輪を持つ地物の、描画用の面（技術方針 §6.27）。集約地物は下位領域の和になる。
 import { describe, expect, it } from 'vitest';
 
 import { createCoordinate } from '../coordinate';

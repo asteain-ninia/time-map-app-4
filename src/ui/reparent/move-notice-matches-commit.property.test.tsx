@@ -152,7 +152,7 @@ function commit(root: DomainProject, planned: Planned): DomainProject | null {
   }
 }
 
-/** その年に存在する地物の姿（id・種類・読まれる上位領域・直轄領か・角の座標）。 */
+/** その年に存在する地物の状態（id・種別・取得される上位領域・直轄領かどうか・角の座標）。 */
 function standing(root: DomainProject, year: number): string[] {
   const slice = existingSliceAt(root.histories, Y(year), CAL);
   const store = sliceVertexStore(slice);
@@ -185,8 +185,8 @@ function lostBetween(before: DomainProject, after: DomainProject, skip?: Readonl
 }
 
 /**
- * 確定の前の記録で、`parentId` を上位領域とする直轄領の id（操作の年以降に効く記録があるもの）。
- * 自身の履歴の記録で見る。ほかの国の直轄領や普通の下位領域は入らない。
+ * 確定前の記録で、`parentId` を上位領域とする直轄領の id（操作の年以降に有効な記録があるもの）を
+ * 返す。自身の履歴の記録から判定し、ほかの国の直轄領や通常の下位領域は含めない。
  */
 function directDomainIdsOf(root: DomainProject, parentId: FeatureId, year: number): FeatureId[] {
   return root.histories
@@ -202,7 +202,7 @@ function directDomainIdsOf(root: DomainProject, parentId: FeatureId, year: numbe
     .map((h) => h.featureId);
 }
 
-/** 予告が言う、どの年にも存在しなくなる上位領域と、その記録の行く末。 */
+/** 予告が示す、どの年にも存在しなくなる上位領域と、その記録の扱い。 */
 const nowhereSaid = (plans: readonly EmptiedParentPlan[]): string[] =>
   plans.flatMap((p) =>
     p.nowhere === undefined ? [] : [`${String(p.featureId)}:${p.nowhere}${domainYearsText(p.droppedDirectDomainYears ?? [])}`]).sort();
@@ -211,7 +211,7 @@ const nowhereSaid = (plans: readonly EmptiedParentPlan[]): string[] =>
 const domainYearsText = (years: Parameters<typeof intervalsText>[0]): string =>
   years.length === 0 ? '' : `＋直轄領 ${intervalsText(years)}`;
 
-/** 確定した後の知らせが言う、どの年にも存在しなくなった上位領域と、その記録の行く末。 */
+/** 確定後の通知が示す、どの年にも存在しなくなる上位領域と、その記録の扱い。 */
 const nowhereDone = (before: DomainProject, after: DomainProject): string[] =>
   aggregatesGoneBetween(before.histories, after.histories, null, CAL)
     .map((c) => `${String(c.featureId)}:${c.whole ? NOWHERE_RECORD.Removed : NOWHERE_RECORD.Kept}${domainYearsText(c.droppedDirectDomainYears)}`)
@@ -330,7 +330,7 @@ describe('所属変更と形を無くす確定: 予告は確定と同じで、�
             if (kept === undefined) {
               expect(existenceIntervals(now, history.featureId), `${label}: ${String(history.featureId)} が無くなった`).toEqual([]);
             } else if (existenceIntervals(now, history.featureId).length > 0 || !lost.has(String(history.featureId))) {
-              // 記録ごと無くなった地物を指す所属と一覧の載りだけは、一緒に外れる。
+              // 記録ごと無くなった地物を指す所属と一覧の項目だけは、一緒に取り除かれる。
               if (gone.size === 0) expect(kept, `${label}: ${String(history.featureId)} の記録`).toBe(history);
               else expect(recordText(kept, gone), `${label}: ${String(history.featureId)} の記録`).toBe(recordText(history, gone));
             }
@@ -372,7 +372,8 @@ describe('所属変更と形を無くす確定: 予告は確定と同じで、�
       }),
       { numRuns: 800, seed: fcSeed(20261225) },
     );
-    // 生成器が、見たい形（上位領域が存在しなくなる確定・戻す往復）を実際に通している。
+    // 生成器が、確認したいケース（上位領域が存在しなくなる確定と、戻す往復）を実際に
+    // 通していることを確認する。
     expect(seen.moved).toBeGreaterThan(200);
     expect(seen.vanished).toBeGreaterThan(40);
     expect(seen.emptied).toBeGreaterThan(40);

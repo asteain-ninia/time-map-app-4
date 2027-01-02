@@ -1,4 +1,4 @@
-// 世界を一周する輪郭の、手で答えの分かる形での内外・面積・収まり・重なり・塗りの形。
+// 世界を一周する輪郭について、手計算で答えが分かる形の内外・面積・包含・重なり・塗りの形。
 import { describe, expect, it } from 'vitest';
 
 import { createCoordinate, type WorldCoordinate } from '../coordinate';

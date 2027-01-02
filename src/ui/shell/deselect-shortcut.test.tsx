@@ -15,7 +15,7 @@ import { buildDefaultKeymap } from './default-keymap';
 import { useShortcuts } from './useShortcuts';
 import { EDIT_MODE, type EditMode } from '../state/session';
 
-/** `id` に何もしない処理を登録して共通の割り振りを動かし、その処理を返す（呼ばれたかを見る）。 */
+/** `id` に何もしない処理を登録して共通の割り振りを動かし、その処理を返す（呼ばれたかを確認する）。 */
 function dispatchWith(id: CommandId, mode: EditMode, suspended = false): ReturnType<typeof vi.fn> {
   const registry = new CommandRegistry();
   const run = vi.fn();
@@ -43,8 +43,8 @@ describe('HB5-4 選択解除 — Escape binding + priority', () => {
   });
 
   it('読むだけでも Escape で選択が外れる（裁定 N-4(A)）', () => {
-    // 読むだけでも選べるので、選んだものを外す手が無いと行き止まりになる。通すのは選択解除だけで、ほかの編集は
-    // 止まったまま（`permissions.ts` の `EDITING_COMMANDS`）。
+    // 閲覧のみでも選択できるため、選択を解除する手段が無いと行き止まりになる。許可するのは選択解除だけで、
+    // ほかの編集コマンドは無効のまま（`permissions.ts` の `EDITING_COMMANDS`）。
     const run = dispatchWith(COMMAND_ID.EditDeselect, EDIT_MODE.View);
     fireEvent.keyDown(window, { key: 'Escape' });
     expect(run).toHaveBeenCalledTimes(1);

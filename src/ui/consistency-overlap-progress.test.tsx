@@ -1,4 +1,4 @@
-// 確定の重なりの検出が、1 つの断面を調べているあいだも、進みを組ごとに返すこと。
+// 確定時の重なり検出が、1 つの断面を調べているあいだも、進捗を組ごとに返すこと。
 import { describe, expect, it } from 'vitest';
 
 import { createEditProposal, type ProcessProgress } from '../domain/consistency/index';

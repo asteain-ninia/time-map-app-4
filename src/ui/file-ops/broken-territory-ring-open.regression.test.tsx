@@ -41,7 +41,7 @@ it('通知だけを含むファイルを開くと両方を1回知らせ、記録
   const p=project(true,false), app=await mount(p);
   await waitFor(()=>expect(app.store.getState().domain.histories).toEqual(p.histories));
   expect(app.has('repair-dialog')).toBe(false);
-  // 境の件数は、開いた記録を画面に出した後で数えるので、遅れて後ろに続く。
+  // 境の件数は、開いた記録を画面に出した後で数えるので、遅れて表示される。
   await waitFor(()=>expect(app.text('statusbar-result')).toContain(seamLabel+' 1 件'));
   const text=app.text('statusbar-result');
   expect(text).toContain(brokenLabel+' 1 件');

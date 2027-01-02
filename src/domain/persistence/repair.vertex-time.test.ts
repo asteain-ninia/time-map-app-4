@@ -56,7 +56,7 @@ function entry(
   );
 }
 
-/** 点の地物の錨。`cited` だけを引き、`stray` は頂点の表に残るだけ（どの地物も引かない写し）。 */
+/** 点の地物の錨。`cited` だけを参照し、`stray` は頂点の表に残るだけ（どの地物からも参照されない写し）。 */
 function pointEntry(
   featureId: string,
   cited: Pt,
@@ -145,7 +145,7 @@ describe('B72: 頂点を揃える修復は、食い違っていない年と頂�
     // 動かした記録は残る。
     expect(coordAt(out, 'F', 1000, 'a2')).toEqual([10, 10]);
     expect(coordAt(out, 'F', 1500, 'a2')).toEqual([12, 12]);
-    // 食い違っていた a1 は 1500 年に揃う（どちらも動かしていないので、先からある F の座標）。
+    // 食い違っていた a1 は 1500 年に揃う（どちらも動かしていないので、先に存在する F の座標）。
     expect(coordAt(out, 'F', 1500, 'a1')).toEqual([10, 0]);
     expect(coordAt(out, 'G', 1500, 'a1')).toEqual([10, 0]);
     // 錨は増えない。
@@ -166,7 +166,7 @@ describe('B72: 頂点を揃える修復は、食い違っていない年と頂�
     // G の動かした記録が正。
     expect(coordAt(out, 'G', 1000, 'a1')).toEqual([10, 0]);
     expect(coordAt(out, 'G', 1500, 'a1')).toEqual([11, 0]);
-    // F の 1 本の錨は、1500 年の境目で割って後ろだけを揃える。1000 年は元の座標のまま。
+    // F の 1 本の錨は、1500 年の境目で分割し、それ以降だけを揃える。1000 年は元の座標のまま。
     expect(coordAt(out, 'F', 1000, 'a1')).toEqual([10, 0]);
     expect(coordAt(out, 'F', 1500, 'a1')).toEqual([11, 0]);
     expect(startsOf(out, 'F')).toEqual([[1000, 1500], [1500, null]]);
@@ -246,7 +246,7 @@ describe('B72: 頂点を揃える修復は、食い違っていない年と頂�
     expect(coordAt(project, 'F', 1500, 'a1')).toEqual([10, 0]);
   });
 
-  // 表に残っているだけの写しは、その錨でその頂点が居たことの記録ではない。
+  // 表に残っているだけの写しは、その錨でその頂点が存在したことの記録ではない。
   it('初めて頂点を引いた錨を「動かした版」と読まず、動かした記録を巻き戻さない', () => {
     const project = projectOf([
       // A は 100 年に v を (0,0) から (1,0) へ動かした。

@@ -77,7 +77,7 @@ describe('直していない歴史の錨の値と形は変わらない（所有�
     expect(corners(moved, 'A', 1200)).toContainEqual([83, 13]);
     const pieces = featuresAt(moved, Y(1300)).map((f) => corners(moved, String(f.id), 1300));
     expect(pieces).toHaveLength(2);
-    // 切り口の上の端はどちらの片でも (75, 10) のまま、動かした角は後の年にも付いて行く。
+    // 切り口の上の端はどちらの片でも (75, 10) のまま、動かした角はより新しい年にも追随する。
     for (const piece of pieces) expect(piece).toContainEqual([75, 10]);
     expect(pieces.flat()).toContainEqual([83, 13]);
   });

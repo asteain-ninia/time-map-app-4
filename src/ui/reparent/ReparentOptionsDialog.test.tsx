@@ -209,7 +209,7 @@ describe('ReparentOptionsDialog — 台帳と同じツリーから親を選ぶ�
     expect(row).toBeDisabled();
     const qualifier = row.querySelector('.parent-tree__qualifier');
     expect(qualifier).toHaveTextContent(parentName);
-    // 子の title があると祖先の title が隠れる。理由と省略前の全情報を同じ札に載せる。
+    // 子の title があると祖先の title が隠れる。理由と省略前の全情報を同じ要素に設定する。
     expect(row).toHaveAttribute('title', [reason, name, qualifier?.textContent, kindLabel].join('\n'));
     for (const part of ['name', 'qualifier', 'kind']) {
       const span = row.querySelector('.parent-tree__' + part);
@@ -759,7 +759,7 @@ describe('ReparentOptionsDialog — その年に存在しない上位領域（B1
   });
 });
 
-// B432: その年の候補に居ない行き先でも、予告の名前を空にしない（記録から引く）。
+// B432: その年の候補に含まれない行き先でも、予告の名前を空にしない（記録から引く）。
 describe('ReparentOptionsDialog — 候補に居ない行き先の名前（B432）', () => {
   it('選べない理由の文に、記録から引いた名前が出る', () => {
     mount({
@@ -773,7 +773,8 @@ describe('ReparentOptionsDialog — 候補に居ない行き先の名前（B432�
   });
 });
 
-// B432・仮決定 74: その年に居て名前の無い地物は、一覧・地図と同じく id で呼ぶ（「」にしない・行を消さない）。
+// B432・仮決定 74: その年に存在し名前のない地物は、一覧・地図と同じく id で表示する（「」にしない・行を
+// 消さない）。
 describe('ReparentOptionsDialog — その年に居て名前の無い地物（B432）', () => {
   it('すでに下位領域の予告と行き先の行が、空の名前ではなく id で出る', () => {
     const nameless = (f: Feature): Feature => ({ ...f, attributes: { ...f.attributes, name: '' } });
@@ -952,7 +953,7 @@ describe('B1300: 現在選んでいる枝の行き先だけを検査する', () 
     fireEvent.click(screen.getByTestId(next === 'independent' ? 'reparent-parent-none' : 'reparent-create-terminal-top'));
     expect(screen.queryByTestId('reparent-options-ineligible')).toBeNull();
     expect(confirm).toBeEnabled();
-    // 戻れば同じ不適格な置き場が選ばれており、確定できないことも確認する。
+    // 戻れば同じ不適格な行き先が選ばれており、確定できないことも確認する。
     if (next === 'independent') fireEvent.click(screen.getByTestId('reparent-parent-create'));
     else fireEvent.click(screen.getByTestId('reparent-create-terminal-under'));
     expect(confirm).toBeDisabled();

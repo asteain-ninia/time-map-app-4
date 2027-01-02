@@ -55,7 +55,9 @@ const featureMove = (feature: string, ...ids: string[]): DragTarget => ({
   movedVertexRenames: renames(ids),
 });
 
-/** 1000 年に `start` で押して `end` で離す（App と同じ組み立てと確定）。`snap` は離すときに残っている吸着の相手。 */
+/**
+ * 1000 年に `start` で押して `end` で離す（App と同じ組み立てと確定）。`snap` は離すときに残っている吸着先である。
+ */
 function release(root: DomainRoot, target: DragTarget, start: WorldCoordinate, end: WorldCoordinate, snap?: string) {
   const ctx = { getRoot: () => root, getTime: () => Y(1000) };
   const session = updateDrag(beginDrag(target, start), {

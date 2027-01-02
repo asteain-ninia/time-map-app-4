@@ -96,7 +96,8 @@ describe('吸着の予告を置けるかどうかに合わせる', () => {
       expect(app.store.getState().snapSettings.tolerancePx).toBe(12);
       await at(app, p.clientX, p.clientY, 'click');
       expect(count(app)).toBe(1);
-      // 既定半径の直内11.9pxと直外12.1px。倍率の度数上限はこの材料では16px超なので12が効く。
+      // 既定半径のすぐ内側 11.9px とすぐ外側 12.1px。倍率の度数上限はこのデータでは 16px 超なので
+      // 12 が効く。
       await at(app, p.clientX - 11.9, p.clientY, 'hover');
       expect(message(app)).toBe(refusal);
       await at(app, p.clientX - 11.9, p.clientY, 'click');

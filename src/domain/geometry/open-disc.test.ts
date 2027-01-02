@@ -73,7 +73,7 @@ describe('ほかの面を全部除いた土地に収まる円', () => {
     expect(openDiscDeg2(folded(175, 0, 185, 10), [box(-190, -1, -170, 11)])).toBe(0);
   });
 
-  // 片と穴をでたらめに置く（穴が外周の外へ出る形・片どうしが重なる形を含む）。
+  // 片と穴をランダムに置く（穴が外周の外へ出る形・片どうしが重なる形を含む）。
   it('穴や片の置き方が壊れていても、見つけた円の広さは、本当に残る土地の広さを超えない', () => {
     const boxArb = fc.tuple(fc.nat(9), fc.nat(9), fc.integer({ min: 1, max: 8 }), fc.integer({ min: 1, max: 8 }));
     const pieceArb = fc.record({ outer: boxArb, holes: fc.array(boxArb, { maxLength: 3 }) });

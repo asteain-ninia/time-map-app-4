@@ -184,7 +184,7 @@ const childB = polyLeaf(
   AGG_ID,
 );
 
-// 北緯 45 度より北の全部。世界を一周する輪郭（FR-07）は、平らな多角形で書けない。
+// 北緯 45 度より北の全域。世界を一周する輪郭（FR-07）は、平面の多角形では表せない。
 const circlingBase = polyLeaf('f-circling', 'vCW', [[0, 45], [120, 45], [-120, 45]]);
 const circling = {
   ...circlingBase,
@@ -284,7 +284,8 @@ describe('leafAtPoint broad-phase index ≡ full scan (S3d)', () => {
     // Aggregate children resolve to the INDIVIDUAL leaves (distinct ids).
     expect(leafAtPoint(ROOT, time, { lon: 32, lat: 32 })).toBe(childA.feature.id);
     expect(leafAtPoint(ROOT, time, { lon: 36, lat: 32 })).toBe(childB.feature.id);
-    // 世界を一周する輪郭を持つ面は、どの経度でも、どの周でも当たる。海岸線の上は当たらない。
+    // 世界を一周する輪郭を持つ面は、どの経度・どの周回でも当たり判定が成立する。海岸線の上は
+    // 当たらない。
     for (const lon of [0, 179.9, -170, 550]) expect(leafAtPoint(ROOT, time, { lon, lat: 48 })).toBe(circling.feature.id);
     expect(leafAtPoint(ROOT, time, { lon: 60, lat: 45 })).toBeNull();
     // Empty space clears.

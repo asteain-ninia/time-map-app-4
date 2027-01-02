@@ -151,7 +151,7 @@ function merge(root: DomainProject, year: number, targetIds: readonly string[]):
   return res.state;
 }
 
-/** どの年にも存在しない上位領域を指す記録が無く（dangling-parent）、保存の前の確認が止めない。 */
+/** どの年にも存在しない上位領域を指す記録が無く（dangling-parent）、保存前の確認で止まらない。 */
 function expectSavable(root: DomainProject): void {
   expect(
     checkConsistency(root, calendar)
@@ -169,7 +169,8 @@ const rawParentAt = (root: DomainProject, id: FeatureId | string, year: number):
 describe('B191: 上位領域がどの年からも消える操作で、記録が壊れた参照にならない', () => {
   it('1: P が居ない 1550 年に C を分割し、1100 年に C を「上位領域なし」へ移す（P が丸ごと消える）', () => {
     const { state, piece } = split(world([[1100, 1500]]), 'C', 1550, 5);
-    // 分割でできた片は、P の居ない 1550 年にも P を指す（所属を外す歴史の錨を書かない。段階 3）。
+    // 分割でできた片は、P が存在しない 1550 年にも P を指す（所属を外す歴史の錨を追加しない。段階
+    // 3）。
     expect(rawParentAt(state, piece, 1550)).toBe('P');
     const moved = reparent(state, 1100, ['C'], parentNone);
     expect(moved.histories.some((h) => h.featureId === fid('P'))).toBe(false);
@@ -278,7 +279,8 @@ describe('B191: 上位領域がどの年からも消える操作で、記録が�
       },
       choice: { adjust: fid('Y') },
     }], calendar);
-    // 修復は形が残らない差し引きを断る（B91 の決まり）。断るので記録は元のままで保存できる。
+    // 修復処理は、形が残らない差し引きを拒否する（B91 の決まり）。拒否するため記録は元のままで
+    // 保存できる。
     expect(result).toEqual({ kind: 'rejected', reason: SUBTRACT_REJECTION.FeatureGone });
     expectSavable(moved);
   });

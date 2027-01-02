@@ -28,7 +28,7 @@ function split(stripShift: number) {
   return prepareSplit(target, vertices, createClosedKnifeLine(CUT.map(at))).result;
 }
 
-/** この材料の穴のない凸多角形を、頂点列の始点・向きによらず見分ける。 */
+/** このテストデータの穴のない凸多角形を、頂点列の始点・向きによらず判定する。 */
 function sameCorners(poly: GeoPolygon, cells: readonly Cell[]): boolean {
   const outer = poly[0];
   return poly.length === 1 && outer?.length === cells.length && cells.every(([x, y]) =>

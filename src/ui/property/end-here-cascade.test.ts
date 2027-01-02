@@ -101,7 +101,7 @@ function parentAt(root: DomainProject, id: string, year: number): string | null 
   return parent === undefined ? null : String(parent);
 }
 
-/** その年に集約地物 `id` の下位領域として存在する地物（並べ替え済み）。`id` が居なければ undefined。 */
+/** その年に集約地物 `id` の下位領域として存在する地物（並べ替え済み）。`id` が存在しなければ undefined。 */
 function childrenAt(root: DomainProject, id: string, year: number): string[] | undefined {
   const present = byId(root, year);
   if (present.get(id)?.kind !== 'aggregate') return undefined;
@@ -192,7 +192,7 @@ function live(
   return { ...undoRedo(begun.result as Parameters<typeof undoRedo>[0]), cascaded: begun.cascaded };
 }
 
-/** 「この年で終了する」（画面の入口の断りも通す）。押す前の板の材料（`planEnding`）も返す。 */
+/** 「この年で終了する」（画面の入口の拒否条件も通す）。押す前の確認画面の材料（`planEnding`）も返す。 */
 function endHere(root: DomainProject, id: string, year: number): Done & { readonly plan: ReturnType<typeof planEnding> } {
   const t = Y(year);
   const target = endHereTargetOf(root, fid(id), t, calendar);
@@ -201,7 +201,7 @@ function endHere(root: DomainProject, id: string, year: number): Done & { readon
   return { ...live(root, buildEndHereIntent(fid(id), target.entry.anchor.id, t)), plan };
 }
 
-/** `id` の、その年に効いている錨の終わりを外す（存続期間の欄の「終わり」を空にする）。 */
+/** `id` の、その年に適用されている歴史の錨の終了年を外す（存続期間の欄の「終わり」を空にする）。 */
 function clearEnd(root: DomainProject, id: string, year: number): Done {
   const history = root.histories.find((h) => h.featureId === fid(id));
   const entry = history?.series.entries.filter((e) => e.start.year <= year && (e.end === null || e.end.year >= year)).at(-1);
@@ -415,7 +415,10 @@ describe('F4 の形で終わらせた後に、終わりを外す（2026-11-08 �
     expect([parentAt(done.state, 'A', 1700), parentAt(done.state, n, 1700), parentAt(done.state, u, 1700)]).toEqual([n, u, null]);
   });
 
-  /** 1000 年からの連合 U ＞ 国 N ＞ 州 A（A のほかに下位領域は無く、どれにも終わりが無い）。`shapelessFrom` の年から A は形を無くす。 */
+  /**
+   * 1000 年からの連合 U ＞ 国 N ＞ 州 A（A のほかに下位領域はなく、どれにも終了年がない）。`shapelessFrom` の年から A
+   * は形状を持たなくなる。
+   */
   function lone(shapelessFrom?: number): DomainProject {
     const a = leafTile('A', 0, 0, 10, 10, 'N');
     return project([
@@ -570,13 +573,15 @@ describe('F4 の形で終わらせた後に、終わりを外す（2026-11-08 �
     }).prepare([intent]);
     expect(prepared.ok && [prepared.proposal.anchorTime.year, prepared.recolorAt.year]).toEqual([1500, 1500]);
 
-    // X が居るのは 1600〜1700 年だけ。書いた終了年（1800 年）より前に終わる面とも、重なりを確認する。
+    // X が存在するのは 1600〜1700 年だけ。指定した終了年（1800 年）より前に終わる面とも、重なりを
+    // 確認する。
     expect(askedWithX(ended, intent, 1600, 1700)).toEqual([[true, 1600]]);
     expect(askedWithX(ended, intent, 1600, null)).toEqual([[true, 1600]]);
   });
 
   it('連合の終了年が、連合が最後に存在した年より新しい年に書いてある形: より新しい年へ変更すると、最後に存在した年から先の重なりを確認する。終了年を消すと、何も現れないので重なりを聞かない', () => {
-    // 連合 U に終了年 1700 を書いてから、州 A を 1500 年で終わらせる。1500〜1700 年は、連合の記録はあるが存在しない。
+    // 連合 U に終了年 1700 を設定してから、州 A を 1500 年で終わらせる。1500〜1700 年は、連合の記録はあるが
+    // 存在しない。
     const written = live(lone(), buildSetEndIntent(fid('U'), lastOf(lone(), 'U').anchor.id, Y(1700))).state;
     const ended = live(written, buildEndHereIntent(fid('A'), written.histories.find((h) => h.featureId === fid('A'))!.series.entries[0]!.anchor.id, Y(1500))).state;
     expect([1499, 1500, 1699].map((year) => byId(ended, year).get('U')?.kind)).toEqual(['aggregate', undefined, undefined]);
@@ -721,7 +726,7 @@ describe('F8 終わらせる地物の直轄領は、その地物を指してい�
 // なり、直轄領だった土地がどの地物のものでもなくなる。所有者の裁定（終わりを外すと、終わらせる前の姿に
 // 戻る）のとおり戻る。上位領域を終わらせても直轄領の記録は切らず、上位領域の居ない年には存在しないと読む。
 
-/** その年の姿（id・上位領域・下位領域・直轄領の印）。終わらせる前と、終わりを外した後を比べる。 */
+/** その年の状態（id・上位領域・下位領域・直轄領のフラグ）。終わらせる前と、終了年を外した後を比べる。 */
 function picture(root: DomainProject, year: number): string {
   const features = featuresAt(root, Y(year));
   return features
@@ -923,7 +928,8 @@ describe('B284 上位領域が終わった後の直轄領は最上位の地物�
       ) as Parameters<typeof undoRedo>[0],
     );
     expectSound(placed, done, YEARS);
-    // 2000〜2500 年は終わらせる前の姿のまま。2500 年からは X が居て、直轄領は X の分だけ削れて B の下に残る。
+    // 2000〜2500 年は終わらせる前の状態のまま。2500 年からは X が存在し、直轄領は X の分だけ削られて B の下に
+    // 残る。
     for (const year of [2000, 2499]) expect(picture(done.state, year)).toBe(picture(s, year));
     const shapeOf = (root: DomainProject, year: number): string => {
       const f = byId(root, year).get(db);

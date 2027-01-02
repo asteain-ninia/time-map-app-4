@@ -63,7 +63,8 @@ describe('B1185: 作った歴史の錨を編集対象にする', () => {
     selected(added.anchor.id);
     expect(screen.getByTestId(`anchor-edit-open-${added.anchor.id}`)).toBeInTheDocument();
     expect(screen.queryByTestId(`anchor-edit-open-${old}`)).not.toBeInTheDocument();
-    // 印だけでなく実際の書き込み先も。古い1000年の開始を変えず、新しい錨を1450年へ動かす。
+    // 印だけでなく実際の書き込み先も確認する。古い 1000 年の開始年は変えず、新しい歴史の錨を 1450
+    // 年へ移動する。
     const start=screen.getByTestId(`anchor-interval-start-${added.anchor.id}-year`);
     act(()=>fireEvent.change(start,{target:{value:'1450'}}));
     await app.click('save-button');

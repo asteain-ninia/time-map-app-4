@@ -41,7 +41,7 @@ function feat(id: string, doc?: string): Feature {
 interface RenderOptions {
   readonly feature?: Feature;
   readonly editable?: boolean;
-  /** 親が持っている下書き。省略時は確定済みの本文（＝パネルが種にするのと同じ値）。 */
+  /** 親が持っている下書き。省略時は確定済みの本文（パネルが初期値として使う値と同じ）。 */
   readonly draft?: string;
 }
 
@@ -132,7 +132,7 @@ describe('作業メモのセクションは保存の責任を持たない（N-46
       target: { value: tooLong },
     });
 
-    // キー入力はそのまま親へ渡る。上限は、保存を押したときにパネルが調べる。
+    // キー入力はそのまま親へ渡る。上限は、保存を押したときにパネルが確認する。
     expect(onDraftChange).toHaveBeenCalledWith(tooLong);
     expect(screen.queryByTestId('detail-doc-message')).toBeNull();
   });

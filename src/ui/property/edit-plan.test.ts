@@ -91,9 +91,9 @@ describe('hasAnchorStartingAt は U02 の比較を通す（粒度の違いで取
     expect(hasAnchorStartingAt(seriesAt([1200, 6, 1]), timePointYear(1200), cal)).toBe(false);
   });
 
-  // 二分探索なので、線形の参照実装と答えが変わらないことを突き合わせる。系列の開始が厳密に
-  // 増加する（U09 の INV-1）という前提が崩れた列は渡さない ―― 崩れた列での挙動を
-  // 固定すると、不変条件のほうが後から嘘になる。
+  // 二分探索なので、線形の参照実装と結果が一致することを照合する。系列の開始が厳密に増加する（U09
+  // の INV-1）という前提が崩れた列は渡さない。崩れた列での挙動を固定すると、不変条件のほうが後から
+  // 成り立たなくなる。
   it('線形に舐めた結果と、二分探索の結果が全部の年で一致する', () => {
     const years = Array.from({ length: 60 }, (_, i) => i * 7); // 0,7,14,…,413
     const series = seriesAt(...years);
@@ -259,8 +259,7 @@ describe('月日から始まる錨は、その開始にいるとき上書きで�
 });
 
 describe('年ちょうどの時点から保存に渡す編集時刻は「年だけ」', () => {
-  // 年ちょうどの時刻から作る錨に月日を
-  // 焼き付けない（U-14「月日を勝手に補わない」）。
+  // 年ちょうどの時刻から作る錨に月日を持たせない（U-14「月日を勝手に補わない」）。
   it('1月1日つきの現在時刻でも、渡す時刻は年だけになる', () => {
     const p = plan({ time: timePointYearMonthDay(1573, 1, 1), series: seriesAt(0) });
     expect(p.editTime).toEqual(timePointYear(1573));
@@ -307,8 +306,8 @@ describe('新しい錨で増える量の概算（設計書 §A.3 / §D.3）', ()
   });
 
   it('画面に出すのは **保存ファイルの増分**（圧縮後）である', () => {
-    // 実測: 同じ歴史の錨 1 本で .gimoza は約 60.4 KiB しか増えない。圧縮前の大きさ（270 KiB）を見せると、4 倍以上に
-    // 見えてしまう。
+    // 実測: 同じ歴史の錨 1 本で .gimoza は約 60.4 KiB しか増えない。圧縮前の大きさ（270 KiB）を表示すると、4
+    // 倍以上に見えてしまう。
     const file = estimateAnchorFileBytes({ featureCount: 61, vertexCount: 3067 });
     expect(file).toBeGreaterThan(50_000);
     expect(file).toBeLessThan(75_000);
@@ -352,7 +351,7 @@ describe('保存の「効く範囲」を押す前に見せる（A1 / 反証 F1�
 
   it('「この姿がいつまで続くか」は、具体的な年で言えるときだけ出す', () => {
     expect(saveEffectOf(overwrite, [], '5000年').effectRange).toBe('この状態は5000年まで続きます。');
-    // この先ずっと続くなら出さない（いつも同じことを言う行で保存列を太らせない）。
+    // この先ずっと続くなら表示しない（いつも同じ内容の行で保存列を増やさない）。
     expect(saveEffectOf(overwrite, [], null).effectRange).toBeNull();
   });
 

@@ -513,7 +513,7 @@ describe('B465: 共有解除・吸着と年の境の対応', () => {
       for(const year of [0,1500,2000]){
         expect(spy.mock.calls.filter(([,t,id])=>t.year===year&&id===f('A'))).toHaveLength(1);
       }
-      // 根が替わった時は前の表を持ち越さない（同じ持ち主・時刻でも別の記録）。
+      // ルートが替わった時は前の表を持ち越さない（同じ持ち主・時刻でも別の記録）。
       const original=root;
       root={...root,selectionRenames:[]};
       expect(read.confirmedCornerForTimeMove?.(f('A'),v('A0'),y(1000),y(2700))).toBeUndefined();

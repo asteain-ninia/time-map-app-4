@@ -8,7 +8,7 @@ import { installClosedScreenPressGuard } from './closed-screen-press';
 const TYPES = ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click', 'dblclick'] as const;
 const ONE_PRESS = ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click'];
 
-/** jsdom の代わりの `PointerEvent`（`MouseEvent` の別名）はポインタの番号と種類を持たないので、持つものにする。 */
+/** jsdom の代わりの `PointerEvent`（`MouseEvent` の別名）はポインタの番号と種類を持たないので、それらを持たせる。 */
 class PointerEventWithPointer extends MouseEvent {
   readonly pointerId: number;
   readonly pointerType: string;

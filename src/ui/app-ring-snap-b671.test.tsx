@@ -267,7 +267,8 @@ describe('B671: ［穴・飛び地］で配置する頂点は既存の頂点へ�
     expect(split[1]![1].slice(1, 3)).toEqual(['v-c-0', 'v-c-3']);
     expect(split[1]![2]).toEqual(['172,2', '185,0', '185,10', '172,8']);
     expect(split).toEqual(await draw(LONGITUDE_SHIFT_TEXT.presetPacific, (lon) => lon));
-    // 隣 c の頂点が、保存の形（経度 -175〜-165 度）で記録されている場合。吸着した頂点の体は隣の記録のまま。
+    // 隣 c の頂点が、保存形式（経度 -175〜-165 度）で記録されている場合。吸着した頂点の本体は隣の
+    // 記録のまま。
     for (const [preset, lonOnMap] of [
       [LONGITUDE_SHIFT_TEXT.presetPrimeMeridian, (lon: number) => (lon > 180 ? lon - 360 : lon)],
       [LONGITUDE_SHIFT_TEXT.presetPacific, (lon: number) => lon],

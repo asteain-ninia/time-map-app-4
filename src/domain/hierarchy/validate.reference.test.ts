@@ -61,7 +61,7 @@ function randomScene(seed: number): Scene {
   const shift = (a: number, b: number, salt: number): number =>
     skewed ? ((((a * 31 + b * 17 + salt * 7 + seed) % 7) + 7) % 7 - 3) / 30 : 0;
   const corner = (w: number, s: number, col: number, row: number, dx: number, dy: number): WorldCoordinate => {
-    // 隣り合う升（歩幅 1）は同じ節を見るので角が一致する。歩幅が違えば升ごとに別の節になる。
+    // 隣り合う升（歩幅 1）は同じ節を参照するため角が一致する。歩幅が異なれば升ごとに別の節になる。
     const a = stride === 1 ? col + dx : col * 2 + dx;
     const b = stride === 1 ? row + dy : row * 2 + dy;
     return c(w + dx * cellW + shift(a, b, 1) * cellW, s + dy * cellH + shift(a, b, 2) * cellH);
@@ -284,7 +284,8 @@ describe('B226: 深い入れ子で面の控えを重複して作らない', () =
       expect(memo.hits - hits).toBe(depth);
       // 祖先100段でも頂点512個は1度分しか読まない（時刻や機械速度に依存しない）。
       expect(read.mock.calls.length).toBe(points.length);
-      // 覚えに残る座標の列も、祖先ごとの平らな写しではない。参照が同じ物は1度だけ数える。
+      // キャッシュに保持される座標の配列も、祖先ごとの平坦なコピーではない。参照が同じものは 1
+      // 度だけ数える。
       const seen = new Set<object>();
       const stack: unknown[] = [...memo.entries.values()].map((entry) => entry.signature);
       let scalars = 0;

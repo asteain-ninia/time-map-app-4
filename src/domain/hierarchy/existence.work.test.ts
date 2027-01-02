@@ -46,7 +46,8 @@ describe('B373: 5,000 系列・50,001 錨の仕事量', () => {
       const counted = trackedSlice(slice);
       expect(existingFeatures(counted.array, NOT_DISSOLVED)).toBe(counted.array);
       const { reads, fields } = counted.work();
-      // 現在は集約地物までの短い先読み + 全件3巡。さらに全件を読む悪化を許さない。
+      // 現在は集約地物までの短い先読みと全件の 3 回走査を行う。さらに全件を読む処理が増える悪化を
+      // 許さない。
       expect(reads).toBeGreaterThanOrEqual(slice.length);
       expect(reads).toBeLessThanOrEqual(3 * slice.length + firstAggregate + 1);
       expect(fields).toBeGreaterThanOrEqual(slice.length);
@@ -125,7 +126,7 @@ describe('B373: 5,000 系列・50,001 錨の仕事量', () => {
       // 観測値54,898回に対して、集合の並べ替えの実装差の余裕を含め60,000回まで。
       expect(cold.query.comparisons).toBeLessThanOrEqual(60000);
 
-      // 初めて再利用する系列の答えを、暖機した索引で用意する費用も別に守る。
+      // 初めて再利用する系列の結果を、ウォームアップ済みの索引で用意するコストも別に検証する。
       const firstReuse = lane([...histories]);
       expect(firstReuse.build).toEqual({ ends: 0, comparisons: 0, merges: 0 });
       expect(firstReuse.query.ends).toBe(0);

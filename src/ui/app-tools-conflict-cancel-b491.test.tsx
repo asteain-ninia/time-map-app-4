@@ -1,9 +1,9 @@
 // B491 の残り: 分割・穴あけ・結合・所属変更で重なりの解決の画面が出たとき、［キャンセル］か Esc で閉じたら確定を
-// 押す前の状態へ戻る（所有者の裁定。追加は `app-add-conflict-cancel-b491.test.tsx`）。分割と穴あけは点を
-// 打っている途中に、結合と所属変更は対象を選択したまま戻り、もう一度進むと以前入力した名前や選択が残っている。
-// ［適用］の計算が進んでいる間に閉じても同じで、残った計算は記録に入らない（B490。輪郭の道具と、描きかけを持たない
-// 面・頂点の移動・頂点の削除・存続期間の編集も確認する。これらは操作前の状態へ戻る）。実際の App と確定の手続きで
-// 確認する（差し替えるのは店の控えと、B490 で計算を区切るための時計と描画の予約だけ）。
+// 押す前の状態へ戻る（所有者の裁定。追加は `app-add-conflict-cancel-b491.test.tsx`）。分割と穴あけは点を打っている
+// 途中に、結合と所属変更は対象を選択したまま戻り、もう一度進むと以前入力した名前や選択が残っている。［適用］の
+// 計算が進んでいる間に閉じても同じで、残った計算は記録に入らない（B490。輪郭のツールと、描きかけを持たない面・
+// 頂点の移動・頂点の削除・存続期間の編集も確認する。これらは操作前の状態へ戻る）。実際の App と確定の手続きで
+// 確認する（差し替えるのはストアの控えと、B490 で計算を区切るための時計と描画の予約だけ）。
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fid, history, leafTile } from '../domain/deletion/fixtures';
@@ -338,7 +338,7 @@ describe('B590: 重なりを解決して確定した後は、同じツールへ�
   });
 });
 
-/** 入れ替わった書類で同じ道具を構え、別の 1 件を進めて、欄が空なのを見る。 */
+/** 入れ替わった書類で同じツールを有効にし、別の 1 件を進めて、欄が空なのを確認する。 */
 async function again(app: AppBench, c: ToolCase): Promise<void> {
   await app.moveTo(1150);
   if (app.store.getState().mode === 'view') await app.click('mode-view');
@@ -421,7 +421,8 @@ describe('B491: 重なりの解決の画面を閉じたら、確定を押す前�
     expect(app.store.getState().activeTool).toBe(c.tool);
     expect(c.draft(app)).toEqual(c.drawn);
     if (c.hasDiscardConfirm !== null) expect(app.has(`${c.hasDiscardConfirm}-confirm`)).toBe(false);
-    // 離して押し直した Esc は、今までどおり 1 段戻る（描きかけなら聞く、対象なら離す）。
+    // 離して押し直した Esc は、今までどおり 1 段戻る（描きかけなら確認する、対象なら選択を
+    // 解除する）。
     await app.key('Escape');
     if (c.hasDiscardConfirm !== null) expect(app.has(`${c.hasDiscardConfirm}-confirm`)).toBe(true);
     else expect(c.draft(app)).not.toEqual(c.drawn);
@@ -513,7 +514,7 @@ describe('B491: 重なりの解決の画面を閉じたら、確定を押す前�
     await app.moveTo(1160);
     await app.click(`${c.hasDiscardConfirm!}-yes`);
     expect(app.store.getState().currentTime.year).toBe(1160);
-    // 対象は掴んだまま。別の線を引いても、捨てた線に付けた名前は入らない。
+    // 対象は選択したまま。別の線を引いても、破棄した線に付けた名前は入らない。
     expect(c.draft(app)['points']).toBe('0');
     await c.mend(app);
     await c.open(app);
@@ -592,7 +593,7 @@ describe('B491: 道具ごとの戻り方', () => {
     expect(value('merge-property-inherit-pick')).toBe('a');
     expect(value('merge-parent-existing-pick')).toBe('far');
     await app.click('merge-options-cancel');
-    // 置き場に選んだ far を対象に加えると、もう候補に居ないので「最上位（なし）」に戻る。
+    // 置き場に選んだ far を対象に加えると、もう候補にないので「最上位（なし）」に戻る。
     await app.tap('merge-input-layer', 65, 45);
     await c.open(app);
     expect(checked('merge-parent-none')).toBe(true);
@@ -677,7 +678,7 @@ async function reopen(app: AppBench, confirm: () => Promise<void>): Promise<void
   await waitFor(() => expect(app.has('conflict-dialog')).toBe(true));
 }
 
-/** `far` は重なりと関わらない面。計算の間の取り消しを見る検査が、先に 1 手動かす。 */
+/** `far` は重なりと関わらない面。計算途中の取り消しを確認するテストで、先に 1 手動かす。 */
 function worldOf(...tiles: readonly ReturnType<typeof leafTile>[]): DomainProject {
   return { ...buildEmptyProject(), histories: [...tiles, leafTile('far', 60, 40, 10, 10)].map((tile) =>
     history(String(tile.feature.id), [{ year: 1000, features: [tile.feature], vertices: tile.vertices }])) };
@@ -696,7 +697,7 @@ function notchedWorld(): DomainProject {
   );
 }
 
-/** 描きかけを持たない操作の手順。`arm` は対象を選んで道具を構える所まで。 */
+/** 描きかけを持たない操作の手順。`arm` は対象を選んでツールを有効にする所まで。 */
 interface EditCase extends PausedCase {
   readonly world: () => DomainProject;
   readonly arm: (app: AppBench) => Promise<void>;
@@ -704,7 +705,7 @@ interface EditCase extends PausedCase {
   readonly run: (app: AppBench) => Promise<void>;
 }
 
-/** 描きかけを持たない操作。確定を押す前の姿は、選んでいる地物と頂点。 */
+/** 描きかけを持たない操作。確定を押す前の状態は、選択している地物と頂点。 */
 function editCase(
   tool: string,
   world: () => DomainProject,
@@ -928,7 +929,7 @@ describe('B490: 描きかけを持たない操作の計算が進んでいる間�
   async function halfway(c: EditCase): Promise<{
     readonly app: AppBench;
     readonly before: DomainProject;
-    /** 計算の続きを終えて、1 手だけ記録されたことを、取り消し 2 回で最初まで戻ることで見る。 */
+    /** 計算の続きを終え、取り消し 2 回で最初まで戻れることから、1 手分だけ記録されたことを確認する。 */
     readonly finishAsOneStep: () => Promise<void>;
   }> {
     const app = await mount(c.world());

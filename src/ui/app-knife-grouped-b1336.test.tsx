@@ -62,7 +62,7 @@ it.each([0,1,2])('B1336: 引き継ぎ選択 %i で地図予告・共有境・よ
   await screen.findByTestId('knife-confirm-inheritor');
   expect(screen.getAllByTestId(/^knife-choose-/)).toHaveLength(3);
 
-  // 一度別の片を選び、選び直したとき下見が確定内容に合わせて組み直されることを確かめる。
+  // 一度別の片を選び、選び直したときプレビューが確定内容に合わせて組み直されることを確かめる。
   const previewFor = (selected: number) => {
     const shapes = (batch?.primitives ?? []).filter(p => p.kind === 'shape' && p.stroke === DEFAULT_KNIFE_STYLE.pieceStroke);
     expect(shapes).toHaveLength(2);
@@ -122,7 +122,7 @@ it.each([0,1,2])('B1336: 引き継ぎ選択 %i で地図予告・共有境・よ
     });
     expect(shared).toHaveLength(1);
   }
-  // FR-44: より新しい年に同じ形の錨があれば、その年から新しい地物を残さない。
+  // FR-44: より新しい年に同じ形の歴史の錨があれば、その年から新しい地物を残さない。
   expect(featuresAt(root(), Y(future)).map(f => String(f.id)).sort()).toEqual(['A','C']);
   expect(sameWorldLand(landAt(root(),'A',future)!, landAt(start,'A',future)!)).toBe(true);
   const later = (manifest: typeof before) => manifest.histories.find(h => h.featureId === 'A')!.entries.at(-1)!;
@@ -130,7 +130,7 @@ it.each([0,1,2])('B1336: 引き継ぎ選択 %i で地図予告・共有境・よ
   expect([later(after).start,later(after).end]).toEqual([later(before).start,later(before).end]);
   const laterFeature = featuresAt(root(), Y(future)).find(f => f.id === F('A'))!;
   expect(laterFeature.attributes.name).toBe('未来の谷国');
-  // B278 の既存規則どおり、形・錨は引き継ぎ、隣との共有を保つ切り口だけが一直線の辺に残る。
+  // B278 の既存規則どおり、形・歴史の錨は引き継ぎ、隣との共有を保つ切り口だけが一直線の辺に残る。
   const laterVertices = verticesAt(root(), Y(future)).byId;
   expect(referencedVertexIds(laterFeature).map(vid => laterVertices.get(vid)?.coordinate)).toEqual([
     ...valley.vertices.map(v => v.coordinate), createCoordinate(0,15),

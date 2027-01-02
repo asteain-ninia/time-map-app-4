@@ -24,7 +24,8 @@ it('範囲を全部にしても絞らなくても、年を 1 つずつ調べた 
     const histories = ['a', 'b', 'c'].flatMap((name) => {
       const specs = Array.from({ length: 1 + int(8) }, (): EntrySpec => {
         const year = int(12);
-        // 角が相手の辺の途中・同じ点・離れた所に来る、粗い升目の四角。経度 180 をまたぐ所にも置く。
+        // 角が相手の辺の途中・同じ点・離れた位置に来る、粗い格子の四角形。経度 180 をまたぐ位置にも
+        // 置く。
         const tile = leafTile(name, (seed % 3 === 0 ? 176 : 0) + int(3) * 2, int(3) * 2, 2 + int(2) * 2, 2 + int(2) * 2);
         return { year, ...(next() < 0.3 ? { end: year + 1 + int(4) } : {}), features: [tile.feature], vertices: tile.vertices };
       });

@@ -19,7 +19,7 @@ const c = (lon: number, lat: number) => createCoordinate(lon, lat);
 /** 経度 170〜190 度の面（190 度の角は -170 度で記録）を、経度 180 度で縦に割った提案。 */
 function splitAtDateLine() {
   const { feature, store } = squareLeaf('seam', [c(170, 0), c(-170, 0), c(-170, 10), c(170, 10)]);
-  // 線も保存の経度（-180 度）で渡す。面に合わせた連続の経度へは、分割の側が直す。
+  // 線も保存の経度（-180 度）で渡す。面に合わせた連続の経度への変換は、分割処理側で行う。
   const result = prepareSplit(feature, store, createOpenKnifeLine([c(-180, -5), c(-180, 15)])).result;
   if (!result) throw new Error('expected splittable seam leaf');
   const proposal = assembleSplitProposal({
@@ -45,7 +45,8 @@ describe('日付変更線をまたぐ面の分割', () => {
 
   it('日付変更線の東側にある頂点も、座標が同じなら元の id のまま片が引く (FR-95 / B136)', () => {
     const { feature, store, proposal } = splitAtDateLine();
-    // 分割で 4 つの角はすべて残る。どの角も元の id のままどれかの片が参照し、remap には入らない。
+    // 分割で 4 つの角はすべて残る。どの角も元の id のままいずれかの分割片が参照し、remap には
+    // 入らない。
     const originalIds = feature.shape.rings.flatMap((r) => r.vertexIds);
     const cited = new Set([
       ...proposal.inheritorShape.rings.flatMap((r) => r.vertexIds),

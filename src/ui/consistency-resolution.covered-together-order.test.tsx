@@ -120,7 +120,9 @@ function moveVertices(
     if (result.status !== PROCESS_STATUS.Committed) throw new Error(`確定しない: ${result.status}`);
     return result.state;
   };
-  /** 確定の手続きの 1 回ぶんを、`order` の組の順に当てる。`together` が偽なら、ほかの行を知らせずに 1 行ずつ当てる。 */
+  /**
+   * 確定処理の 1 回分を、`order` の組の順に適用する。`together` が偽なら、ほかの行の情報を使わずに 1 行ずつ適用する。
+   */
   const applyInOrder = (order: readonly string[], together = true): DomainRoot => {
     const apply = applyResolutionAt(portsOf(root), timePointYear(year));
     const pairOf = (c: Conflict): string => [String(c.a.featureId), String(c.b.featureId)].sort().join('/');

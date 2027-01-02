@@ -46,7 +46,7 @@ describe('B407 の残り: 読むだけのときの編集の打鍵', () => {
       expect.soft(app.text('statusbar-result'), key).toContain(STATUS_STRINGS.viewOnlyRefusal);
       expect.soft(app.store.getState().domain, key).toBe(before);
       expect.soft(app.store.getState().activeTool, key).toBe(toolBefore);
-      // 次の打鍵が本当に文を出したか分かるよう、結果を閉じてから次へ進む。
+      // 次のキー入力で実際にメッセージが表示されたか分かるよう、結果を閉じてから次へ進む。
       if (app.has('statusbar-result-dismiss')) await app.click('statusbar-result-dismiss');
     }
     expect(app.store.getState().activeTool).not.toBe(TOOL_ID.AddArea);

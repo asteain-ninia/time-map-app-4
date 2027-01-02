@@ -27,7 +27,7 @@ type Tile = ReturnType<typeof leafTile>;
 type History = DomainProject['histories'][number];
 const lived = ({ feature, vertices }: Tile, year = 1000, end?: number): History =>
   history(String(feature.id), [{ year, ...(end === undefined ? {} : { end }), features: [feature], vertices }]);
-/** `far` は重なりと関わらない面。先に 1 手動かして戻し、やり直しの列を作っておく。 */
+/** `far` は重なりと関わらない面。先に 1 回操作して元に戻し、やり直し履歴を作っておく。 */
 const world = (...histories: readonly History[]): DomainProject =>
   ({ ...buildEmptyProject(), histories: [...histories, lived(leafTile('far', 60, 40, 10, 10))] });
 

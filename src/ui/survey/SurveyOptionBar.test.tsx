@@ -24,7 +24,7 @@ function makeStore() {
   });
 }
 
-/** 対象欄の解決口の代役（この検査では地物を 1 件も置かないので、常に引けない）。 */
+/** 対象欄を解決する関数の代役（この検査では地物を 1 件も置かないので、常に取得できない）。 */
 const resolveFeature = (): Feature | undefined => undefined;
 
 describe('SurveyOptionBar — 測るがオプションバーを使う（司令塔の決定 (4)）', () => {

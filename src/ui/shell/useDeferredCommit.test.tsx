@@ -1,4 +1,4 @@
-// 「時間のかかる確定に進行表示を出し、二重に適用させない」共有の器の検査
+// 「時間のかかる確定に進行表示を出し、二重に適用させない」共通の仕組みの検査
 //（設計書 §C.2 の 25）。
 //
 // 実測で所属変更の確定は 2.8 秒、分割は 2.5〜3.1 秒かかる。押したあと画面が動かないので
@@ -113,7 +113,8 @@ describe('useDeferredCommit — 進行表示と二重クリック防止（増分
 });
 
 describe('defaultCommitScheduler — 隠れたウィンドウでも終わる', () => {
-  // 隠れた窓の setTimeout は約 1 秒に 1 回へ絞られる。区切りごとに待つと、数秒の計算が何分にもなる（B535）。
+  // 非表示のウィンドウの setTimeout は約 1 秒に 1 回に制限される。区切りごとに待つと、数秒の計算が
+  // 何分にもなる（B535）。
   it('隠れている間は、タイマーも描画の合図も待たずに、別の実行で 1 回だけ進む', async () => {
     const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
     const timer = vi.spyOn(globalThis, 'setTimeout');

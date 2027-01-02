@@ -102,7 +102,7 @@ function runMaterial(
       nextRingId: () => asRingId(`new-r-${id}-${String((n += 1))}`),
     });
     let result = binding.startProcess(proposal);
-    // 再競合も同じ提案の確定口を使う。作り直すと、初回の選択を忘れて初回の行に戻る（B443）。
+    // 再競合も同じ提案の確定処理を使う。作り直すと、初回の選択が失われて初回の行に戻る（B443）。
     const apply = applyToEnd(binding, proposal);
     for (let round = 0; round < 8 && result.status === PROCESS_STATUS.ConflictsPending; round += 1) {
       const resolutions = result.conflicts.map((c) => {
@@ -282,7 +282,7 @@ it('B443: 進み具合を返す本番の口でも、後の回の方針をそれ�
         return { conflictId: c.id, priorityFeatureId: keep.featureId, adjustFeatureId: trim.featureId };
       });
       for (const choice of choices) drafts = setDraftPriority(drafts, choice.conflictId, choice.priorityFeatureId);
-      // 途中の状態は確定しない。最終結果が返るまで編集前の根はそのまま。
+      // 途中の状態は確定しない。最終結果が返るまで編集前のルートはそのまま。
       const before = root;
       result = await new Promise<ProcessResult<DomainRoot>>((done, fail) =>
         resolve(choices, {

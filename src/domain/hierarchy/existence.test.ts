@@ -1,4 +1,5 @@
-// その年に存在する地物の読み取り（`existence.ts`。問 2）の定義・断面と区間の一致・今の記録との一致・速さ。
+// その年に存在する地物の読み取り（`existence.ts`。問 2）の定義・断面と区間の一致・現在の記録との
+// 一致・処理速度。
 
 import { fcSeed } from '../../test-setup';
 import fc from 'fast-check';
@@ -275,7 +276,8 @@ describe('上位領域を終わらせた記録の見え方', () => {
     const domainAt = (year: number) => existingSliceAt(ended, y(year), calendar).features.find((f) => f.id === fid('D'))!;
     expect([domainAt(1900).parentId, isDirectDomainLeaf(domainAt(1900))]).toEqual([fid('B'), true]);
     expect([domainAt(2000).parentId, isDirectDomainLeaf(domainAt(2000))]).toEqual([undefined, false]);
-    // 読んだ写しは元の記録ごとに 1 つ（同じ地物を、年や回ごとに別の物にしない）。
+    // 読み取ったコピーは元の記録ごとに 1 つとする（同じ地物を、年や呼び出しごとに別の
+    // オブジェクトにしない）。
     expect(domainAt(2200)).toBe(domainAt(2000));
     expect(intervalsOf(ended, 'D')).toBe('1500-2500');
     expect(intervalsOf(ddEnded, 'D')).toBe('1500-2500');
@@ -334,7 +336,7 @@ describe('記録はあるのに存在しない理由と、下位領域として�
     // U は記録が続いていても、下位領域の無い 1500 年からは数えない。
     expect(text(countedAsChildIntervals(uncut, fid('U')))).toBe('1000-1500');
     const dd = existenceIndexOf(endOnly(withDirectDomain(), 'B', 2000), calendar);
-    // 直轄領は、上位領域が居ない年も記録で数える（決まり 2 と 3 が循環しないため）。
+    // 直轄領は、上位領域が存在しない年も記録で数える（決まり 2 と 3 が循環しないため）。
     expect(text(countedAsChildIntervals(dd, fid('D')))).toBe('1500-');
   });
 });
@@ -346,7 +348,7 @@ describe('記録の所属から導く下位領域（問 2 の段 Q2-13）', () =
     const { feature, vertices } = leafTile(id, 0, 0, 5, 5, parent);
     return own(id, start, end, feature, vertices);
   };
-  // 上位領域は下位領域の一覧を持たない。答えは、指している側の記録から出る。
+  // 上位領域は下位領域の一覧を持たない。結果は、参照している側の記録から求める。
   const histories = [
     own('P', 1000, 1500, aggregate('P')),
     leafOf('b', 1000, 1200, 'P'),

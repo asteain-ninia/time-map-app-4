@@ -89,7 +89,8 @@ describe('B380: 直轄領を一つに決められない片',()=>{
     const input = material({ second: false, noDirect: true });
     const returned = returnLandToParents(input.before, input.after, CAL);
     expect(returned).toHaveLength(input.after.length + 1);
-    // 150 年は X 40 と、C が居た所の 100。前から空いていた所（国の西の端と、C と X の間）は返さない。
+    // 150 年は X の 40 と、C があった場所の 100。前から空いていた場所（国の西の端と、C と X の間）は
+    // 返さない。
     expect(leafAreaAt(returned, 150)).toBe(140);
     expect(leafAreaAt(returned, 250)).toBe(leafAreaAt(input.after, 250));
     expect(carveLandFromParents(input.after, input.before, CAL)).toBe(input.before);
@@ -163,7 +164,8 @@ describe('B380: 国の外の州が居なくなる年', () => {
 });
 
 describe('B380: 実集合演算が断る時の書換え停止（壊れた記録からの直接の探針）',()=>{
-  // 空の穴リングは通常の編集中の形ではない。U06へ届いた場合の拒絶を実関数で確かめる。
+  // 空の穴リングは通常の編集中には生じない形である。U06 に届いたときに拒否されることを、実際の
+  // 関数で確かめる。
   it('空の穴がある州の和が拒絶されるなら両方の道が何も書かない',()=>{
     const input=material({second:false,badChild:true});
     expect(uniteAcrossSeam([land(emptyHole(input.c.feature),input.c.vertices)],0)).toBeUndefined();

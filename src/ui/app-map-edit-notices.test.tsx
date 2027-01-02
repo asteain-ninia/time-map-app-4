@@ -212,7 +212,7 @@ it('Q25: 実Appで入力・未保存の印・読み込みの旗を変えても�
   await act(async()=>{await new Promise(resolve=>setTimeout(resolve,220));});
   expect(spy).toHaveBeenCalledTimes(1);
   expect(app.store.getState().domain).toBe(before);
-  // 実際の読み込みは行わず、旗の再現だけで以前の試しを消し、解除後に取り直す。
+  // 実際の読み込みは行わず、フラグの再現だけで以前の試行を消し、解除後に取り直す。
   act(()=>app.store.getState().setDocumentLoadActive(true));
   await act(async()=>{await new Promise(resolve=>setTimeout(resolve,220));});
   expect(spy).toHaveBeenCalledTimes(1);

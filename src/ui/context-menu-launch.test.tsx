@@ -243,7 +243,7 @@ describe('launchMenuItem — FR-113 Phase 2 強調 (SetFeatureEmphasis, 個別�
 // 押せるかどうか（その年に錨があるか・年ちょうどか・読み取り専用でないか）は 1 か所（コマンドの
 // canRun と権限チェック）で決めるので、ここでは二重の判定をしない（教訓 5.13）。
 describe('launchMenuItem — FR-57 この年に歴史の錨を作成 (CreateAnchorHere)', () => {
-  /** modelForA に「この年に歴史の錨を作成」を足したもの（メニューを開いた時点で凍る）。 */
+  /** modelForA に「この年に歴史の錨を作成」を足したもの（メニューを開いた時点で固定される）。 */
   const modelWithCreateAnchor = (): ContextMenuModel => {
     const base = modelForA();
     return { ...base, items: [...base.items, enabledItem(MENU_ITEM_KIND.CreateAnchorHere)] };

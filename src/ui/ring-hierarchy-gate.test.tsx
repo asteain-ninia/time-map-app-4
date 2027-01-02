@@ -167,7 +167,8 @@ describe('ringHierarchyViolationsIntroduced — もとから壊れていた面�
   it('前提: 編集の前から壊れている（穴 P が外周をはみ出す）', () => {
     const root = project(brokenFace([3, 2]));
     const empty: DomainProject = { ...root, histories: [] };
-    // 何も無い姿から壊れた面を足すと、はみ出しが「新しい違反」として出る＝壊れている。
+    // 何もない状態から壊れた面を追加すると、はみ出しが「新しい違反」として検出される（壊れている
+    // 状態）。
     const found = ringHierarchyViolationsIntroduced(empty, root);
     expect(found).toHaveLength(1);
     expect(found[0]!.violations.some((v) => String(v.ringId) === 'r-hp' || String(v.relatedRingId) === 'r-hp')).toBe(true);

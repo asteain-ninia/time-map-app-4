@@ -1,4 +1,4 @@
-// B420: 隣り合う頂点が同じ位置にある線情報を、修復の行に入れず、知らせだけの行で言う。
+// B420: 隣り合う頂点が同じ位置にある線情報を、修復の行に入れず、通知だけの行として報告する。
 import { expect, it } from 'vitest';
 import { createBasicAttributes, createColorInfo, pointLineColorOf } from '../attributes';
 import { history } from '../deletion/fixtures';

@@ -9,8 +9,8 @@ import { sourceFiles } from './source-files';
 const root = resolve(import.meta.dirname, '../..');
 
 /**
- * 本物の check.mjs を別プロセスで呼ぶ。子コマンドの実行だけを置き換え（型・lint・E2E の
- * 全部を試験の中でもう一度走らせない）、その実行計画を得る。git の応答は文章だけ変えた場合。
+ * 本物の check.mjs を別プロセスで呼ぶ。型・lint・E2E をテスト内でもう一度走らせないよう子コマンドの
+ * 実行だけを置き換え、実行計画を得る。git の応答は文章だけ変えた場合。
  */
 function commandsForTextOnlyChange(): readonly string[] {
   const script = `

@@ -77,7 +77,7 @@ describe('B774: 破棄の確認に、何が破棄されるかを書く', () => {
   it('分割の引き継ぐ面を選ぶ段では、分断線を言う', async () => {
     const { app } = await confirmed('knife', 1);
     await screen.findByTestId('knife-inheritor-dialog');
-    // 引き継ぐ面を選ぶ画面が出ている間に、鍵盤でツールを切り替えたのと同じ動き。
+    // 引き継ぐ面を選ぶ画面が出ている間に、キーボードでツールを切り替えたのと同じ動き。
     act(() => app.store.getState().setActiveTool(TOOL_ID.EditMerge));
     await app.flush();
     expect(app.text('knife-draft-discard-confirm')).toContain(`作成中の分断線（頂点 2 個）があります。${TAIL}`);

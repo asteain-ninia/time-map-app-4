@@ -49,7 +49,7 @@ import { PROPERTY_STRINGS } from './messages';
 const cal = getCalendar('gregorian');
 const fid = asFeatureId('F');
 const color = createColorInfo(true, '#111111', '#222222', '#333333');
-/** 既定の母数（現在時刻の前後）を決める時刻。錨 2 本の列ではどこにいても全部出る。 */
+/** 既定の母数（現在時刻の前後）を決める時刻。錨が 2 本だけの列では、どの時刻でもすべて表示される。 */
 const now = timePointYear(1000);
 
 function entryA(): AnchorEntry {
@@ -399,7 +399,7 @@ describe('neighbourWindow — 現在時刻の前後を切り出す（C2）', () 
   });
 
   // 二分探索の切り出しを、線形に探す参照実装と突き合わせる。境界（現在時刻ちょうど・全部が未来・全部が
-  // 過去）の扱いが線形に探したときとずれたら落ちる。
+  // 過去）の扱いが線形探索とずれたら失敗する。
   it('線形に探した中心と、二分探索の切り出しが一致する（境界も含めて）', () => {
     const years = Array.from({ length: 120 }, (_, i) => i * 3); // 0,3,6,…,357
     const rows = rowsOfYears(years);

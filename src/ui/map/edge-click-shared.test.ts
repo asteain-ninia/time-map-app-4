@@ -114,14 +114,14 @@ function ringOf(root: DomainProject, id: string): string[] {
   return f.shape.rings.flatMap((r) => r.vertexIds.map(String));
 }
 
-/** 履歴 `historyId` の写しが持つ頂点 `id` の座標（隣の写しにも体が届いているかを見る）。 */
+/** 履歴 `historyId` のコピーが持つ頂点 `id` の座標（隣のコピーにも座標が反映されているかを確認する）。 */
 function bodyIn(root: DomainProject, historyId: string, id: VertexId) {
   const h = root.histories.find((x) => x.featureId === asFeatureId(historyId))!;
   const entry = h.series.entries[0]!;
   return getVertex(entry.anchor.snapshot.vertices, id)?.coordinate;
 }
 
-/** 動かした頂点は番号が変わることがあるので、輪の位置で引いて座標を見る。 */
+/** 動かした頂点は番号が変わることがあるので、輪の位置で検索して座標を確認する。 */
 function bodyAtRingPosition(root: DomainProject, historyId: string, index: number) {
   const id = ringOf(root, historyId)[index];
   return id === undefined ? undefined : bodyIn(root, historyId, asVertexId(id));
@@ -137,7 +137,8 @@ describe('辺の中点のクリック × 隣と共有している辺（App と�
     const after = h.root();
     expect(ringOf(after, 'A')).toEqual(['a0', 's1', 'new-1', 's2', 'a3']);
     expect(ringOf(after, 'B')).toEqual(['s1', 'b1', 'b2', 's2', 'new-1']);
-    // 足した座標は押した点（10,4）ではなく辺のちょうど中点（10,5）。両方の写しに同じ体。
+    // 追加した座標は押した点（10,4）ではなく辺のちょうど中点（10,5）である。両方のコピーに同じ
+    // 座標が反映される。
     expect(bodyIn(after, 'A', NEW)).toEqual(createCoordinate(10, 5));
     expect(bodyIn(after, 'B', NEW)).toEqual(createCoordinate(10, 5));
     // 足したもの以外は何も変わっていない（頂点の数・ほかの頂点の座標）。

@@ -244,14 +244,14 @@ describe('useShortcuts focus guard (バグハント第10波 #1 Delete / #4 Ctrl+
     fireEvent.keyDown(input, { key: 'k', ctrlKey: true });
     expect(undo).toHaveBeenCalledTimes(1);
     expect(anchor).not.toHaveBeenCalled();
-    // 保存は欄の中でも通す決まりのまま（止める集合に入れても効かせない）。
+    // 保存は入力欄の中でも有効にする決まりのまま（無効化する集合に入れても効かせない）。
     fireEvent.keyDown(input, { key: 's', ctrlKey: true });
     expect(save).toHaveBeenCalledTimes(1);
   });
 
   it('打ちかけがある欄（data-pristine="false"）では、いまも止める', () => {
-    // 名乗りが偽の欄で通すと、入力した文字の取り消しが地物の取り消しとして扱われてしまう。
-    // 名乗りが偽なら止める。
+    // 名乗りが偽の入力欄で通すと、入力した文字の取り消しが地物の取り消しとして扱われてしまう。
+    // 名乗りが偽なら通さない。
     const input = document.createElement('input');
     input.type = 'text';
     input.setAttribute('data-pristine', 'false');
@@ -297,7 +297,7 @@ describe('useShortcuts focus guard (バグハント第10波 #1 Delete / #4 Ctrl+
     expect(document.activeElement).not.toBe(slider);
   });
 
-  // B404: 時間軸の目盛りの行を押すと焦点が range に残る。時間軸のつまみだけ対象外であることを
+  // B404: 時間軸の目盛りの行を押すとフォーカスが range に残る。時間軸のつまみだけ対象外であることを
   // 示して通さないと、Ctrl+Z・Delete・年送りなどが通知なしで効かなくなる。
   it('大域の打鍵を通す名乗りのあるつまみ（時間軸）では Ctrl+Z・Delete が通る（B404）', () => {
     const slider = document.createElement('input');
@@ -469,9 +469,9 @@ describe('止めている間の断り（B141）', () => {
   });
 });
 
-// B404: 時間軸以外のつまみに焦点がある間、割り当てのあるキー操作は無効になる仕様であり、その
-// 理由を表示する。文字の入力欄と違い、つまみは Delete や Ctrl+Z を自分では処理しないため、
-// 何も表示されないと「押しても何も起きない」ように見えてしまう。
+// B404: 時間軸以外のつまみにフォーカスがある間、割り当てのあるキー操作は無効になる仕様であり、その
+// 理由を表示する。文字の入力欄と違い、つまみは Delete や Ctrl+Z を自分では処理しないため、何も
+// 表示されないと「押しても何も起きない」ように見えてしまう。
 describe('つまみに焦点がある間の断り（B404 の残り）', () => {
   afterEach(() => {
     document.body.innerHTML = '';
@@ -545,7 +545,8 @@ describe('つまみに焦点がある間の断り（B404 の残り）', () => {
   });
 
   it('地図に焦点があるときだけ効く打鍵（U）は、つまみでも断らない', () => {
-    // 焦点を外しても地図に焦点が無ければ効かないので、「つまみのせい」と言うと理由が違う。
+    // フォーカスを外しても地図にフォーカスが無ければ効かないので、「つまみのせい」と表示すると
+    // 理由が誤りになる。
     const { slider, onSliderRefusal } = mountSlider();
     fireEvent.keyDown(slider, { key: 'u' });
     expect(onSliderRefusal).not.toHaveBeenCalled();

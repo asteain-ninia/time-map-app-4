@@ -1,5 +1,5 @@
-// 直轄領だけが残った国を、所属変更と結合の画面で扱う。道具の準備（`createReparentBootstrap`・`useToolPreviewNotices`）と
-// ダイアログは本物をつなぐ。
+// 直轄領だけが残った国を、所属変更と結合の画面で扱う。ツールの準備（`createReparentBootstrap`・
+// `useToolPreviewNotices`）とダイアログは実際のものを接続する。
 
 import { act, fireEvent, render, renderHook, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';

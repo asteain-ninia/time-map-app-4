@@ -112,7 +112,7 @@ describe('userChangesBetween — 利用者が書いた変化だけ（終了で�
     expect(diffSentence(entryAt(0, [base]), entryAt(1000, [chosen]), child)).toBe('上位領域の指定: 最上位');
     expect(kinds(base, base)).toEqual([]);
     expect(kinds(chosen, chosen)).toEqual([]);
-    // 上位領域から外したときは、上位領域の変更として 1 度だけ言う。印が無くても同じ。
+    // 上位領域から外したときは、上位領域の変更として 1 度だけ示す。印が無くても同じ。
     const under = withParentId(base, parent);
     expect(kinds(under, chosen)).toEqual([ANCHOR_CHANGE.Parent]);
     expect(kinds(under, base)).toEqual([ANCHOR_CHANGE.Parent]);
@@ -130,7 +130,7 @@ describe('userChangesBetween — 利用者が書いた変化だけ（終了で�
     expect(kinds(before, directDomain('新しい国 直轄領', '#abcdef'))).toEqual([]);
     expect(kinds(before, directDomain('王領', '#abcdef', { name: true }))).toEqual([ANCHOR_CHANGE.Name]);
     expect(kinds(before, directDomain('新しい国 直轄領', '#abcdef', { color: true }))).toEqual([ANCHOR_CHANGE.Style]);
-    // 自分で付けた名前・色を、上位領域に合わせた値へ戻した記録も、利用者が書いた変化。
+    // 自分で付けた名前・色を、上位領域に合わせた値へ戻した記録も、利用者が行った変更である。
     expect(kinds(directDomain('御料地', '#111111', { name: true }), before)).toEqual([ANCHOR_CHANGE.Name]);
     expect(kinds(directDomain('国 直轄領', '#abcdef', { color: true }), before)).toEqual([ANCHOR_CHANGE.Style]);
   });
@@ -310,8 +310,8 @@ describe('diffSentence — 行に添える日本語', () => {
   });
 });
 
-// 比べる項目は「保存の対象」と同じ広さにする。見た目・詳細文書・リング構成を見ないと、それだけを直して作った
-// 錨が子の錨表から消え、行の文も誤る。
+// 比べる項目は「保存の対象」と同じ範囲にする。見た目・詳細文書・リング構成を比べないと、それだけを直して
+// 作った錨が子の錨表から消え、行の説明文も誤る。
 describe('changesBetween — 保存の対象を全部見る（B1）', () => {
   it('見た目だけを直した錨も変化として拾う', () => {
     const recolored = withColor(
@@ -358,7 +358,7 @@ describe('changesBetween — 保存の対象を全部見る（B1）', () => {
       color,
       createShape([createTerritoryRing(asRingId('r1'), [v1, v2, v3])]),
     );
-    // 同じ 3 頂点を、別の ID の環へ入れ替える（参照している頂点 id の平らな並びは同じ）。
+    // 同じ 3 頂点を、別の ID のリングへ入れ替える（参照している頂点 id のフラットな並びは同じ）。
     const renamedRing = createLeafFeature(
       child,
       createBasicAttributes('面', 0, 9999),

@@ -287,7 +287,8 @@ describe('普通の輪の両端が重なる面を、より新しい歴史の錨�
       const cuts = idsOf(beside, 'C').filter((id) => !idsOf(shared, 'C').includes(id));
       expect(cuts).toHaveLength(2);
       for (const id of ['A', 'NEW1']) expect(idsOf(beside, id)).toEqual(expect.arrayContaining(cuts));
-      // 片が足す頂点は、両側で持つ切り口 2 つと、線の角 2 つだけである。海岸線の途中に余分な頂点を持たない。
+      // 分割片が追加する頂点は、両側で持つ切り口 2 つと、線の角 2 つだけである。海岸線の途中に余分な
+      // 頂点はない。
       expect(idsOf(beside, 'A').length + idsOf(beside, 'NEW1').length).toBe(idsOf(shared, 'A').length + 8);
     });
 
@@ -517,7 +518,8 @@ describe('普通の面の分割との対応', () => {
     const root = project([oneYear(f)]);
     const check = checkSplittable(f.feature, createVertexStore(f.vertices), lineOf(line, closed));
     if (check.status !== SPLIT_CHECK_STATUS.Splittable) return check.reason;
-    // 片の並びは普通の面と一周の面で異なることがある。両方で同じ大きな土地を引き継ぐ。
+    // 分割片の並びは、通常の面と世界を一周する面で異なることがある。どちらの場合も同じ大きな土地を
+    // 引き継ぐ。
     const inherit = largestPieceIndex(prepareSplit(f.feature, createVertexStore(f.vertices), lineOf(line,closed)).result!, EARTH);
     return { choices: check.pieces!.length, rings: kindsOf(split(root, 'A', line, { closed, inherit }), 'A').map((rings) => rings.length).sort() };
   };

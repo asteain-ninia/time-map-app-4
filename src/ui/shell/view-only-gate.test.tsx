@@ -107,7 +107,7 @@ interface PanelWiring {
   readonly onDeleteFeature?: (id: FeatureId) => void;
   /** 別窓での「詳細表示」要求（読むだけでも押せる側の観測口）。 */
   readonly onOpenDetail?: (id: FeatureId) => void;
-  /** 錨列の差し替え（「編集対象の切替」を見るために錨 2 本の列を使う行がある）。 */
+  /** 歴史の錨の列の差し替え（「編集対象の切替」を確認するために、歴史の錨 2 本の列を使う行がある）。 */
   readonly anchorLookup?: AnchorSeriesLookup;
 }
 
@@ -129,8 +129,8 @@ function renderPanel(mode: EditMode, wiring: PanelWiring = {}): void {
   );
 }
 
-// 設定まわりは `SettingsDialog` を直接描かず、合成ルートと同じ経路で開く。手で `canEdit` を
-// 渡すと「誰も渡していない」結線漏れを見逃す。
+// 設定まわりは `SettingsDialog` を直接描画せず、合成ルートと同じ経路で開く。手で `canEdit` を渡すと
+// 「誰も渡していない」接続漏れを見逃す。
 
 function projectStore(mode: EditMode): StoreApi<SessionStore<DomainProject>> {
   return createSessionStore<DomainProject>({
@@ -160,7 +160,10 @@ function openSettingsDialog(
   return store;
 }
 
-/** 「検索して移動」を開いて `> コマンド名` を打ち、候補を押して走ったか。候補に出たのに走らなければ投げる。 */
+/**
+ * 「検索して移動」を開いて `> コマンド名` を入力し、候補を押して実行されたかを返す。候補に出たのに
+ * 実行されなければ例外を投げる。
+ */
 function runFromJumpPalette(mode: EditMode, id: CommandId): boolean {
   const store = projectStore(mode);
   const registry = new CommandRegistry();
@@ -186,7 +189,7 @@ function runFromJumpPalette(mode: EditMode, id: CommandId): boolean {
   return true;
 }
 
-/** 右クリックの品揃えのうち「編集」に当たるもの（表示制御は View でも出る＝仕様）。 */
+/** 右クリックメニューの項目のうち「編集」に当たるもの（表示制御は View でも出る＝仕様）。 */
 const EDITING_MENU_ITEMS: ReadonlySet<string> = new Set<string>([
   MENU_ITEM_KIND.Delete,
   MENU_ITEM_KIND.DeleteVertex,
@@ -223,7 +226,8 @@ const CHANGE_PATHS: readonly ChangePath[] = [
   {
     name: '② ツールバー（編集の道具を持つ）',
     canChange: (mode) => {
-      // ツールは編集ロックが掛かっていても灰色で並ぶので、出ているかどうかではなく、押して構えられるかを見る。
+      // ツールは編集ロックが掛かっていても灰色で表示されるので、出ているかどうかではなく、押して選択できるかを
+      // 確認する。
       const store = sessionStore(mode);
       render(<AppShellForTest store={store} />);
       const knife = screen.getByTestId(`tool-${TOOL_ID.EditKnife}`) as HTMLButtonElement;
@@ -244,8 +248,9 @@ const CHANGE_PATHS: readonly ChangePath[] = [
     },
   },
   {
-    // この行は純関数だけを見ている。実 UI を経由しないので、合成ルートが `composeContextMenu` を
-    // 通さずに直に呼ぶ迂回があっても緑のまま通る。右クリックの中身を触るときは実 UI 経由へ寄せること。
+    // この行は純関数だけを確認している。実 UI を経由しないので、合成ルートが `composeContextMenu` を
+    // 通さずに直に呼ぶ迂回があっても検査を通過してしまう。右クリックの中身を触るときは実 UI を経由する
+    // 形に変更すること。
     name: '④ 右クリック（地図の文脈メニュー）',
     canChange: (mode) => {
       const model = composeContextMenu({
@@ -296,7 +301,7 @@ const CHANGE_PATHS: readonly ChangePath[] = [
     canChange: (mode) => {
       const intents: unknown[] = [];
       renderPanel(mode, { editDispatch: { dispatchEdit: (i) => intents.push(i) } });
-      // 錨の行を押すと現在時刻がその錨の開始時点へ移動する。錨を選ぶことは編集ではない。
+      // 歴史の錨の行を押すと現在時刻がその開始時点へ移動する。歴史の錨を選ぶことは編集ではない。
       fireEvent.click(screen.getByTestId('anchor-row-a1'));
       const save = screen.queryByTestId('save-button') as HTMLButtonElement | null;
       if (save === null) return false;
@@ -320,7 +325,7 @@ const CHANGE_PATHS: readonly ChangePath[] = [
           dispatchPropertySave: (steps) => intents.push(...steps),
         },
       });
-      // 存続期間のエディタは選んでいる錨1本ぶんだけ出る。錨を選ぶことは編集ではない。
+      // 存続期間のエディタは選んでいる歴史の錨 1 本分だけ出る。歴史の錨を選ぶことは編集ではない。
       fireEvent.click(screen.getByTestId('anchor-row-a1'));
       const year = screen.queryByTestId('anchor-interval-start-a1-year');
       const save = screen.queryByTestId('save-button');
@@ -331,7 +336,7 @@ const CHANGE_PATHS: readonly ChangePath[] = [
     },
   },
   {
-    // 作業メモも同じ保存列から確定するが、メモだけ直したときにも判定が効くかを見るため分ける。
+    // 作業メモも同じ保存列から確定するが、メモだけ直したときにも判定が効くかを確認するため分ける。
     name: '⑨ 作業メモの保存（素性欄の保存列から）',
     canChange: (mode) => {
       const intents: PropertyEditIntent[] = [];
@@ -362,9 +367,9 @@ const CHANGE_PATHS: readonly ChangePath[] = [
       return deleted.length > 0;
     },
   },
-  // ここからプロジェクト設定（保存ファイルの中身）を書き換える経路。所有者裁定「読むだけの間は
-  // 保存ファイルの中身を書き換える操作をすべて止める」に従い禁止側に載せる。アプリ全体設定は
-  // 変更可なので載せない（別途 SettingsDialog.test.tsx が固定している）。
+  // ここからプロジェクト設定（保存ファイルの中身）を書き換える経路。所有者裁定「読むだけの間は保存
+  // ファイルの中身を書き換える操作をすべて止める」に従い禁止側に載せる。アプリ全体設定は
+  // 変更可なので載せない（別途 SettingsDialog.test.tsx で保証している）。
   {
     name: '⑪ 設定ダイアログの確定（カスタムパレットに色を足す）',
     canChange: (mode) => {
@@ -379,7 +384,8 @@ const CHANGE_PATHS: readonly ChangePath[] = [
   {
     name: '⑫ ベースマップの差し替え（設定ダイアログの差し替えボタン）',
     canChange: (mode) => {
-      // 差し替えの実処理は別にあるので、ここでは起動要求が飛ぶかを見る（要求以外の入口はない）。
+      // 差し替えの実処理は別にあるので、ここでは起動要求が送られるかを確認する（要求以外の
+      // 入口はない）。
       const requests: number[] = [];
       openSettingsDialog(mode, { onRequestBasemapReplace: () => requests.push(1) });
       const button = screen.getByTestId('settings-basemap-replace') as HTMLButtonElement;
@@ -411,8 +417,8 @@ const CHANGE_PATHS: readonly ChangePath[] = [
     canChange: (mode) => runFromJumpPalette(mode, COMMAND_ID.ToolsAddFace),
   },
   {
-    // F2 は保存ファイルへ書く操作なので、読むだけでは実行されてはいけない。
-    // 打ちかけの無い欄（`data-pristine`）からの F2 は、下の専用の検査で見る。
+    // F2 は保存ファイルへ書く操作なので、読むだけでは実行されてはいけない。打ちかけの無い欄
+    // （`data-pristine`）からの F2 は、下の専用の検査で確認する。
     name: '⑯ 一覧の F2（その場で名前を変える）',
     canChange: (mode) => {
       const registry = new CommandRegistry();
@@ -424,7 +430,8 @@ const CHANGE_PATHS: readonly ChangePath[] = [
     },
   },
   {
-    // 素性欄の Enter は保存なので、欄が押せないことと打鍵が保存へ届かないことを見る。
+    // 素性欄の Enter は保存なので、欄が操作できないことと、キー入力が保存につながらないことを
+    // 確認する。
     name: '⑰ 素性欄の Enter（保存）',
     canChange: (mode) => {
       const dispatchEdit = vi.fn();
@@ -450,7 +457,7 @@ interface AllowedPath {
   readonly canUse: (mode: EditMode) => boolean;
 }
 
-/** 錨 2 本の列（「編集対象の切替」が動いたことを錨の選択状態で観測するため）。 */
+/** 歴史の錨 2 本の列（「編集対象の切替」が動いたことを、歴史の錨の選択状態で確認するため）。 */
 function twoAnchorSeries(): AnchorSeries {
   const snap = createAnchorSnapshot([], createVertexStore([]));
   return {
@@ -523,7 +530,7 @@ const ALLOWED_PATHS: readonly AllowedPath[] = [
       renderPanel(mode, { anchorLookup: twoAnchorLookup });
       const row = screen.getByTestId('anchor-row-a2') as HTMLButtonElement;
       if (row.disabled) return false;
-      // 前提: 押す前は a2 が編集対象ではない（そうでないと押しても何も観測できない）。
+      // 前提: 押す前は a2 が編集対象ではない（そうでないと押しても変化を確認できない）。
       if (row.getAttribute('aria-selected') === 'true') return false;
       fireEvent.click(row);
       return screen.getByTestId('anchor-row-a2').getAttribute('aria-selected') === 'true';
@@ -576,11 +583,11 @@ describe('K-6 — 「読むだけ」では変更経路がひとつも編集を�
   );
 });
 
-// 打ちかけの無い欄（`data-pristine="true"`）では、決めた少数の打鍵だけが大域へ通る
-// （`useShortcuts.ts` の緩和）。その緩和で権限のチェックまで通らないことを見る。
-// F2 は緩和の対象ではないので、欄から押しても「直せる」でも始まらない。
-// 緩和そのものが生きていることは、対象である Ctrl+Z で確かめる（対象でない打鍵が
-// 通らないことだけでは、欄の作り方が壊れていても緑になるため）。
+// 打ちかけの無い欄（`data-pristine="true"`）では、決めた少数のキー入力だけがグローバルな
+// ショートカットへ通る（`useShortcuts.ts` の緩和）。その緩和で権限のチェックまで通過しないことを
+// 確認する。F2 は緩和の対象ではないので、欄から押しても「直せる」状態でも始まらない。緩和そのものが
+// 機能していることは、対象である Ctrl+Z で確かめる（対象でないキー入力が通らないことだけでは、欄の
+// 作り方が壊れていても検査を通過してしまうため）。
 
 function renderWithPristineField(mode: EditMode, registry: CommandRegistry): HTMLElement {
   render(

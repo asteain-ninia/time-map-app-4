@@ -72,7 +72,7 @@ async function save(app: AppBench): Promise<string> {
   expect(made).toHaveLength(1);
   const checked = checkConsistency(domainOf(app), getCalendar('gregorian'));
   expect(checked.inconsistencies).toEqual([]);
-  // 始めからある知らせ（隣の角が辺の途中にある）は、1000 年の記録に残る。増えないことを見る。
+  // 最初からある通知（隣の角が辺の途中にある）は、1000 年の記録に残る。増えないことを確認する。
   const known = checkConsistency(start, getCalendar('gregorian')).notices ?? [];
   expect(known).toEqual(expect.arrayContaining([...(checked.notices ?? [])]));
   return made[0]!;

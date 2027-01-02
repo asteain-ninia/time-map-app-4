@@ -119,7 +119,7 @@ describe('BasemapAspectPromptStore', () => {
 
 // --- runBasemapReplace へのつなぎ ----------------------------------------------
 
-/** 300×200 の PNG と見なすための読み込み時の検査の差し替え（ヘッダの解析は既存の試験が見ている）。 */
+/** 300×200 の PNG と見なすための読み込み時の検査の差し替え（ヘッダの解析は既存のテストで確認している）。 */
 function portsFor(
   choice: BasemapAspectChoice,
   overrides: Partial<BasemapReplacePorts> = {},

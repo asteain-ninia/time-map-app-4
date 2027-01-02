@@ -62,7 +62,7 @@ function standing(root: DomainProject, year: number): string[] {
     .sort();
 }
 
-/** データ整合性チェックも保存の前の確認も何も言わず、保存して開き直しても同じ。 */
+/** データ整合性チェックも保存前の確認も何も検出せず、保存して開き直しても同じ状態になる。 */
 function expectClean(root: DomainProject): void {
   expect(checkConsistency(root, calendar).inconsistencies).toEqual([]);
   expect(checkBeforeSave(root, calendar)).toEqual([]);

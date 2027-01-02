@@ -61,7 +61,7 @@ async function mount(): Promise<AppBench> {
 /** 一覧でチェックを付けた地物を、所属のツールで `parent` の下へ移す。 */
 async function moveMarked(app: AppBench, marks: readonly string[], parent: string, openFirst: readonly string[]): Promise<void> {
   for (const id of marks) await app.click(`ledger-mark-${id}`);
-  // 確定してもツールは構えたままなので、2 回目は押し直さない（押すとツールを終了する）。
+  // 確定してもツールは有効なままなので、2 回目は押し直さない（押すとツールを終了する）。
   if (screen.getByTestId('tool-edit.reparent').getAttribute('aria-pressed') !== 'true') {
     await app.click('tool-edit.reparent');
   }

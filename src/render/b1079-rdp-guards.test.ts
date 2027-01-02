@@ -52,8 +52,8 @@ function sawtoothRing(n: number, height: number): GeoRing {
 }
 
 function simplifyWithReadLimit(raw: GeoRing, tolerance: number) {
-  // 逐次の座標取得回数で仕事量を見る（実行時間・CPU 負荷には依存しない）。
-  // 16×n の区間検査のほか、端点の取得・結果の抽出・代替の間引きにも余裕を持たせる。
+  // 逐次の座標取得回数で処理量を確認する（実行時間・CPU 負荷には依存しない）。16×n の
+  // 区間検査のほか、端点の取得・結果の抽出・代替の間引きにも余裕を持たせる。
   const limit = 32 * raw.length;
   let reads = 0;
   const counted = new Proxy(raw, {
@@ -73,7 +73,8 @@ function simplifyWithReadLimit(raw: GeoRing, tolerance: number) {
 
 describe('B1079: 間引きの端と作り直した区間',()=>{
   it('4点目を残した後も、省いた点を新しい辺から測り直す',()=>{
-    // A-E の近くにすべての点が入るが、第三点Bと第四点Cを残すと、C-EからDは1度を越える。
+    // A-E の近くにすべての点が入るが、第 3 点 B と第 4 点 C を残すと、C-E から D までは 1 度を
+    // 超える。
     const [a,b,c,d,e]=[
       {lon:0,lat:0},{lon:-0.25,lat:-0.965},{lon:-0.83,lat:-0.15},
       {lon:-0.09,lat:0.99},{lon:0.14,lat:0},
@@ -128,8 +129,8 @@ describe('B1079: 線分の端と間引きの仕事量を守る', () => {
   });
 
   it('直線の延長上の突端は許容距離の外なら落とさない（逆向きも）', () => {
-    // A→B の延長上に近い C は、無限直線からは約 0.38 度だが、
-    // 有限の辺 A→B からは約 1 度。C を省くと半画素の約束を破る。
+    // A→B の延長上に近い C は、無限直線からは約 0.38 度だが、有限の辺 A→B からは約 1 度。C を
+    // 省くと半画素の条件を満たさなくなる。
     const a = { lon: 0, lat: 0 };
     const c = { lon: 3.99, lat: 11 };
     const b = { lon: 4, lat: 10 };

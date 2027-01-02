@@ -1,4 +1,5 @@
-// B522: 下見の差分を周をまたぐ確定形と揃え、幅の広い面の共通部分を短い辺と誤読しない。
+// B522: 下見の差分を、周をまたぐ確定形と揃え、幅の広い面の共通部分を短い辺と誤って
+// 扱わないようにする。
 import { describe, expect, it } from 'vitest';
 import { createCoordinate } from '../../domain/coordinate';
 import { asFeatureId } from '../../domain/ids';

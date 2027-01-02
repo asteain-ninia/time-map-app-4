@@ -1,4 +1,4 @@
-// 共有頂点の検査に渡す材料。頂点の id を角ごとに指定して、共有する・しないを書き分ける。
+// 共有頂点の検査に渡すテストデータ。頂点の id を角ごとに指定して、共有する・しないを書き分ける。
 
 import { createBasicAttributes, createColorInfo, pointLineColorOf } from '../attributes';
 import { createLeafFeature, createLineFeature, type Feature } from '../feature';

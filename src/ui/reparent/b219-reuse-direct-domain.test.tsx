@@ -277,7 +277,8 @@ describe('B219: 所属変更で行き先のほかの年の直轄領を使い回�
     expect(screen.getByTestId('reparent-preview')).toHaveTextContent('残りの領域が生じる場合');
     await waitFor(()=>expect(screen.getByTestId('reparent-options-confirm')).not.toBeDisabled());
     const preview=screen.getByTestId('reparent-preview').textContent ?? '';
-    // 試しが済めば、確定の年は州が国を覆い尽くすと分かる（B469。下の 3200 年の直轄領の有無と同じ）。
+    // プレビューが完了すれば、確定の年は州が国を覆い尽くすと分かる（B469。下の 3200 年の直轄領の
+    // 有無と同じ）。
     expect(preview).toContain('この年には、残りの領域は生じません。');
     expect(preview).not.toContain('残りの領域が生じる場合');
     expect(committed).toBeUndefined();

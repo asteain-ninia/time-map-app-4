@@ -381,7 +381,7 @@ it.each([[-2, -2], [-2, -1], [-1, -1], [1, 0], [2, 0]])(
     const line = [[10, -2], [x, -1], [x, 6 + dy / 1e7], [10, 4]] as const;
     const result = expectMaster(`near/${dx}/${dy}`,f,line);
     if (dx < 0) {
-      // 刃は共有辺に届いていなくても、演算結果で一体のものを選択しない。
+      // 刃が共有辺に届いていなくても、演算結果で一体になっているものは選択しない。
       expect(result.outlines?.islands ?? []).toHaveLength(0);
     } else {
       // 島の幅1〜2目盛りの正の面積を持つ切片も、広い本土の切片と同じ側に残る。

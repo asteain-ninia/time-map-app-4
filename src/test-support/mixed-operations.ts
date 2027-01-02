@@ -79,7 +79,7 @@ export function add(root: DomainRoot, step: number, year: number): Prepared | un
   })));
 }
 
-/** 競合を画面と同じ束ねで明示的に解く。取り消された/断られた操作は確定数に入れない。 */
+/** 競合を画面と同じ束ねで明示的に解く。取り消された操作や拒否された操作は確定数に入れない。 */
 export function settle(result: ProcessResult<DomainRoot>, resolve: (decisions: readonly Resolution[]) => ProcessResult<DomainRoot>, edited: readonly FeatureId[], keepEdited: boolean): Prepared | undefined {
   const asked: Conflict[] = [];
   for (let i = 0; result.status === PROCESS_STATUS.ConflictsPending && i < 8; i++) {
@@ -96,8 +96,9 @@ export function settle(result: ProcessResult<DomainRoot>, resolve: (decisions: r
 export function prepare(root: DomainRoot, op: Op, step: number): Prepared | undefined {
   if (op.kind === 'add') return add(root, step, op.year);
   const choices = featuresAt(root, y(op.year)).filter((f): f is LeafFeature => f.kind === FEATURE_KIND.Leaf);
-  // 穴を消す手は、穴を持つ面がその年に残っていれば必ず選ぶ。対象の位置から順に探すので、
-  // 対象自体が穴持ちならその面のままになる。穴持ちが居なければ従来どおり対象を選んで不成立になる。
+  // 穴を削除する操作では、穴を持つ面がその年に残っていれば必ずそれを選ぶ。対象の位置から順に
+  // 探すので、対象自体が穴を持っていればそのまま選ばれる。穴を持つ面が無ければ、従来どおり対象を
+  // 選んで不成立になる。
   const feature = op.kind === 'deleteHole'
     ? choices.map((_, i) => choices[(op.target + i) % choices.length]!)
       .find((f) => f.shape.rings.some((r) => r.kind === RING_KIND.Hole)) ?? choices[op.target % choices.length]
@@ -169,7 +170,8 @@ export function prepare(root: DomainRoot, op: Op, step: number): Prepared | unde
       })));
     }
     case 'overlap': {
-      // 最初の角を中心にした四角を足し、重なりを解く。残すほうは手の番号の偶奇で替える。
+      // 最初の角を中心にした四角形を追加し、重なりを解決する。どちらを残すかは操作番号の偶奇で切り
+      // 替える。
       const c = store.byId.get(ring.vertexIds[0]!)!.coordinate;
       const added = asFeatureId(`q16-over-${step}`);
       const corners = [[-2, -2], [3, -2], [3, 3], [-2, 3]].map(([dx, dy]) =>
@@ -221,7 +223,8 @@ export function prepare(root: DomainRoot, op: Op, step: number): Prepared | unde
       if (hole === undefined) return undefined;
       const result = deleteHoleRing(feature, hole.id, store);
       if (result.kind !== RING_DELETE_OUTCOME.FeatureSurvives) return undefined;
-      // 穴の中に別の地物があると、穴を消した面と重なって聞かれる。画面と同じく解決して確定する。
+      // 穴の中に別の地物があると、穴を消した面と重なるため確認が求められる。画面と同じく競合を
+      // 解決して確定する。
       const planned = proposal(snapshotForLeaf(result.feature, []));
       return settle(edit.startProcess(planned), applyToEnd(edit, planned), [feature.id], step % 2 === 0);
     }

@@ -45,7 +45,7 @@ function cascadeOf(over: Partial<DeletionCascade>): DeletionCascade {
   return { autoRemovedIds: [], droppedDirectDomains: [], partlyRemoved: [], ...over };
 }
 
-/** 一緒に居なくなる集約地物が無く、命令を構築できた形を既定にして文を組む。 */
+/** 一緒に消える集約地物がなく、命令を構築できた状態を既定にして文を組み立てる。 */
 function viewOf(input: {
   readonly impact: DeletionImpact;
   readonly cascade?: DeletionCascade | null;
@@ -269,8 +269,8 @@ describe('buildDeleteImpactView — 影響の一覧の文（設計書 §A.3 の�
       targetName: 'デーレ共和国',
       nameOf,
     });
-    // 裁定一覧 A は「削除＝錨を全部消し、子は昇格」＝ **掃除して消す**。
-    // 判定は警告として出すが、ボタンは押せる。
+    // 裁定一覧 A は「削除＝錨を全部消し、子は昇格」＝ **掃除して消す**。判定は警告として
+    // 表示するが、ボタンは押せる。
     expect(view.blockedReason).toBeNull();
     // 止めない判定は「消せますが、…」と言い切る（司令塔の決定 (7)）。
     expect(view.groups.find((g) => g.testId === 'caution')?.lines[0]).toContain('削除できますが');

@@ -22,7 +22,7 @@ afterEach(() => {
   reached.mockClear();
 });
 
-/** 打鍵が部品の受け口まで届き、既定の動き（ボタンを押す）も残っているか。 */
+/** キー入力が部品のイベントハンドラまで届き、既定の動作（ボタンを押す）も残っているか。 */
 const press = (id: string, key: string, repeat = false, extra: object = {}): boolean => {
   reached.mockClear();
   const kept = fireEvent.keyDown(screen.getByTestId(id), { key, repeat, ...extra });

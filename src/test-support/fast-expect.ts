@@ -46,7 +46,7 @@ class FastAssertion {
   }
 
   toEqual(expected: unknown): void {
-    // 同じ値は必ず等しい。違う値の判定は本物に任せる（肯定でも否定でも速い道を通らない）。
+    // 同じ値は必ず等しい。違う値の判定は本物に任せる（肯定でも否定でも高速経路を通らない）。
     if (this.negated || !Object.is(this.actual, expected)) this.real().toEqual(expected);
   }
 

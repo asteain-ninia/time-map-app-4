@@ -103,7 +103,7 @@ function tShape(t1: number, shared: boolean, tag: string, gap = GAP): { kingdom:
   return { kingdom, province };
 }
 
-/** 画面と同じ道で、`year` に東州を王国の下位領域にする所属変更。提案で断られたら、その断りの文。 */
+/** 画面と同じ経路で、`year` に東州を王国の下位領域にする所属変更を行う。提案で断られたら、その理由の文を返す。 */
 function reparent(root: DomainProject, year: number): ProcessResult<DomainProject> | { readonly proposalRefused: string } {
   const r = buildAffiliationProposalForTargets(recordedFeaturesAt(root, year), [PROVINCE], parentExisting(KINGDOM), {
     idState: createIdGeneratorState(0, 0),
@@ -203,7 +203,7 @@ describe('B198 — 頂点が相手の辺の途中に乗る形のまま所属変�
     expect(new Set(refusals)).toEqual(new Set([msgAffiliationMidEdgeVertex('東州', '王国')]));
     expect(refusals).not.toContain(MSG_AFFILIATION_REMAINDER_MISMATCH);
 
-    // 文の言う直し方: 王国のその位置に頂点を足し、東州の頂点と共有頂点にする。
+    // メッセージで案内される直し方: 王国のその位置に頂点を足し、東州の頂点と共有頂点にする。
     for (const t of POSITIONS) {
       const { kingdom, province } = tShape(t, true, '');
       const root = project([histOfFaces('K', [{ year: 1000, face: kingdom }]), histOfFaces('C1', [{ year: 1000, face: province }])]);

@@ -191,7 +191,7 @@ describe('替え方', () => {
     ['上位領域', SELECTION_ROLE.Ancestor],
     ['下位領域', SELECTION_ROLE.Descendant],
   ])('溶け替えで消えていく名前は、%sの名前を隠さない（FR-86）', (_, selectionRole) => {
-    // 選んだ州の名前は、左の端で切れて国の名前に重なっている。止まると、離れた右下へ置き直る。
+    // 選んだ州の名前は、左の端で切れて国の名前に重なっている。止まると、離れた右下へ置き直される。
     const selected = namedArea('c', [[ring([[-30, -12], [30, -12], [30, -2], [16, -2], [16, 12], [-30, 12]])]], '州', {
       selectionRole: SELECTION_ROLE.Selected,
     });

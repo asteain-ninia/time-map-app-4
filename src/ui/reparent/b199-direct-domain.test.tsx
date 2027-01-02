@@ -123,7 +123,8 @@ describe('B199 — 所属変更で地物を末端の下へ移すと、直轄領�
       ]),
     ]);
     expect(issues(root)).toEqual([]);
-    // 画面の板の候補と確定が使う述語でも、P は C1 の上位領域に選べる（画面の検査では先に断らない）。
+    // 画面のダイアログの候補表示と確定が使う判定関数でも、P は C1 の上位領域に選べる（画面の
+    // チェックでは事前に拒否しない）。
     expect(isLegalNewParent(buildForest(recordedFeaturesAt(root, 0)), C1, P).ok).toBe(true);
     const s = reparentUnder(root, [C1], P, 0);
     expect(issues(s)).toEqual([]);
@@ -212,7 +213,8 @@ describe('B199 — 所属変更で地物を末端の下へ移すと、直轄領�
   });
 
   it('提案が採番した直轄領の id が、確定の年には居ない別の地物の id と同じでも、その地物の記録を残して別の id で作る（GPT の審査）', () => {
-    // 提案は確定の年の地物だけを避けて採番する（この入力では f-1-1）。-500〜-100 年にだけ居る地物 f-1-1 を置く。
+    // 提案は確定の年の地物だけを避けて採番する（この入力では f-1-1）。-500〜-100 年にだけ存在する地物 f-1-1 を
+    // 置く。
     const ghost = face('f-1-1', [['g0', -50, 0], ['g1', -40, 0], ['g2', -40, 10], ['g3', -50, 10]]);
     const ghostHistory: FeatureHistory = {
       featureId: asFeatureId('f-1-1'),

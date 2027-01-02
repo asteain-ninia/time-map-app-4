@@ -331,7 +331,7 @@ function nestedFile(): DomainProject {
   ]);
 }
 
-/** a の自分の系列は `ownSpans`。P の錨が [150, 200) に a を下位領域として載せる（開く前のファイルの中身）。 */
+/** a 自身の記録は `ownSpans`。P の歴史の錨が [150, 200) に a を下位領域として持つ（開く前のファイルの中身）。 */
 function lodgedFile(ownSpans: ReadonlyArray<readonly [number, number | null]>): DomainProject {
   const top = leafTile('a', 0, 0, 10, 10);
   const child = leafTile('a', 0, 0, 10, 10, 'P', [top]);
@@ -430,7 +430,8 @@ function childIdsAt(root: DomainProject, year: number, id: string): readonly Fea
 describe('下位領域の「この年で終了する」（B58: 開くときに地物ごとの歴史の錨へ揃える）', () => {
   it('揃えた後は下位領域で押せて、下位領域だけが終わる。上位領域と兄弟は続く', () => {
     const root = opened(nestedFile());
-    // 兄弟が残るので、押す前の影響の板は出ない（App は板を出さずに確定へ進む）。
+    // 他の下位領域が残るため、押す前の影響確認の画面は表示されない（App は確認画面を表示せずに
+    // 確定へ進む）。
     const plan = planEnding(root.histories, fid('a'), timePointYear(1500), greg);
     expect(plan?.promoted ?? []).toEqual([]);
     expect(plan?.cascaded ?? []).toEqual([]);
@@ -452,7 +453,8 @@ describe('下位領域の「この年で終了する」（B58: 開くときに�
   });
 
   it('自分の歴史の錨とほかの地物の歴史の錨に分かれた形（B232）も、開くと揃い、その年で押せば 200 年の歴史の錨の前まで終わる', () => {
-    // 100〜150 年と 200 年からの自分の系列と、P の錨の 150〜200 年。200 年からだけの自分の系列と、P の錨の 150〜200 年。
+    // 100〜150 年と 200 年からの自身の記録と、P の歴史の錨の 150〜200 年。200 年からだけの自身の記録と、P の
+    // 歴史の錨の 150〜200 年。
     for (const spans of [[[100, 150], [200, null]], [[200, null]]] as const) {
       const root = opened(lodgedFile(spans));
       for (const draft of DRAFT_STATES) {

@@ -1,4 +1,4 @@
-// B1514: Shift を押しながら押して出た頂点の候補一覧から選んでも、それまでの頂点の選択が残る。
+// B1514: Shift を押しながらクリックして出た頂点の候補一覧から選んでも、それまでの頂点の選択が残る。
 
 import { act, cleanup } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';

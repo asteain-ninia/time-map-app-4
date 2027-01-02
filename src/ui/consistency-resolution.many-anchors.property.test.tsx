@@ -46,7 +46,7 @@ import { clearLiveLookupCache } from './live-lookup';
 import { UI_COMMAND_LABEL } from './shell/command-result';
 import { applyToEnd } from '../test-support/apply-to-end';
 
-/** 種ごとの記録。a を動かすと、歴史の錨の多い b と、b に接する（まれに歴史の錨も多い）c に重なる。 */
+/** シードごとの記録。a を動かすと、歴史の錨の多い b と、b に接する（まれに歴史の錨も多い）c に重なる。 */
 function worldOf(seed: number): DomainRoot {
   const next = rng(seed);
   const int = (n: number): number => Math.floor(next() * n);
@@ -57,7 +57,7 @@ function worldOf(seed: number): DomainRoot {
     vertices: tile.vertices,
   });
   const many = 128 + int(12);
-  // 間の空いた錨は、途中で終わると途切れができ、終わる前の年へ挿すと終わりを引き継ぐ。
+  // 間の空いた錨は、途中で終わると途切れができ、終わる前の年に挿入すると終わりを引き継ぐ。
   const step = 1 + int(3);
   const ending = next() < 0.5 ? 0.9 : 0.08;
   // b は重ならない側の辺を動かし、まれに重なる側の辺も動かす。c は b の上の辺の角を共有する（b の左の辺が動く形では共有しない）。
@@ -123,7 +123,7 @@ function run(seed: number, withoutSpeedups: boolean): { readonly status: string;
 
 it('速くする書き方を使っても使わなくても、確定する記録・断り・元に戻した後の記録は同じ', () => {
   const statuses = new Map<string, number>();
-  // 終わりのある錨の途中へ挿す形はまれなので、それ（種 95）を含む範囲を既定にする。
+  // 終わりのある錨の途中に挿入する形はまれなので、それ（シード 95）を含む範囲を既定にする。
   const [from, count] = [Number(process.env.MANY_ANCHORS_SEED ?? 80), Number(process.env.MANY_ANCHORS_RUNS ?? 24)];
   for (let seed = from; seed < from + count; seed += 1) {
     const fast = run(seed, false);

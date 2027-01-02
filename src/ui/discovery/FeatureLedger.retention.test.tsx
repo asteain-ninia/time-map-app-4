@@ -55,6 +55,6 @@ it('鍵の切り替えと行の組み直しを繰り返しても、前の行の�
 
   expect(builtRows.length).toBeGreaterThanOrEqual(rounds);
   const alive = builtRows.filter((ref) => ref.deref() !== undefined).length;
-  // 今の描画・React が控えに持つ 1 つ前の描画・最初の描画の分だけは残ってよい。
+  // 現在の描画・React が保持している 1 つ前の描画・最初の描画の分だけは残ってよい。
   expect(alive).toBeLessThanOrEqual(5);
 });

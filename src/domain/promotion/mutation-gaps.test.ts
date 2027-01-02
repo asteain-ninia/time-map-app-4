@@ -1,7 +1,6 @@
-// 挙動が変わる境界の固定。対象は subtract-across-seam /
-// mid-edge-contact / periodic-union のうち、既存の検査が及んでいなかった公開の入り口（面積の検算の
-// 上限ちょうど、読み直しの検算の周の長さ、足し合わせの範囲と重なり、周ごとの共通部分の並び、T
-// 字探しの段と組の見方）。
+// 挙動が変わる境界条件を固定する。対象は subtract-across-seam / mid-edge-contact / periodic-union
+// のうち、既存の検査が及んでいなかった公開の入り口である（面積の検算の上限ちょうど、読み直しの
+// 検算の周の長さ、足し合わせの範囲と重なり、周ごとの共通部分の並び、T字探しの段と組の見方）。
 
 import { rectangleRing as box } from '../../test-support/geometry-inputs';
 import { describe, expect, it } from 'vitest';

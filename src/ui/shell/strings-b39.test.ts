@@ -1,4 +1,5 @@
-// B39: 重なりのダイアログを通った追加で上位領域を整えられなかったとき、解消の文と句点で区切ってつなぐ。
+// B39: 重なりのダイアログを経由した追加で上位領域を整えられなかったとき、解消の文と句点で
+// 区切ってつなぐ。
 import { describe, expect, it } from 'vitest';
 
 import { APP_STRINGS } from './strings';

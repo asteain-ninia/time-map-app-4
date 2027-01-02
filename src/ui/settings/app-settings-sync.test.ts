@@ -266,7 +266,7 @@ describe('書けなかった値を戻すのは、そのあと変えていない�
   });
 });
 
-// B963: 設定ファイルが読めず、ディスクの値が分からないまま断られたら、前に読んだ値へ戻す。
+// B963: 設定ファイルが読めず、ディスクの値が分からないまま拒否されたら、前に読んだ値へ戻す。
 it('ディスクの値が分からない失敗では、前に読んだ値へ戻す（B963）', async () => {
   const store = makeStore();
   const failed = vi.fn();
@@ -283,7 +283,7 @@ it('ディスクの値が分からない失敗では、前に読んだ値へ戻�
   stop();
 });
 
-// B607: 書き込みの口が答えを返さず例外で終わっても、書けなかった値を効かせない。
+// B607: 書き込み処理が結果を返さず例外で終わっても、書けなかった値を反映しない。
 describe('書き込みが例外で終わったときも、店はディスクにある値へ戻る（B607）', () => {
   /** 書き込みのたびに `outcomes` を順に使う口。`throw` は何も書かずに例外で終わる。 */
   function throwingPort(initial: AppPrefs, outcomes: ('ok' | 'throw')[], readFails = false) {
@@ -412,7 +412,7 @@ describe('終了許可時の未送信分の発送', () => {
     sync.flushPendingWrites(); // 重複の終了要求でも同じ鍵を送り直さない。
     expect(writes).toEqual([{ snapDistancePx: 12 }, { snapDistancePx: 33, showFirstRunGuide: false }]);
 
-    // 終了が中断された場合の後発の編集。先の応答を反映するまでこの鍵は送らない。
+    // 終了が中断された場合の後発の編集。先の応答を反映するまでこのキーは送らない。
     store.getState().updateAppSetting('snapDistancePx', 40);
     releases.shift()!(false);
     await tick();

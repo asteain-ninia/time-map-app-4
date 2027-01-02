@@ -609,11 +609,11 @@ describe('empty batch (教訓 5.18)', () => {
   });
 });
 
-/** 地図の入力処理と同じ式で、ホイール 1 回ぶん拡大・縮小したカメラを作る。 */
+/** 地図の入力処理と同じ式で、ホイール 1 回分拡大・縮小したカメラを作る。 */
 const wheelZoom = (r: Canvas2DMapRenderer, cursor: { x: number; y: number }, factor: number): Camera =>
   zoomStepAtCursor(r.getCamera(), r.getViewport(), cursor, factor, r.effectiveZoomRange());
 
-/** 全体表示の倍率が 1 未満になる小さい画面の描画役。カメラは渡さない（全体表示から始まる）。 */
+/** 全体表示の倍率が 1 未満になる小さい画面のレンダラー。カメラは渡さない（全体表示から始まる）。 */
 const smallRenderer = (): Canvas2DMapRenderer =>
   new Canvas2DMapRenderer(new FakeCanvasSurface(), { viewport: { widthCss: 300, heightCss: 100, devicePixelRatio: 1 } });
 

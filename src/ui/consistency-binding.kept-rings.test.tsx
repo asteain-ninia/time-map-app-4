@@ -971,7 +971,8 @@ describe('より新しい年に描いた飛び地と、重なりの解決で切�
         ? { ...r, vertexIds: r.vertexIds.filter((id) => id !== asVertexId('d')) } : r));
     });
 
-    // D の錨を分けずに上位領域 N の記録だけを切り替える。D の実在区間は N の種類や解散に従う。
+    // D の歴史の錨を分けずに上位領域 N の記録だけを切り替える。D の存在する区間は N の種別や解散に
+    // 従う。
     it.each([
       ['ずっと末端', [false, false, false], [false, false, false]],
       ['片の錨の途中で集約へ戻る', [false, true, true], [true, true, true]],

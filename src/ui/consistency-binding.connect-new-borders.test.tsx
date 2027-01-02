@@ -98,7 +98,8 @@ describe('吸着せずに隣と接して描いた面', () => {
   });
 
   it('描いた面が先に終わり、その後の年に別の面が同じ境を持つなら、その面にも入る', () => {
-    // N の東の辺に、900 年から T が、1500 年からは E が接する。T の角 (8,20) は N に残り続けるので、E も引く。
+    // N の東の辺に、900 年から T が、1500 年からは E が接する。T の角 (8,20) は N に残り続けるので、E も
+    // 参照する。
     const E: readonly Pt[] = [['n1', 8, 14], ['e1', 18, 14], ['e2', 18, 28], ['n2', 8, 28]];
     const N = project([hist('N', [rec('N', 0, box('n', 4, 14, 8, 28))]), hist('E', [rec('E', 1500, E)])]);
     const after = add(N, 'T', 900, box('t', 8, 6, 18, 20), ['E', 'T', 'N']);
@@ -405,7 +406,8 @@ describe('まだ存在しない隣の境に接する所へ、角を動かした�
     }
     expect(issues(after)).toEqual([]);
     expect(reopen(after).histories).toEqual(after.histories);
-    // B324: 直轄領の 250 年は、記録があるだけで存在しない年。250 年の境は知らせず、300 年からは共有している。
+    // B324: 直轄領の 250 年は、記録があるだけで存在しない年。250 年の境界は通知せず、300 年からは
+    // 共有している。
     const notices = checkConsistency(after, calendar).notices ?? [];
     expect(notices).toEqual([]);
   });

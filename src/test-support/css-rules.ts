@@ -1,4 +1,4 @@
-// jsdom の CSSOM から宣言を読む。実寸、セレクタの当たり判定や詳細度、窓の条件の評価は行わない。
+// jsdom の CSSOM から宣言を読む。実寸、セレクタの照合や詳細度、ウィンドウ条件の評価は行わない。
 export function readCssRules(source: string): readonly CSSRule[] {
   const style = document.createElement('style');
   style.textContent = source;

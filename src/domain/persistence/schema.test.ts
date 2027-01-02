@@ -235,7 +235,7 @@ describe('作業メモ detailDocument (FR-98) — optional 追記 on tmap/1, WRI
     expect(manifestSchema.safeParse(clone).success).toBe(false);
   });
 
-  // 点情報・線情報は上位領域を持たない（FR-34）。面情報だけの欄は、置けない欄として断る。
+  // 点情報・線情報は上位領域を持たない（FR-34）。面情報だけの欄は、置けない欄として拒否する。
   it.each([
     ['parentId', 'agg-1'],
     ['topLevelByUser', true],

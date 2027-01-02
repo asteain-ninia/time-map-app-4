@@ -1,4 +1,4 @@
-// 長すぎる作業メモは保存せずに断り、上限ちょうどなら保存する。空にして保存すると、欄ごと消える。
+// 長すぎる作業メモは保存せずに拒否し、上限ちょうどなら保存する。空にして保存すると、欄ごと消える。
 import { act, fireEvent, screen } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 

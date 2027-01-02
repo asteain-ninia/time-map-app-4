@@ -320,7 +320,7 @@ describe('分割で生まれた地物は、上位領域の下位領域になる�
   // （新しい地物は終了せず、国の下位領域に残る）。州が別の上位領域の下で存続するケースでも、新しい地物は
   // 元の国を指し続ける（元の州には追随しない）。その年の国の下位領域にも新しい地物が入る。
   it('州が後の年に別の上位領域の下へ移っても、新しい地物はその年も元の国の下位領域になる', () => {
-    // 3000 年から、A は右半分の形で Q の下に居る（左半分の新しい地物と重ならない形にしておく）。
+    // 3000 年から、A は右半分の形で Q の下にある（左半分の新しい地物と重ならない形にしておく）。
     const a = leafTile('A', 0, 0, 10, 10, 'P');
     const b = leafTile('B', 10, 0, 10, 10, 'P', [a]);
     // 頂点は別の id で持つ（同じ id を別の位置に置くと、新しい地物が使い回した頂点が 3000 年に動いてしまう）。
@@ -429,7 +429,8 @@ describe('分割で生まれた地物は、上位領域の下位領域になる�
     expect(existenceSpans(done.state, piece)).toEqual(['2000-']);
     const pieceAt2500 = featureAt(done.state, piece, 2500);
     expect(pieceAt2500?.kind).toBe(FEATURE_KIND.Leaf);
-    // 記録の所属は P のまま写す（計画の D8）。P は 2500 年に存在しないので、その年は最上位と読む。
+    // 記録の所属は P のまま写す（計画の D8）。P は 2500 年に存在しないので、その年は最上位として
+    // 扱う。
     expect(pieceAt2500?.parentId).toBe(fid('P'));
     expect(
       effectiveParentId(pieceAt2500!, new Set(featuresAt(done.state, Y(2500)).map((f) => f.id))),
@@ -541,7 +542,8 @@ describe('分割・穴あけで新しくできた地物は、元の地物の終�
       const done = operate(root, 'A', 1300);
       expect(existenceSpans(done.state, created(done))).toEqual(['1300-1500']);
       expect(existenceSpans(done.state, 'A')).toEqual(['0-1500', '1700-']);
-      // 元の地物が居ない 1500〜1699 年は、新しくできた地物も居ない。1700 年からは元の地物だけが居る。
+      // 元の地物が存在しない 1500〜1699 年は、新しくできた地物も存在しない。1700 年からは元の
+      // 地物だけが存在する。
       expect(featureAt(done.state, 'A', 1600)).toBeUndefined();
       expect(featureAt(done.state, created(done), 1499)).toBeDefined();
       expect(featureAt(done.state, created(done), 1600)).toBeUndefined();
@@ -564,7 +566,8 @@ describe('分割・穴あけで新しくできた地物は、元の地物の終�
       expect(existenceSpans(done.state, created(done))).toEqual(['2000-']);
       expect(existenceSpans(done.state, 'P')).toEqual(['0-2500']);
       expect(featureAt(done.state, 'P', 2500)).toBeUndefined();
-      // 記録の所属は P のまま（計画の D8）。P は 2500 年に存在しないので、その年は最上位と読む。
+      // 記録の所属は P のまま（計画の D8）。P は 2500 年に存在しないので、その年は最上位として
+      // 扱う。
       expect(featureAt(done.state, created(done), 2500)?.parentId).toBe(fid('P'));
       expectSettled(done, [2000, 2500]);
     });
@@ -663,7 +666,8 @@ describe('分割・穴あけで新しくできた地物は、元の地物の終�
       const dd = directDomainAt(done.state, 1550);
       expect([...(childrenOf(done.state, 'P', 1550) ?? [])].sort()).toEqual([dd, made].sort());
       expect(featureAt(done.state, made, 1550)?.parentId).toBe(fid('P'));
-      // 1600 年から: 国も直轄領も居ない。新しくできた地物は続く（所属は P のまま。その年は最上位と読む。B191）。
+      // 1600 年から: 国も直轄領も存在しない。新しくできた地物は続く（所属は P のまま。その年は最上位として扱う。
+      // B191）。
       expect(featureAt(done.state, 'P', 1600)).toBeUndefined();
       expect(featuresAt(done.state, Y(1600)).map((f) => String(f.id))).toEqual([made]);
       expectSettled(done, [1300, 1499, 1500, 1550, 1600]);

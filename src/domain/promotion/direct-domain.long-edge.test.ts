@@ -245,7 +245,7 @@ describe('B107 経度 +180 で保存された頂点の id', () => {
 
 describe('一直線上の点の引き継ぎ（隣と共有していた頂点）', () => {
   it('まっすぐな辺の途中の頂点の id が、直轄領に残る', () => {
-    // 集合演算が消す点。隣がこの頂点を引いていると、消えたら隣を動かしても付いてこない。
+    // 集合演算が消す点。隣がこの頂点を参照していると、消えた後に隣を動かしても付いてこない。
     const parent = outerRingLeaf('P', [c(0, 0), c(5, 0), c(10, 0), c(10, 10), c(0, 10)]);
     const child = outerRingLeaf('C', box(2, 2, 4, 4), { parentId: P });
     const built = coreOf(parent, [child]);

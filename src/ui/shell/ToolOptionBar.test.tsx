@@ -45,7 +45,7 @@ const AAWEN: Feature = createLeafFeature(
   { kindLabel: '州' },
 );
 
-/** 集約地物 1 件。種別ラベルなし ―― 丸括弧が種類だけになることを見るため。 */
+/** 集約地物 1 件。種別ラベルなし。丸括弧内が種類だけになることを確認するため。 */
 const NORTH: Feature = createAggregateFeature(
   asFeatureId('f-north'),
   createBasicAttributes('正統ノル王国', 1000, 1100),
@@ -217,8 +217,8 @@ describe('ToolOptionBar — 対象欄（240px）', () => {
 
 describe('ToolOptionBar — 道具を構えていなくても帯を持つ（穴 A）', () => {
   it('編集モードで道具を構えていなくても、地物を選ぶと対象欄に出る', () => {
-    // 編集モードに入った直後（道具は null）に地図や一覧から地物を選んだら、
-    // 対象欄に出なければならない（「（未選択）」のままにしない）。
+    // 編集モードに入った直後（ツールは null）に地図や一覧から地物を選んだら、対象欄に
+    // 表示されなければならない（「（未選択）」のままにしない）。
     const store = makeStore({ mode: EDIT_MODE.Edit, activeTool: null });
     const optionBar = mount(store);
 
@@ -253,7 +253,7 @@ describe('ToolOptionBar — 道具を構えていなくても帯を持つ（穴 
   });
 });
 
-// B594: 地物を選んだ後は「次に何をドラッグするか」を言う。選ぶ前と同じ文のままにしない。
+// B594: 地物を選んだ後は「次に何をドラッグするか」を案内する。選ぶ前と同じ文のままにしない。
 describe('［頂点］［移動］の次の操作の案内', () => {
   function mountWithBar(initial: InitialSession) {
     const store = makeStore({ mode: EDIT_MODE.Edit, ...initial });
@@ -442,7 +442,7 @@ describe('ToolOptionBar — 追加の道具と喧嘩しない', () => {
     const store = makeStore({ mode: EDIT_MODE.View, activeFeature: AAWEN.id });
     const optionBar = mount(store);
 
-    // 道具は構えられない（鍵が閉じている）ので、道具名は器の既定（「✦ 選択」）のまま。
+    // ツールは使えない（編集ロックが掛かっている）ので、ツール名は既定値（「✦ 選択」）のまま。
     expect(optionBar.get().toolName).toBeNull();
     expect(optionBar.get().target.name).toBe('アアウェン州（末端地物・州）');
     expect(optionBar.hasOwner()).toBe(true);

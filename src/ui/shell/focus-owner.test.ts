@@ -103,9 +103,9 @@ describe('持ち主ごとに何が通るか（設計書 §D.4 の表）', () => 
   });
 
   it('断り文を出すのはダイアログ・板・道具の下書きのとき', () => {
-    // ポップオーバーも断り文の対象にする。対象にしないと、板を開いたまま Delete / Ctrl+S を
-    // 押しても止まるだけで理由が出ず、「押しても何も起きない」に見える。
-    // B141: 道具の下書きも対象にする。しないと、分けるの線を引いている最中の U が黙って止まる。
+    // ポップオーバーも断り文の対象にする。対象にしないと、開いたまま Delete / Ctrl+S を押しても
+    // 止まるだけで理由が出ず、「押しても何も起きない」ように見える。B141: 道具の下書きも
+    // 対象にする。対象にしないと、分けるの線を引いている最中の U が理由を出さずに止まる。
     for (const owner of ALL_OWNERS) {
       expect(explainsRefusal(owner), owner).toBe(
         owner === FOCUS_OWNER.Modal ||
@@ -120,7 +120,7 @@ describe('持ち主ごとに何が通るか（設計書 §D.4 の表）', () => 
     const knife = [DRAFTING_TOOL.Knife];
     expect(shortcutRefusalOf(tool, COMMAND_ID.ToolsSurvey, key('u'), knife)).toBe(SHORTCUT_REFUSAL.Tool);
     expect(shortcutRefusalOf(tool, COMMAND_ID.EditDelete, key('Delete'), knife)).toBe(SHORTCUT_REFUSAL.Tool);
-    // 道具が自分で受けて実際に効いている打鍵に「使えません」と言うと嘘になる。
+    // 道具が自分で受け付けて実際に効いているキー入力に「使えません」と表示すると誤りになる。
     expect(shortcutRefusalOf(tool, COMMAND_ID.EditDeselect, key('Escape'), knife)).toBeNull();
     expect(shortcutRefusalOf(tool, COMMAND_ID.EditUndo, key('z', true), knife)).toBeNull();
   });
@@ -176,8 +176,8 @@ describe('持ち主ごとに何が通るか（設計書 §D.4 の表）', () => 
   });
 
   it('確定した直後は地図が持つ ＝ Ctrl+Z が必ず効く（設計書 §D.4）', () => {
-    // 確定すると下書きは空になり、板も閉じる。**「道具を構えたまま」でも持ち主は
-    // 地図に戻る**のがこの設計の要点で、「道具を構えている」だけで判定すると戻らない。
+    // 確定すると下書きは空になり、パネルも閉じる。**「道具を構えたまま」でも持ち主は地図に戻る**
+    // のがこの設計の要点であり、「道具を構えている」だけで判定すると戻らない。
     const afterCommit = { ...NOTHING, toolDrawing: false };
     expect(deriveFocusOwner(afterCommit)).toBe(FOCUS_OWNER.Map);
     expect(suspendsShortcuts(deriveFocusOwner(afterCommit))).toBe(false);

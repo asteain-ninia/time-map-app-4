@@ -199,8 +199,8 @@ function selectTargetFace(): void {
   clickInput(2, 2);
 }
 
-// 対象欄を `activeFeature` から作ると、面を押していないのに一覧で選んだ地物の名前が出て、
-// 次の一手と矛盾する。
+// 対象欄を `activeFeature` から作ると、面をクリックしていないのに一覧で選択した地物の名前が
+// 表示され、次の操作と矛盾する。
 
 describe('RingEditToolController — 対象欄は道具が押し込む (増分 5 の手直し B3)', () => {
   it('掴む前は空、掴んだら名前と「手順 n/2」が出る', () => {
@@ -298,8 +298,8 @@ describe('RingEditToolController — hole/enclave add (FR-22)', () => {
   });
 });
 
-// 配置は追加の道具と同じ `resolveSnap` を通し、プロジェクトの目盛りに量子化する。
-// 確定で組み立てたスナップショットの頂点を読む。
+// 配置は追加ツールと同じ `resolveSnap` を通し、プロジェクトの目盛りに合わせて量子化する。確定時に
+// 組み立てたスナップショットの頂点を読み取る。
 
 describe('RingEditToolController — grid snap quantizes placed vertices (FR-78)', () => {
   // 生のクリックは 1° の目盛りで (1,1)(3,1)(2,3) に吸着する。
@@ -397,7 +397,7 @@ describe('RingEditToolController — 保存できない長さの辺と、世界�
     const h = mountRing();
     activateRing(h.store);
     selectTargetFace();
-    // 面の外から描き始めるので飛び地。どちら回りか決まらないので、一周とも読まない。
+    // 面の外から描き始めるため飛び地になる。どちら回りか決まらないので、一周とは判定しない。
     clickInput(-90, 50);
     clickInput(0, 70);
     clickInput(90, 50);
@@ -448,7 +448,7 @@ describe('RingEditToolController — 地図の外と、確定前の検査によ�
 });
 
 describe('RingEditToolController — transient state discarded on every exit path', () => {
-  // Escape は 1 回で 1 段だけ戻る。「手順の対象」「元からの選択」「道具」をまとめて捨てない。
+  // Escape は 1 回で 1 段だけ戻る。「手順の対象」「元からの選択」「ツール」をまとめて破棄しない。
   it('Escape は頂点列だけをまとめて捨て、対象の面も道具も保つ（階段 1 段目）', () => {
     const h = mountRing();
     activateRing(h.store);
@@ -681,7 +681,7 @@ describe('RingEditToolController — バグハント第11波 (#3/#6): focus guar
     act(() => {
       notPrevented = fireEvent.keyDown(button, { key: 'Z', ctrlKey: true, shiftKey: true });
     });
-    // 道具は受けない（大域のやり直しの割り振りへ任せる）。面は掴んだまま。
+    // ツールはこの操作を受け取らない（全体のやり直しの割り振りへ任せる）。面は選択したままにする。
     expect(notPrevented).toBe(true);
     expect(screen.getByTestId('ring-edit-tool').getAttribute('data-flow')).toBe(flowAfterTarget());
     clickInput(1, 1);

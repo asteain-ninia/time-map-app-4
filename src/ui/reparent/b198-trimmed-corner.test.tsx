@@ -185,8 +185,8 @@ function runCase(tri: readonly [number, number, number, number], i: number): Cas
 }
 
 describe('B198 の残り — ダイアログで削った面を、優先した面の下位領域にする所属変更', () => {
-  // 目盛りへ丸めた角は K の辺からわずかに外れて T 字になる。だから削る処理で K の辺にも同じ頂点を入れ、共有頂点に
-  // する。
+  // 目盛りへ丸めた角は K の辺からわずかに外れて T 字になる。そのため、削る処理で K の辺にも同じ頂点を入れ、
+  // 共有頂点にする。
   it('5 つの三角形 × 40 か所: 削りのあと T 字は残らず、読み込みの検査は何も言わず、所属変更はすべて通り、その後も検査は何も言わない', () => {
     const results: CaseResult[] = [];
     for (const tri of TRIANGLES) for (let i = 1; i <= 40; i += 1) results.push(runCase(tri, i));

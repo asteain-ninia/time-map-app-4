@@ -232,8 +232,8 @@ describe('edit-mode vertex drag drives U24 prepareRelease from the UI (受け入
     expect(outcomes).toHaveLength(0);
   });
 
-  // 設計書 §E.1 V9「ドラッグ中は Escape で元の位置へ」: Escape
-  // が呼ぶ処理。取り消したあとに届く解放では何も確定しない。
+  // 設計書 §E.1 V9「ドラッグ中は Escape で元の位置へ」: Escape で呼ばれる処理。取り消したあとに
+  // 届く解放操作では何も確定しない。
   it('cancelSelectEdit: ドラッグ中に取り消すと何も確定せず、そのあとの解放も確定しない', () => {
     const previews: (DragSession | null)[] = [];
     const { dispatcher, log, outcomes, selection } = setup(

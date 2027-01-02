@@ -279,8 +279,8 @@ describe('SurveyControls — 読取パネル (FR-14 距離 / FR-16 度分秒+十
   });
 
   it('第6工程 B2: 測量ONで読取パネルは即・常設マウント（未計測は — placeholder）', () => {
-    // 未計測でも測量 ON と同時に読み取りが載る（ジェスチャの途中で生えない）。
-    // 1 回目のクリックの直後に部品が生えて、2 回目のクリックの狙いがずれるのを避けるためである。
+    // 未計測でも測量 ON と同時に読み取り表示を配置する（ジェスチャの途中で新しく現れない）。1
+    // 回目のクリックの直後に部品が追加されて、2 回目のクリックの狙いがずれるのを避けるためである。
     const { store, unmount } = mountControls();
     act(() => store.getState().surveyEnable());
     expect(screen.getByTestId('survey-readout')).toBeInTheDocument();

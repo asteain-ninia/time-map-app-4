@@ -60,7 +60,7 @@ interface World {
 const vertex = (id: string, lon: number, lat: number): Vertex =>
   createVertex(asVertexId(id), createCoordinate(lon >= 180 ? lon - 360 : lon, lat));
 
-/** 角を隣と共有する 40 度幅の升目（右端の列は日付変更線をまたぐ）と、一周する帯と、断られる面。 */
+/** 角を隣と共有する 40 度幅の格子（右端の列は日付変更線をまたぐ）と、一周する帯と、拒否される面。 */
 function baseVertices(): Map<string, Vertex> {
   const out: Vertex[] = [];
   for (let c = 0; c < COLUMNS; c += 1) {

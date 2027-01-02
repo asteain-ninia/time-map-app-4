@@ -45,7 +45,7 @@ async function mount(project: DomainProject): Promise<AppBench> {
   return app;
 }
 
-/** 面を描いて名前を打ち、［保存］を押す（進み具合が出た所で止まる）。A国があれば重なる形。 */
+/** 面を描いて名前を入力し、［保存］を押す（進捗が表示されたところで止まる）。A国があれば重なる形になる。 */
 async function drawAndSave(app: AppBench): Promise<void> {
   await app.click('tool-add.area');
   for (const [x, y] of [[-20, 5], [40, 5], [40, 15], [-20, 15]] as const) await app.tap('add-input-layer', x, y);
@@ -55,7 +55,7 @@ async function drawAndSave(app: AppBench): Promise<void> {
   expect(app.has('add-save-busy')).toBe(true);
 }
 
-/** 進み具合の間に頼む操作。`again` は、保存の後に同じ操作を頼み直したら通ることの確かめ。 */
+/** 進捗表示中に要求する操作。`again` は、保存後に同じ操作を再度要求すれば通ることの確認。 */
 const REQUESTS: readonly {
   readonly label: string;
   readonly kind: SaveNavigationKind;

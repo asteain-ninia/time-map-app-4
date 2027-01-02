@@ -46,7 +46,7 @@ describe('planVectorBake — 焼く矩形は必ず画面を覆う (最重要の�
           const halfVisible = vp.widthCss / zoom / 2;
           const westNeeded = lon - halfVisible;
           const eastNeeded = lon + halfVisible;
-          // 世界一周ぶんを焼いている場合はシーム複製が全面を埋めるので対象外
+          // 世界一周分を事前描画している場合はシーム複製が全面を埋めるので対象外
           if (plan.rect.lonEast - plan.rect.lonWest >= 360 - 1e-9) continue;
           if (plan.rect.lonWest > westNeeded + 1e-9 || plan.rect.lonEast < eastNeeded - 1e-9) {
             gaps.push(
@@ -111,7 +111,7 @@ describe('planVectorBake — 焼き直しの判定', () => {
     const a = planVectorBake(cam(0, 0, 4), VP);
     const b = planVectorBake(cam(0, 0, 64), VP);
     expect(b.key).not.toBe(a.key);
-    // 拡大すると同じ画面を覆う度数が減るので、度あたりの画素は増える
+    // 拡大すると同じ画面を覆う角度（度数）が減るため、1 度あたりの画素数は増える
     const aPxPerDeg = a.widthPx / (a.rect.lonEast - a.rect.lonWest);
     const bPxPerDeg = b.widthPx / (b.rect.lonEast - b.rect.lonWest);
     expect(bPxPerDeg).toBeGreaterThan(aPxPerDeg);

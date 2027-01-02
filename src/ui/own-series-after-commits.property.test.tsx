@@ -110,7 +110,7 @@ const worldPlanArb: fc.Arbitrary<WorldPlan> = fc.record({
   endFamilyAt200: fc.array(fc.boolean(), { minLength: 3, maxLength: 3 }),
 });
 
-/** 1 本の自分の歴史の錨（0 年から。`renamed` なら 100 年に名前だけ変えた錨を足す。`end` は終わり）。 */
+/** 1 つの地物自身の歴史の錨（0 年から。`renamed` なら 100 年に名前だけ変えた錨を追加する。`end` は終わり）。 */
 function ownHistory(feature: Feature, vertices: readonly Vertex[], renamed: boolean, end: number | null): FeatureHistory {
   const id = String(feature.id);
   const endAt = end === null ? null : y(end);
@@ -315,8 +315,8 @@ function intervalEdit(root: DomainProject, op: Op, edits: UserEdit[]): DomainPro
 }
 
 /**
- * 1 つの操作を当てる。組み立てが断った・対象が無いときは null。ユーザーが編集した地物と年を
- * `edits` に足す。
+ * 1 つの操作を適用する。組み立てに失敗したか、対象が無いときは null。ユーザーが編集した地物と年を
+ * `edits` に追加する。
  */
 function applyOp(root: DomainProject, op: Op, ids: Minter, edits: UserEdit[]): DomainProject | null {
   const at = y(op.year);
@@ -481,7 +481,8 @@ function applyOp(root: DomainProject, op: Op, ids: Minter, edits: UserEdit[]): D
       return applyEditProposal(root, createEditProposal(target.id, at, { feature: target, vertices: [moved] }), CAL);
     }
     case 'trimAdd': {
-      // 既存の面の角に重なる新しい面を足し、重なりを「既存の面を削る」で解く（削りの書き戻し）。
+      // 既存の面の角に重なる新しい面を追加し、重なりを「既存の面を削る」で解消する（削りの書き
+      // 戻し）。
       const host = pick(leaves, op.a);
       if (host === undefined) return null;
       const box = boxOf(host, store);
@@ -553,7 +554,8 @@ function applyOp(root: DomainProject, op: Op, ids: Minter, edits: UserEdit[]): D
         .filter((v) => cited.has(v.id))
         .map((v) => createVertex(v.id, createCoordinate(v.coordinate.lon + d, v.coordinate.lat)));
       if (moved.length === 0) return null;
-      // 集約地物の形は下位領域そのものなので、動いた下位の末端地物が、ユーザーの編集した地物。
+      // 集約地物の形は下位領域そのものなので、変化した下位の末端地物がユーザーの編集した
+      // 地物になる。
       edited(...leaves.filter((l) => family.has(l.id)).map((l) => l.id));
       return applyEditProposal(root, createEditProposal(agg.id, at, { feature: agg, vertices: moved }), CAL);
     }
@@ -655,7 +657,8 @@ describe('揃えた形から今の全部の確定を重ねても、置き場は 
     // 投げられた回数）。
     const applied = new Map<OpKind, number>();
     const threw = new Map<OpKind, number>();
-    // 二次錨が作られ、歴史の錨に変わる並びを通っていることを数える（印の検査を空振りにしない）。
+    // 二次錨が作られ、歴史の錨に変わる流れが実行されたことを数える（印の検査が
+    // 空振りにならないようにする）。
     let secondaryAdded = 0;
     let secondaryPromoted = 0;
     fc.assert(
@@ -686,7 +689,8 @@ describe('揃えた形から今の全部の確定を重ねても、置き場は 
           expect(detectRecordsOutsideOwnSeries(root.histories), op.kind).toEqual([]);
           expect(firstGuest(root.histories), op.kind).toBeNull();
           expect(firstDuplicateHistory(root.histories), op.kind).toBeNull();
-          // 問 2 の段 Q2-1: 存在する地物の断面は、データ整合性チェックが言う形のほかは記録の断面と同じ。
+          // 問 2 の段 Q2-1: 存在する地物の断面は、データ整合性チェックが指摘する形を除き、
+          // 記録の断面と同じ。
           expect(unexplainedSliceDifferences(root.histories, CAL), op.kind).toEqual([]);
           // 問 2 の段 Q2-2: 画面の読み取り結果（右の欄の見出しと「続く」の行・押せるか・選んでいる印）は地図と同じ
           // 年を返し、その年の表示から外れる地物のほかは、記録の区間と同じ文になる。
