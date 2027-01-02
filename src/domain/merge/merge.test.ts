@@ -298,7 +298,7 @@ describe('受け入れ基準 3: 事前条件 (開始前・確定前 同一述語
     expect(v.ok).toBe(false);
     if (!v.ok) {
       expect(v.reason).toBe(MERGE_REJECT.NotPresentAtTime);
-      expect(v.featureIds).toContain(fid('b'));
+      expect(v.featureIds).toEqual([fid('b')]);
     }
   });
 

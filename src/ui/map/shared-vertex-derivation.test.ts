@@ -79,11 +79,19 @@ describe('sharedVertexIdsOf — ≥2 shape references ⇒ shared', () => {
 });
 
 describe('containersOf — only rings + line paths are containers', () => {
-  it('leaf rings contribute; the count matches', () => {
+  it('leaf rings and a line path contribute; the count matches', () => {
     const { features } = twoLeavesSharingVertex();
-    const entries = containersOf(features);
-    expect(entries.length).toBe(2); // two leaf rings
-    for (const e of entries) expect(e.container.kind).toBe('ring');
+    const line = createLineFeature(
+      asFeatureId('L'),
+      createBasicAttributes('L', 0, 100),
+      pointLineColorOf(COLOR),
+      [vid('a0'), vid('b0')],
+    );
+    const entries = containersOf([...features, line]);
+    expect(entries.length).toBe(3); // two leaf rings + one line path
+    expect(entries.map((e) => e.container.kind)).toEqual(['ring', 'ring', 'line']);
+    expect(entries[2]?.container).toEqual({ kind: 'line', featureId: asFeatureId('L') });
+    expect(entries[2]?.vertexIds).toEqual([vid('a0'), vid('b0')]);
   });
 });
 

@@ -29,7 +29,7 @@ import { validateMergePreconditions } from '../../domain/merge/precondition';
 import { allowedMergeParentCandidates } from '../../domain/merge/candidates';
 import { parentNone, propertyInherit } from '../../domain/merge/decision';
 import { timePointYear } from '../../domain/time/time-point';
-import { asFeatureId, type FeatureId } from '../../domain/ids';
+import type { FeatureId } from '../../domain/ids';
 
 import { createLiveKnifeBinding } from '../consistency-binding';
 import type { DomainRoot } from '../consistency-context';
@@ -108,14 +108,6 @@ describe('B135: 3000 年に分けた片を 3200 年に結ぶ', () => {
       ids: freshIdPorts(),
     });
     expect(proposal.status).toBe(MERGE_STATUS.Proposal);
-  });
-
-  it('切り口に居ない地物は「その年に存在しない」として断る', () => {
-    const { root, inheritorId } = splitAtCutYear();
-    const features = featuresAt(root, timePointYear(LATER_YEAR));
-    const verdict = validateMergePreconditions(features, [inheritorId, asFeatureId("居ない")]);
-    expect(verdict.ok).toBe(false);
-    if (!verdict.ok) expect(verdict.featureIds).toEqual([asFeatureId('居ない')]);
   });
 
   it('上位領域の候補も飾りの年で隠れない（0 年に加えた国が 3200 年の候補に出る）', () => {

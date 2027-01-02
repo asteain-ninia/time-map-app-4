@@ -90,11 +90,9 @@ export interface PointerDispatcherOptions {
   readonly contextMenu: ContextMenuPort;
   /** 編集モードの左ボタンで地図を動かす条件。押下ごとに読む。省略時は動かさない。 */
   readonly getLeftPan?: () => LeftPanRule;
-  /** ズーム倍率の範囲。省略時は FR-10 の既定値。 */
-  readonly zoomRange?: ZoomRange;
   /**
    * 現在のズーム倍率の範囲。設定の変更と全体表示の下限が反映されるよう、ホイール操作のたびに
-   * 取得する。{@link zoomRange} より優先し、`undefined` ならそちらを使う。
+   * 取得する。`undefined` なら FR-10 の既定値を使う。
    */
   readonly getZoomRange?: () => ZoomRange | undefined;
   /**
@@ -451,7 +449,7 @@ export class PointerDispatcher {
 
     const { camera, viewport } = this.opts.camera.read();
     const cursor: ScreenPoint = { x: w.x, y: w.y };
-    const range = this.opts.getZoomRange?.() ?? this.opts.zoomRange;
+    const range = this.opts.getZoomRange?.();
     if (range !== undefined) this.opts.onWheelZoom?.(factor > 1 ? 'in' : 'out', camera.zoom, range);
     const next = zoomStepAtCursor(camera, viewport, cursor, factor, range);
     this.opts.camera.write(next);

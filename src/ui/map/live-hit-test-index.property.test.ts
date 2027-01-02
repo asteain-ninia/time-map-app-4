@@ -213,8 +213,8 @@ describe('liveHitTestAt broad-phase index ≡ full scan (S3c)', () => {
           zoom: fc.double({ min: 1, max: 200, noNaN: true, noDefaultInfinity: true }),
           sjx: fc.double({ min: -16, max: 16, noNaN: true, noDefaultInfinity: true }),
           sjy: fc.double({ min: -16, max: 16, noNaN: true, noDefaultInfinity: true }),
-          // 本体が渡す値は 8〜16（`grab-radius.ts`）。ここでは既定の 8 と、その前後を試す。
-          radiusPx: fc.constantFrom(4, 8, 12),
+          // 本体が渡す値は 8〜16（`grab-radius.ts`）。既定の 8 と上限の 16、その前後を試す。
+          radiusPx: fc.constantFrom(4, 8, 12, 16),
           controlIdx: fc.nat({ max: CONTROLS.length - 1 }),
           activeIdx: fc.nat({ max: ACTIVE_FEATURES.length - 1 }),
         }),
