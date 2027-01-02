@@ -4,14 +4,20 @@
 // 欄の下の断り・保存の列の文・保存する操作は、全部 {@link readIntervalDraft} の同じ結果から作る。
 // 別々に読むと、画面の文と保存の結果が食い違う。
 
-import { changeStart, hasGapAfter, endTime, type AnchorEntry } from '../../domain/anchor-series';
+import { changeStart, hasGapAfter, endTime, setEnd, type AnchorEntry } from '../../domain/anchor-series';
 import type { AnchorId, FeatureId } from '../../domain/ids';
 import type { Calendar } from '../../domain/time/calendar';
 import { compare } from '../../domain/time/normalized';
 import type { TimeValue } from '../../domain/time/time-point';
 import { draftFromTimePoint, parseYmdDraft, ymdErrorMessage, type YmdDraft } from '../timeline/ymd-draft';
 
-import type { IntervalBoundaryIntent, PropertyEditIntent, PropertyEditValues, PropertySaveStep } from './contracts';
+import {
+  ANCHOR_INTERVAL_OP,
+  type IntervalBoundaryIntent,
+  type PropertyEditIntent,
+  type PropertyEditValues,
+  type PropertySaveStep,
+} from './contracts';
 import { propertyValuesEqual, rebasePropertyValues } from './edit-intent';
 import { buildChangeStartIntent, buildSetEndIntent, intervalRejectionMessage } from './interval-edit';
 import { PROPERTY_STRINGS, PROPERTY_TEXT } from './messages';
@@ -146,7 +152,8 @@ export const NO_INTERVAL_CHANGE: IntervalReading = {
 /**
  * 欄の内容を、確定済みの歴史の錨 `entry` と比べ、変わった欄だけを操作にする。
  *
- * 開始だけを変えるときの制限は、確定と同じ `changeStart` で調べる。欄の下の断りと、確定の断りが
+ * 隣の歴史の錨との制限は、開始だけ・終了だけ・両方を変えたときのどれでも、確定と同じ
+ * `changeStart`・`setEnd` を当てる順に当てて調べる（B1546）。欄の下の断りと、確定の断りが
  * 食い違わない。
  *
  * 両方を変えたときは、続く期間の最後の歴史の錨で終わりを後ろへ動かす（外す）なら終了を先に、
@@ -182,26 +189,39 @@ export function readIntervalDraft(
   const start = parsedStart?.ok === true ? parsedStart.point : entry.start;
   const end = !endChanged ? endTime(entry.end) : parsedEnd?.ok === true ? parsedEnd.point : null;
   const index = entries.indexOf(entry);
-  if (endChanged) {
-    if (end !== null && compare(start, end, calendar) >= 0) endError = PROPERTY_TEXT.intervalEndNotAfterStart;
-  } else if (index >= 0) {
-    const moved = changeStart({ entries }, draft.anchorId, start, calendar);
-    if (!moved.ok) startError = intervalRejectionMessage(moved.reason).slice(PROPERTY_STRINGS.intervalEditFailedPrefix.length);
-  }
-  if (startError !== null || endError !== null) {
-    refusal = `${PROPERTY_STRINGS.intervalEditFailedPrefix}${endError ?? startError ?? ''}`;
-    return { ...NO_INTERVAL_CHANGE, changed: true, startError, endError, refusal };
+  if (endChanged && end !== null && compare(start, end, calendar) >= 0) {
+    endError = PROPERTY_TEXT.intervalEndNotAfterStart;
   }
 
   const startIntent = startChanged ? [buildChangeStartIntent(featureId, draft.anchorId, start)] : [];
   const endIntent = endChanged ? [buildSetEndIntent(featureId, draft.anchorId, end)] : [];
   const continues = index >= 0 && index < entries.length - 1 && !hasGapAfter(entries, index, calendar);
   const endMovesLater = !continues && entry.end !== null && (end === null || compare(end, entry.end, calendar) > 0);
-  return {
-    ...NO_INTERVAL_CHANGE,
-    changed: true,
-    intents: endMovesLater ? [...endIntent, ...startIntent] : [...startIntent, ...endIntent],
-  };
+  const intents = endMovesLater ? [...endIntent, ...startIntent] : [...startIntent, ...endIntent];
+
+  // 保存で当てる順に、確定と同じ操作を試す。途中で断られたら、その操作の欄の下で断る。
+  if (endError === null && index >= 0) {
+    let series: { readonly entries: readonly AnchorEntry[] } = { entries };
+    for (const intent of intents) {
+      const moved = intent.op === ANCHOR_INTERVAL_OP.ChangeStart
+        ? changeStart(series, draft.anchorId, start, calendar)
+        : setEnd(series, draft.anchorId, end, calendar);
+      if (!moved.ok) {
+        const message = intervalRejectionMessage(moved.reason)
+          .slice(PROPERTY_STRINGS.intervalEditFailedPrefix.length);
+        if (intent.op === ANCHOR_INTERVAL_OP.ChangeStart) startError = message;
+        else endError = message;
+        break;
+      }
+      series = moved.series;
+    }
+  }
+  if (startError !== null || endError !== null) {
+    refusal = `${PROPERTY_STRINGS.intervalEditFailedPrefix}${endError ?? startError ?? ''}`;
+    return { ...NO_INTERVAL_CHANGE, changed: true, startError, endError, refusal };
+  }
+
+  return { ...NO_INTERVAL_CHANGE, changed: true, intents };
 }
 
 /**

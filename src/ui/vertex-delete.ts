@@ -221,7 +221,7 @@ export function buildVertexDeletePlan(
   }
 
   // 頂点の座標は動かないので `vertices` は空。参照されなくなった頂点は、確定がその年の記録から
-  // 落とす。消した頂点を添えると、隣と共有する一直線上の頂点なら、確定が共有している全部の面から
+  // 落とす。消した頂点を添えると、一直線上の途中の頂点なら、確定が途中で引く全部の地物から
   // 消す（`domain/editing/shared-vertex-delete.ts`）。
   return {
     kind: 'survive',

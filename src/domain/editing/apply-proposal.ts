@@ -73,7 +73,7 @@ import { carryVertexDeleteIntoLaterAnchors, deletedVertexCarries } from './verte
  *
  * - 削除（`deletedFeatureId`）は、その年の錨から地物を外す。自分の歴史に載る錨が無くなれば、
  *   歴史ごと消す。
- * - 境を共有する面では、一直線上の頂点の削除と追加を、全部の面に同じ年から効かせる。
+ * - 一直線上の頂点の削除は途中で引く全部の地物に、追加は境を共有する全部の面に、同じ年から効かせる。
  * - 形が残る頂点の削除は、同じ地物のより新しい錨にも効かせる（`vertex-delete-carry.ts`）。
  *   その頂点を別の位置に持つ記録から先へは効かせない。見ている年に穴や飛び地がなくなる削除は、
  *   同じ形のままの輪だけを、より新しい年からもなくす。形が無くなる削除は、見ている年の錨だけを
@@ -487,7 +487,7 @@ function writeEditProposal(
       },
     );
   }
-  // 境の途中で一直線に並ぶ頂点は、この年から、その頂点を参照している隣の面情報からも削除する。
+  // 一直線上の途中の頂点は、この年から、途中で引く隣の地物からも削除する。
   if (snapshot.vertexDelete !== undefined) {
     const collinear = planCollinearDelete(
       root.histories,

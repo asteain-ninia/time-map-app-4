@@ -26,7 +26,11 @@ export interface BulkKindLabelDraft {
   readonly kindLabel: string;
 }
 
-type HeldBulkKindDraft = BulkKindLabelDraft & { readonly waiting: boolean };
+type HeldBulkKindDraft = BulkKindLabelDraft & {
+  readonly waiting: boolean;
+  /** ダイアログを開いた年。確定はこの年の姿に効く（開いた後に年を動かしても変えない）。 */
+  readonly at: TimePoint;
+};
 
 export function useBulkKindLabelCommands(
   store: StoreApi<SessionStore<DomainRoot>>,
@@ -44,7 +48,7 @@ export function useBulkKindLabelCommands(
     if (featureIds.size === 0) return;
     // 読み込みの間は、ダイアログを出さずに断る。
     if (store.getState().refuseEditDuringLoad()) return;
-    setHeld({ targets: [...featureIds], kindLabel: '', waiting: false });
+    setHeld({ targets: [...featureIds], kindLabel: '', waiting: false, at: editTimeOf(store.getState().currentTime) });
   }, [store]);
 
   const commitBulkKindLabel = useCallback(
@@ -53,10 +57,10 @@ export function useBulkKindLabelCommands(
       const targets = bulkKindDialog.targets;
       const kindLabel = rawKindLabel.trim();
       const s = store.getState();
-      const at = editTimeOf(s.currentTime);
+      const at = bulkKindDialog.at;
       const built = createBulkKindLabelCommandForRoot(s.domain, targets, kindLabel, at);
       if (built === null) {
-        // すべての対象が表示年から消えたら、やり直しで戻ることもある。入力と元の対象を残す。
+        // すべての対象が開いた年から消えたら、やり直しで戻ることもある。入力と元の対象を残す。
         if (!targets.some((id) => featureByIdAt(s.domain, at, id) !== undefined)) {
           if (!s.refuseEditDuringLoad()) statusMessageStore.failure(PROPERTY_TEXT.editTargetMissingAtTime);
           return;
@@ -66,17 +70,18 @@ export function useBulkKindLabelCommands(
         return;
       }
       // 中間の確認の間だけ画面を隠す。同じ要求がまだ待っているときだけ戻す。
-      const waiting: HeldBulkKindDraft = { targets, kindLabel: rawKindLabel, waiting: true };
+      const waiting: HeldBulkKindDraft = { targets, kindLabel: rawKindLabel, waiting: true, at };
       const closeBeforeAsking = () => setHeld((current) => current === bulkKindDialog ? waiting : current);
       const close = () => setHeld((current) => current === bulkKindDialog || current === waiting ? null : current);
       const reopen = (): void => {
         const live = store.getState();
         if (live.projectLoadNonce !== s.projectLoadNonce) return;
-        const remaining = targets.filter((id) => featureByIdAt(live.domain, editTimeOf(live.currentTime), id) !== undefined);
+        const remaining = targets.filter((id) => featureByIdAt(live.domain, at, id) !== undefined);
         setHeld((current) => current === waiting ? {
           targets: remaining.length === 0 ? targets : remaining,
           kindLabel: rawKindLabel,
           waiting: false,
+          at,
         } : current);
       };
       commitWithPropertyDraftCheck(built.command, at, () => {

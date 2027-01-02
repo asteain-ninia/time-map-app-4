@@ -1,21 +1,28 @@
-// 頂点の削除で、隣り合う面が共有する、境の途中の一直線上の頂点を、共有する全部の面から消す。
+// 頂点の削除で、共有する一直線上の途中の頂点を、途中で引く全部の地物（面情報・線情報）から消す。
 //
 // 片方からだけ消すと、もう片方の頂点が、まっすぐになった辺の途中に乗る。後でその頂点を動かすと
-// 隙間ができる。一直線上の頂点は形を作っていないので、全部から消しても形は変わらない。
+// 隙間ができる。一直線上の途中の頂点は形を作っていないので、途中で引く全部から消しても形は変わらない。
+// 角・端で引く地物には残す。面情報どうしで途中と角が重なる形は、{@link findJunctionVertexDelete} が
+// 削除そのものを断る。
 //
 // - 削除の年 T に効く記録（無ければ T に錨を立てる）と、より新しい錨から消す。より古い年には残す。
-// - 頂点を引く面の輪の全部で、両隣と一直線に並ぶときだけ消す。より新しい年に位置を変えた
-//   記録があれば、その年からは残す。
-// - 消す記録と効く年が重なる記録からも消す（{@link laterDropKeys}）。記録の途中の年から別の面が引き
+// - 両隣と一直線に並ぶ地物からだけ消す。より新しい年に位置を変えた記録があれば、その年からは残す。
+// - 消す記録と効く年が重なる記録からも消す（{@link laterDropKeys}）。記録の途中の年から別の地物が引き
 //   始めたとき、片方だけに残るのを防ぐ。
-// - ここで外さなかった、選んだ面のより新しい錨は、`vertex-delete-carry.ts` が見る。
+// - ここで外さなかった、選んだ地物のより新しい錨は、`vertex-delete-carry.ts` が見る。
 //
-// 消すのは面からだけ。どの頂点を消すかは、削除の前の T の断面で決める
-// （{@link planCollinearDelete}）。選んだ面で角の頂点は、選んだ面からだけ消す。
+// どの頂点を消すかは、削除の前の T の断面で決める（{@link planCollinearDelete}）。選んだ地物で
+// 角・端の頂点は、選んだ地物からだけ消す。
 
 import { createAnchorSnapshot, type Anchor, type AnchorSnapshot } from '../anchor';
 import { applyPastEdit, effectiveEnd, resolveAt, withEntrySnapshot, type AnchorEntry, type AnchorSeries } from '../anchor-series';
-import { FEATURE_KIND, referencedVertexIds, withLeafShape, type Feature, type LeafFeature } from '../feature';
+import {
+  FEATURE_KIND,
+  referencedVertexIds,
+  withLeafShape,
+  withLineVertexIds,
+  type Feature,
+} from '../feature';
 import { samePointAcrossSeam } from '../geo/seam';
 import { stringTupleKey, type FeatureId, type VertexId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';
@@ -25,21 +32,49 @@ import type { Calendar } from '../time/calendar';
 import { compare } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
 import { createVertexStore, getVertex, type Vertex, type VertexStore } from '../vertex';
-import { roleInRing, type RingRole } from './shape-neutral-vertex';
+import { liesMidWay, roleInRing, type RingRole } from './shape-neutral-vertex';
 
-/** 面情報の地物の全部の輪での、頂点 `v` の役割を合わせたもの（1 つでも角なら角）。 */
-function roleInFeature(feature: Feature, v: VertexId, store: VertexStore): RingRole {
-  if (feature.kind !== FEATURE_KIND.Leaf) return 'absent';
+/**
+ * 線情報での頂点 `v` の役割。端は角、両隣と一直線に並ぶ途中は途中、それ以外は角。
+ * 座標が分からなければ、角とみなして消さない（輪と同じ）。
+ */
+function roleInLine(ids: readonly VertexId[], v: VertexId, store: VertexStore): RingRole {
   let role: RingRole = 'absent';
-  for (const ring of feature.shape.rings) {
-    const r = roleInRing(ring, v, store);
-    if (r === 'corner') return 'corner';
-    if (r === 'mid') role = 'mid';
+  for (let i = 0; i < ids.length; i += 1) {
+    if (ids[i] !== v) continue;
+    if (i === 0 || i === ids.length - 1) return 'corner';
+    const p = getVertex(store, v)?.coordinate;
+    const a = getVertex(store, ids[i - 1]!)?.coordinate;
+    const b = getVertex(store, ids[i + 1]!)?.coordinate;
+    if (p === undefined || a === undefined || b === undefined) return 'corner';
+    if (!liesMidWay(p, a, b, undefined)) return 'corner';
+    role = 'mid';
   }
   return role;
 }
 
-/** 地物の並びの全部の輪での、頂点 `v` の役割を合わせたもの（1 つでも角なら角）。 */
+/** 地物での頂点 `v` の役割を合わせたもの（1 つでも角なら角）。点情報は角として引く。 */
+function roleInFeature(feature: Feature, v: VertexId, store: VertexStore): RingRole {
+  switch (feature.kind) {
+    case FEATURE_KIND.Point:
+      return feature.vertexId === v ? 'corner' : 'absent';
+    case FEATURE_KIND.Line:
+      return roleInLine(feature.vertexIds, v, store);
+    case FEATURE_KIND.Leaf: {
+      let role: RingRole = 'absent';
+      for (const ring of feature.shape.rings) {
+        const r = roleInRing(ring, v, store);
+        if (r === 'corner') return 'corner';
+        if (r === 'mid') role = 'mid';
+      }
+      return role;
+    }
+    case FEATURE_KIND.Aggregate:
+      return 'absent';
+  }
+}
+
+/** 地物の並びでの、頂点 `v` の役割を合わせたもの（1 つでも角なら角）。 */
 function roleInFeatures(features: readonly Feature[], v: VertexId, store: VertexStore): RingRole {
   let role: RingRole = 'absent';
   for (const f of features) {
@@ -50,8 +85,14 @@ function roleInFeatures(features: readonly Feature[], v: VertexId, store: Vertex
   return role;
 }
 
-/** 面情報の輪から頂点 `v` を外す（引いていなければ同じ値）。 */
-function withoutVertex(feature: LeafFeature, v: VertexId): LeafFeature {
+/** 地物から頂点 `v` を外す（引いていなければ同じ値）。途中で引く地物にだけ使う。 */
+function withoutVertex(feature: Feature, v: VertexId): Feature {
+  if (feature.kind === FEATURE_KIND.Line) {
+    return feature.vertexIds.includes(v)
+      ? withLineVertexIds(feature, feature.vertexIds.filter((x) => x !== v))
+      : feature;
+  }
+  if (feature.kind !== FEATURE_KIND.Leaf) return feature;
   if (!feature.shape.rings.some((r) => r.vertexIds.includes(v))) return feature;
   return withLeafShape(
     feature,
@@ -61,10 +102,15 @@ function withoutVertex(feature: LeafFeature, v: VertexId): LeafFeature {
   );
 }
 
+/** 頂点 `v` を途中で引く地物からだけ外す。角・端で引く地物には残す。 */
+function withoutMidVertex(features: readonly Feature[], v: VertexId, store: VertexStore): readonly Feature[] {
+  return features.map((f) => (roleInFeature(f, v, store) === 'mid' ? withoutVertex(f, v) : f));
+}
+
 /**
- * `at` の年に、頂点を参照するすべての面のすべての輪で、両隣と一直線に並ぶ削除対象。隣がより新しい
- * 年から参照する頂点も含める。同じ境の上の頂点をまとめて選んだときは、直前の頂点を削除した状態で
- * 次の頂点を判定する。
+ * `at` の年に、選んだ地物で両隣と一直線に並ぶ削除対象。途中で引くほかの地物からも消し、角・端で
+ * 引く地物には残す。同じ辺の上の頂点をまとめて選んだときは、直前の頂点を削除した状態で次の頂点を
+ * 判定する。
  */
 export function planCollinearDelete(
   histories: readonly FeatureHistory[],
@@ -75,15 +121,14 @@ export function planCollinearDelete(
 ): readonly Vertex[] {
   const { features, store } = effectiveStateAt({ histories }, at, calendar);
   const owner = features.find((f) => f.id === ownerId);
-  if (owner?.kind !== FEATURE_KIND.Leaf) return [];
+  if (owner?.kind !== FEATURE_KIND.Leaf && owner?.kind !== FEATURE_KIND.Line) return [];
   let current: readonly Feature[] = features;
   const out: Vertex[] = [];
   for (const v of vertexIds) {
     const own = current.find((f) => f.id === ownerId)!;
     if (roleInFeature(own, v, store) !== 'mid') continue;
-    if (roleInFeatures(current, v, store) !== 'mid') continue;
-    const body = getVertex(store, v)!; // 途中と判定した輪の頂点には体がある。
-    current = current.map((f) => (f.kind === FEATURE_KIND.Leaf ? withoutVertex(f, v) : f));
+    const body = getVertex(store, v)!; // 途中と判定した頂点には体がある。
+    current = withoutMidVertex(current, v, store);
     out.push(body);
   }
   return out;
@@ -94,10 +139,12 @@ function dropFromSnapshot(snapshot: AnchorSnapshot, vertexIds: readonly VertexId
   let features: readonly Feature[] = snapshot.features;
   let changed = false;
   for (const v of vertexIds) {
-    // 錨 1 つの中だけで決める。ほかの面は、自分の錨で同じ判定を通る。
-    if (roleInFeatures(features, v, snapshot.vertices) !== 'mid') continue;
-    features = features.map((f) => (f.kind === FEATURE_KIND.Leaf ? withoutVertex(f, v) : f));
-    changed = true;
+    // 錨 1 つの中だけで決める。途中で引く地物からだけ外し、ほかの地物は自分の錨で同じ判定を通る。
+    const next = withoutMidVertex(features, v, snapshot.vertices);
+    if (next.some((f, i) => f !== features[i])) {
+      features = next;
+      changed = true;
+    }
   }
   if (!changed) return null;
   // どこからも参照されなくなった頂点は、表から消す。残すと、隣が動かした後に古い座標が残る。
@@ -111,17 +158,18 @@ function dropFromSnapshot(snapshot: AnchorSnapshot, vertexIds: readonly VertexId
 }
 
 /**
- * 削除の前の記録 `before` の `at` の年に、頂点 `v` を参照する輪が 2 つ以上あり、その全部で両隣と
- * 一直線に並ぶか。
+ * 削除の前の記録 `before` の `at` の年に、頂点 `v` を参照する輪・線が 2 つ以上あり、その全部で
+ * 両隣と一直線に並ぶか。
  */
 function sharedMidAt(before: readonly FeatureHistory[], v: VertexId, at: TimePoint, calendar: Calendar): boolean {
   const { features, store } = effectiveStateAt({ histories: before }, at, calendar);
   let citing = 0;
   for (const f of features) {
-    if (f.kind !== FEATURE_KIND.Leaf) continue;
     const role = roleInFeature(f, v, store);
     if (role === 'corner') return false;
-    if (role === 'mid') citing += f.shape.rings.filter((r) => r.vertexIds.includes(v)).length;
+    if (role === 'mid') {
+      citing += f.kind === FEATURE_KIND.Leaf ? f.shape.rings.filter((r) => r.vertexIds.includes(v)).length : 1;
+    }
   }
   return citing >= 2;
 }
@@ -235,7 +283,8 @@ export function dropSharedCollinearVertices(
  * `at` の断面に加えて、`at` で一直線上にある頂点は、より新しい年に頂点を引く記録の始まりの年も
  * 見る。どこかの年で角になり、削除がその年の記録に届くなら断る。届かなければ断らない。
  *
- * 最初に当たったものを返し、無ければ undefined。`histories` は削除の前の記録。
+ * 最初に当たったものを返し、無ければ undefined。`histories` は削除の前の記録。線情報が角・端で
+ * 引く形は、断る文が面情報向けのため、ここでは断らない。
  */
 export function findJunctionVertexDelete(
   histories: readonly FeatureHistory[],
@@ -280,7 +329,7 @@ function dropReaches(
     const r = resolveAt(h.series, t, calendar);
     if (r.kind !== 'present') return false;
     const { features, vertices } = r.entry.anchor.snapshot;
-    if (roleInFeatures(features, v, vertices) !== 'mid') return false;
+    if (!features.some((f) => roleInFeature(f, v, vertices) === 'mid')) return false;
     return compare(r.entry.start, at, calendar) <= 0 || later.has(entryKey(h.featureId, r.entry.start));
   });
 }
