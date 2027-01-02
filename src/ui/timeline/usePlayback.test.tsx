@@ -135,6 +135,30 @@ describe('usePlayback — 端で理由を言う（4 回目の 1-10）', () => {
     expect(notify).toHaveBeenCalledWith({ kind: 'reached-end', edge: s.getState().timelineMax });
   });
 
+  it('B1539: 最後のコマが未確定の変更の確認で止められたら、端に達したとは言わない', () => {
+    const s = store();
+    act(() => {
+      s.getState().setCurrentTime(timePointYear(s.getState().timelineMax.year - 1), TIME_CHANGE_SOURCE.NumericJump);
+    });
+    // 未確定の変更の確認が、年の移動を預かったままにする。
+    s.getState().setNavigationDraftGate({
+      waiting: () => false,
+      replaceTime: () => undefined,
+      ask: () => true,
+    });
+    const notify = vi.fn();
+    const { result } = renderHook(() => usePlayback(s, cal, 1, notify));
+    act(() => {
+      result.current.setSpeed(10);
+      result.current.play();
+    });
+    tick(Math.round(3000 / PLAYBACK_TICK_MS));
+    // 止まること自体は今のまま。端の年へは移っていないので、知らせは出さない。
+    expect(result.current.isPlaying).toBe(false);
+    expect(s.getState().currentTime.year).toBe(s.getState().timelineMax.year - 1);
+    expect(notify).not.toHaveBeenCalled();
+  });
+
   it('端でないなら何も言わず再生を始める', () => {
     const s = store();
     const notify = vi.fn();

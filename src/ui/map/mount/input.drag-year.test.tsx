@@ -25,7 +25,8 @@ describe('引いている最中の年 — 地図の入力の層', () => {
   let store: MountStore;
   let target: HTMLDivElement;
   let session: { begin: ReturnType<typeof vi.fn>; cancel: ReturnType<typeof vi.fn>; release: ReturnType<typeof vi.fn> };
-  let host: { pressBegan: ReturnType<typeof vi.fn>; timeMoveRefused: ReturnType<typeof vi.fn>; cancelled: ReturnType<typeof vi.fn> };
+  let host: { pressBegan: ReturnType<typeof vi.fn>; timeMoveRefused: ReturnType<typeof vi.fn>; cancelled: ReturnType<typeof vi.fn>; registerEditPressProbe: ReturnType<typeof vi.fn> };
+  let editPressProbe: (() => boolean) | null;
   let boardOpened: { current: (() => void) | null };
   let loadStarted: { current: (() => void) | null };
   let writeCamera: ReturnType<typeof vi.fn>;
@@ -62,7 +63,11 @@ describe('引いている最中の年 — 地図の入力の層', () => {
     selectionEnd = vi.fn();
     cameraInput = { current: null };
     session = { begin: vi.fn(() => true), cancel: vi.fn(), release: vi.fn() };
-    host = { pressBegan: vi.fn(), timeMoveRefused: vi.fn(), cancelled: vi.fn() };
+    editPressProbe = null;
+    host = {
+      pressBegan: vi.fn(), timeMoveRefused: vi.fn(), cancelled: vi.fn(),
+      registerEditPressProbe: vi.fn((probe: (() => boolean) | null) => { editPressProbe = probe; }),
+    };
     boardOpened = { current: null };
     loadStarted = { current: null };
     input = createMountInput({
@@ -96,6 +101,15 @@ describe('引いている最中の年 — 地図の入力の層', () => {
   afterEach(() => {
     input.dispose();
     target.remove();
+  });
+
+  it('B1540: 引いているかを調べる関数を登録し、掴んでいる間だけ真になる', () => {
+    expect(editPressProbe).not.toBeNull();
+    expect(editPressProbe?.()).toBe(false);
+    press();
+    expect(editPressProbe?.()).toBe(true);
+    release();
+    expect(editPressProbe?.()).toBe(false);
   });
 
   it('掴んでいる間は年を止めて知らせ、離したら止めない', () => {

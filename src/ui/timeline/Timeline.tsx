@@ -74,6 +74,8 @@ export interface TimelineProps<S> {
   readonly modalOpen?: boolean;
   /** 再生を止める関数の置き場。止めたら true。地図で頂点や面をつかんだときに呼ぶ。 */
   readonly stopPlaybackRef?: MutableRefObject<(() => boolean) | null>;
+  /** 頂点や面を引いている間なら知らせを出して真を返す関数。再生を始める前に呼ぶ。 */
+  readonly refusePlaybackStartRef?: MutableRefObject<(() => boolean) | null>;
   /** ほかの所（Ctrl+P・右サイドバー・一覧）から年を動かす関数の置き場。 */
   readonly moveTimeRef?: MutableRefObject<MoveTime | null>;
   /** 右クリックのメニューの開閉を伝える。 */
@@ -106,6 +108,7 @@ export function Timeline<S>(props: TimelineProps<S>): JSX.Element {
     getRoot,
     modalOpen = false,
     stopPlaybackRef,
+    refusePlaybackStartRef,
     moveTimeRef,
     onMenuOpenChange,
     onRequestCreateAnchor,
@@ -134,6 +137,12 @@ export function Timeline<S>(props: TimelineProps<S>): JSX.Element {
   const pausePlayback = playback.pause;
   const wasPlayingRef = useRef(false);
   wasPlayingRef.current = playback.isPlaying;
+  // 頂点や面を引いている間は再生を始めない（Space とボタンの両入口）。止めるのはいつでもできる。
+  const playbackToggle = playback.toggle;
+  const togglePlayback = useCallback(() => {
+    if (!wasPlayingRef.current && refusePlaybackStartRef?.current?.() === true) return;
+    playbackToggle();
+  }, [playbackToggle, refusePlaybackStartRef]);
   useEffect(() => {
     if (!modalOpen) return;
     if (!wasPlayingRef.current) return;
@@ -419,8 +428,8 @@ export function Timeline<S>(props: TimelineProps<S>): JSX.Element {
 
   // コマンドの登録は 1 回だけにする。中身は ref で読む。依存に入れると、再生の 1 コマごとに登録し
   // 直す。
-  const actionsRef = useRef({ step, jumpAnchor, goBack, toggle: playback.toggle });
-  actionsRef.current = { step, jumpAnchor, goBack, toggle: playback.toggle };
+  const actionsRef = useRef({ step, jumpAnchor, goBack, toggle: togglePlayback });
+  actionsRef.current = { step, jumpAnchor, goBack, toggle: togglePlayback };
 
   useEffect(() => {
     if (registry === undefined) return;
@@ -844,7 +853,7 @@ export function Timeline<S>(props: TimelineProps<S>): JSX.Element {
         unit={stepUnit}
         onUnitChange={setStepUnit}
         onRefuse={refuse}
-        playback={playback}
+        playback={{ ...playback, toggle: togglePlayback }}
         currentTime={t.currentTime}
         calendar={t.calendar}
         onJumpTime={jumpYear}

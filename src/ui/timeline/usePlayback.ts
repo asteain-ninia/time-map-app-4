@@ -140,10 +140,12 @@ export function usePlayback<S>(
         accumulatorRef.current = INITIAL_PLAYBACK_ACCUMULATOR;
         preciseTimeRef.current = null;
         shownTimeRef.current = null;
-        notifyEdgeRef.current?.({
-          kind: 'reached-end',
-          edge: direction < 0 ? state.timelineMin : state.timelineMax,
-        });
+        // 最後のコマが未確定の変更の確認で止められたら、端の年へは移っていない。
+        // そのときは端に達したとは言わない（止めること自体は今のまま）。
+        const edge = direction < 0 ? state.timelineMin : state.timelineMax;
+        if (compare(store.getState().currentTime, edge, calendar) === 0) {
+          notifyEdgeRef.current?.({ kind: 'reached-end', edge });
+        }
       }
     }, PLAYBACK_TICK_MS);
   }, [store, direction, calendar, clearTimer]);
