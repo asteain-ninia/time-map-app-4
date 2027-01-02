@@ -389,8 +389,8 @@ export function replicateAcrossSeam(
       if (c.lon < west) west = c.lon;
       if (c.lon > east) east = c.lon;
     }
-    for (const rep of worldWrapReplicas(outer)) {
-      const delta = rep.turns * LONGITUDE_PERIOD;
+    for (const turns of [-1, 0, 1]) {
+      const delta = turns * LONGITUDE_PERIOD;
       if (west + delta > maxLon || east + delta < minLon) continue;
       out.push(shiftPiece(poly, delta));
     }

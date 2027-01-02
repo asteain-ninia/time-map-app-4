@@ -100,12 +100,38 @@ interface LibBox {
   readonly maxY: number;
 }
 
+/** 格子に丸めた入力とライブラリ形式のキャッシュ。不変な多角形を繰り返し渡すときの変換を省く。 */
+interface PreparedLib {
+  readonly qMp: GeoMultiPolygon;
+  readonly libMp: LibMultiPolygon;
+}
+const preparedLibCache = new WeakMap<GeoMultiPolygon, PreparedLib>();
+const libBoxCache = new WeakMap<LibMultiPolygon, LibBox | null>();
+
+function prepareLib(mp: GeoMultiPolygon): PreparedLib {
+  let cached = preparedLibCache.get(mp);
+  if (cached === undefined) {
+    const qMp = quantizeMultiPolygon(mp);
+    const libMp = multiPolygonToLib(qMp).filter(
+      (poly) => poly.length > 0 && poly[0]!.length > 0,
+    );
+    cached = { qMp, libMp };
+    preparedLibCache.set(mp, cached);
+  }
+  return cached;
+}
+
 /** 外接矩形。頂点の無いリングがあれば undefined。 */
 function boxOf(mp: LibMultiPolygon): LibBox | undefined {
+  const cached = libBoxCache.get(mp);
+  if (cached !== undefined) return cached === null ? undefined : cached;
   let [minX, minY, maxX, maxY] = [Infinity, Infinity, -Infinity, -Infinity];
   for (const poly of mp) {
     for (const ring of poly) {
-      if (ring.length === 0) return undefined;
+      if (ring.length === 0) {
+        libBoxCache.set(mp, null);
+        return undefined;
+      }
       for (const [x, y] of ring) {
         if (x < minX) minX = x;
         if (x > maxX) maxX = x;
@@ -114,7 +140,9 @@ function boxOf(mp: LibMultiPolygon): LibBox | undefined {
       }
     }
   }
-  return { minX, minY, maxX, maxY };
+  const box = { minX, minY, maxX, maxY };
+  libBoxCache.set(mp, box);
+  return box;
 }
 
 /**
@@ -198,16 +226,8 @@ function runBooleanOp(
   // 例外は拒否に変える。
   return runKernelAndConvert(op, () => {
     // 1. 入力を丸める。
-    const qSubject = quantizeMultiPolygon(subject);
-    const qClip = quantizeMultiPolygon(clip);
-
-    // ライブラリは、輪の無い面を断る。`subject` が空なら、答えは計算しなくても決まる。
-    const subjectLib = multiPolygonToLib(qSubject).filter(
-      (poly) => poly.length > 0 && poly[0]!.length > 0,
-    );
-    const clipLib = multiPolygonToLib(qClip).filter(
-      (poly) => poly.length > 0 && poly[0]!.length > 0,
-    );
+    const { qMp: qSubject, libMp: subjectLib } = prepareLib(subject);
+    const { qMp: qClip, libMp: clipLib } = prepareLib(clip);
 
     if (subjectLib.length === 0) {
       // subject が空の場合、和は clip に等しく、差と共通部分は空になる。
@@ -988,6 +1008,60 @@ export function settledCut(
   subject: GeoMultiPolygon, clip: GeoMultiPolygon,
 ): readonly [BooleanOpResult, BooleanOpResult] {
   return [settle(BOOLEAN_OP.Intersection, subject, clip), settle(BOOLEAN_OP.Difference, subject, clip)];
+}
+
+/**
+ * 差と共通部分を 1 回の走査で求める。結果は `difference` と `intersection` を別々に呼んだときと同じ。
+ */
+export function differenceAndIntersection(
+  subject: GeoMultiPolygon,
+  clip: GeoMultiPolygon,
+): readonly [BooleanOpResult, BooleanOpResult] {
+  const rejected = (op: BooleanOp): BooleanOpResult => ({
+    status: BOOLEAN_OP_STATUS.Rejected,
+    op,
+    violations: [],
+  });
+  let subjectLib: LibMultiPolygon;
+  let clipLib: LibMultiPolygon;
+  try {
+    subjectLib = prepareLib(subject).libMp;
+    clipLib = prepareLib(clip).libMp;
+  } catch {
+    return [rejected(BOOLEAN_OP.Difference), rejected(BOOLEAN_OP.Intersection)];
+  }
+  if (subjectLib.length === 0) {
+    return [
+      finalizeOk(BOOLEAN_OP.Difference, EMPTY_MULTI_POLYGON, false),
+      finalizeOk(BOOLEAN_OP.Intersection, EMPTY_MULTI_POLYGON, false),
+    ];
+  }
+  if (clipLib.length === 0) {
+    return [
+      runKernelAndConvert(BOOLEAN_OP.Difference, () => libMultiPolygonToGeo(polygonClipping.union(subjectLib))),
+      finalizeOk(BOOLEAN_OP.Intersection, EMPTY_MULTI_POLYGON, false),
+    ];
+  }
+  if (endlessPairs.some(([a, b]) => sameLib(a, subjectLib) && sameLib(b, clipLib))) {
+    return [rejected(BOOLEAN_OP.Difference), rejected(BOOLEAN_OP.Intersection)];
+  }
+  let raw: ReturnType<typeof polygonClipping.differenceAndIntersection>;
+  try {
+    raw = polygonClipping.differenceAndIntersection(subjectLib, clipLib);
+  } catch (error) {
+    if (error instanceof Error && error.message.startsWith('Infinite loop') && !boxesApart(subjectLib, clipLib)) {
+      endlessPairs.unshift([subjectLib, clipLib]);
+      endlessPairs.length = Math.min(endlessPairs.length, ENDLESS_PAIRS);
+    }
+    return [rejected(BOOLEAN_OP.Difference), rejected(BOOLEAN_OP.Intersection)];
+  }
+  const diffRes = raw.diff.ok
+    ? runKernelAndConvert(BOOLEAN_OP.Difference, () => libMultiPolygonToGeo(raw.diff.geom))
+    : rejected(BOOLEAN_OP.Difference);
+  const interRes = raw.inter.ok
+    ? runKernelAndConvert(BOOLEAN_OP.Intersection, () => libMultiPolygonToGeo(raw.inter.geom))
+    : rejected(BOOLEAN_OP.Intersection);
+  return [diffRes, interRes];
 }
 
 /** 穴の無い輪 1 つを、面の形にする。 */
