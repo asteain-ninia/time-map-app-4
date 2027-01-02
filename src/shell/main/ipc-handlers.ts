@@ -166,6 +166,8 @@ export interface IpcDeps {
    * 無いときに使う。保存先にはしない。
    */
   readonly sourceCandidate: RestoredSourceRef;
+  /** いま出している世代の一覧の基準ファイル。選び直しをキャンセルしたときに使う。 */
+  readonly listedBackupSource: RestoredSourceRef;
   /** 世代の地物数のメモ。キーは「パス・大きさ・更新時刻」。渡さなければ毎回読む。 */
   readonly backupFeatureMemo?: Map<string, number | null> | undefined;
   /** 自動保存の設定（間隔と世代数）をスケジューラへ適用する。 */
@@ -489,10 +491,15 @@ export async function handleListBackups(
     if (picked !== undefined) {
       source = backupFromFileName(deps, picked)?.sourcePath ?? picked;
       deps.sourceCandidate.set(source);
+    } else {
+      // キャンセルしたら変更しない（B1531）。いま出している一覧の基準ファイルがあれば、
+      // 開いているファイルよりそちらを基準にする（世代が無いファイルの一覧でも同じ）。
+      source = deps.listedBackupSource.get() ?? source;
     }
   }
   if (source === undefined) {
     deps.backupListing.set(new Map());
+    deps.listedBackupSource.set(undefined);
     return { basis: 'none' };
   }
   const { dir, name } = deps.saveEnv.splitPath(source);
@@ -517,6 +524,7 @@ export async function handleListBackups(
     });
   }
   deps.backupListing.set(listing);
+  deps.listedBackupSource.set(source);
   return { basis: 'file', sourceName: name, entries };
 }
 
@@ -537,6 +545,7 @@ export async function handleCountBackupFeatures(
 /** 「バックアップから開く」が終わった。表を空にし、世代を再び削除できるようにする。 */
 export function handleEndBackupChoice(deps: IpcDeps): void {
   deps.backupListing.set(new Map());
+  deps.listedBackupSource.set(undefined);
 }
 
 /** 世代の数だけを返す（設定の画面用）。ファイルの名前だけを見る。 */
