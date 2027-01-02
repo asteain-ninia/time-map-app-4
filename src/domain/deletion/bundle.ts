@@ -42,7 +42,7 @@ export interface StartSlice {
   readonly features: readonly Feature[];
   /** その時刻の記録には載っているが、存在しない地物の id（無ければ空）。 */
   readonly absentIds: ReadonlySet<FeatureId>;
-  /** 同じ順に重ねた頂点の表（後の系列が勝つ。画面と同じ）。初めて呼ばれたときに作る。 */
+  /** 同じ順に重ねた頂点の表（後の系列を優先する。画面と同じ）。初めて呼ばれたときに作る。 */
   readonly vertices: () => VertexStore;
 }
 

@@ -35,6 +35,7 @@ import { QUANTIZE_SCALE, toCell } from '../domain/geometry/quantize';
 import { locatePointInMultiPolygon, POINT_LOCATION, quantizeCoordinate } from '../domain/geometry/index';
 import { resolveLeafShape } from '../domain/hierarchy/resolve-shape';
 import { buildLandShape, enclosingDirectDomains } from '../domain/promotion/direct-domain';
+import { simplifyClipForTrial } from '../domain/promotion/trial-clip';
 import { priorRingsOf } from '../domain/promotion/ring-identity';
 import { directDomainParentsIn } from '../domain/promotion/direct-domain-follow';
 import { dropReleasedDirectDomainVertices } from '../domain/promotion/direct-domain-released';
@@ -1555,7 +1556,10 @@ function subtractTrialOk(subject:GeoMultiPolygon,clip:GeoMultiPolygon):boolean{
   if(byClip===undefined){byClip=new WeakMap();subtractTrialCache.set(subject,byClip);}
   let ok=byClip.get(clip);
   if(ok===undefined){
-    ok=subtractAcrossSeam(subject,clip,[]).kind!=='rejected';
+    const simplified=simplifyClipForTrial(subject,clip);
+    // 簡約で周長が短くなり検算が厳しくなることがあるため、断られたときだけ元の形で確かめる。
+    ok=(simplified!==undefined&&subtractAcrossSeam(subject,simplified,[]).kind!=='rejected')
+      ||subtractAcrossSeam(subject,clip,[]).kind!=='rejected';
     byClip.set(clip,ok);
   }
   return ok;

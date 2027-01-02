@@ -55,6 +55,7 @@ export {
   union,
   cutWithBoundary,
   difference,
+  differenceAndIntersection,
   differenceWithClipBoundary,
   differenceWithCollapsedTrimTriangle,
   intersection,

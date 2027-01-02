@@ -22,7 +22,15 @@ vi.mock('../geometry/index', async (importOriginal) => {
     violations: [],
   });
   // 差分だけが、組み直しも含めて断る（和・共通部分はそのまま）。
-  return { ...real, difference: refused, settledDifference: refused };
+  return {
+    ...real,
+    difference: refused,
+    settledDifference: refused,
+    differenceAndIntersection: (
+      subject: Parameters<typeof real.intersection>[0],
+      clip: Parameters<typeof real.intersection>[1],
+    ) => [refused(), real.intersection(subject, clip)],
+  };
 });
 
 describe('集合演算が断ったとき', () => {

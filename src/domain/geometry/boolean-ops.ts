@@ -100,6 +100,26 @@ interface LibBox {
   readonly maxY: number;
 }
 
+/** 格子に丸めた入力とライブラリ形式のキャッシュ。不変な多角形を繰り返し渡すときの変換を省く。 */
+interface PreparedLib {
+  readonly qMp: GeoMultiPolygon;
+  readonly libMp: LibMultiPolygon;
+}
+const preparedLibCache = new WeakMap<GeoMultiPolygon, PreparedLib>();
+
+function prepareLib(mp: GeoMultiPolygon): PreparedLib {
+  let cached = preparedLibCache.get(mp);
+  if (cached === undefined) {
+    const qMp = quantizeMultiPolygon(mp);
+    const libMp = multiPolygonToLib(qMp).filter(
+      (poly) => poly.length > 0 && poly[0]!.length > 0,
+    );
+    cached = { qMp, libMp };
+    preparedLibCache.set(mp, cached);
+  }
+  return cached;
+}
+
 /** 外接矩形。頂点の無いリングがあれば undefined。 */
 function boxOf(mp: LibMultiPolygon): LibBox | undefined {
   let [minX, minY, maxX, maxY] = [Infinity, Infinity, -Infinity, -Infinity];
@@ -198,16 +218,8 @@ function runBooleanOp(
   // 拒否結果に変換する。
   return runKernelAndConvert(op, () => {
     // 1. 入力を丸める。
-    const qSubject = quantizeMultiPolygon(subject);
-    const qClip = quantizeMultiPolygon(clip);
-
-    // ライブラリは、輪の無い面を断る。`subject` が空なら、答えは計算しなくても決まる。
-    const subjectLib = multiPolygonToLib(qSubject).filter(
-      (poly) => poly.length > 0 && poly[0]!.length > 0,
-    );
-    const clipLib = multiPolygonToLib(qClip).filter(
-      (poly) => poly.length > 0 && poly[0]!.length > 0,
-    );
+    const { qMp: qSubject, libMp: subjectLib } = prepareLib(subject);
+    const { qMp: qClip, libMp: clipLib } = prepareLib(clip);
 
     if (subjectLib.length === 0) {
       // subject が空の場合、和は clip に等しく、差と共通部分は空になる。
@@ -988,6 +1000,45 @@ export function settledCut(
   subject: GeoMultiPolygon, clip: GeoMultiPolygon,
 ): readonly [BooleanOpResult, BooleanOpResult] {
   return [settle(BOOLEAN_OP.Intersection, subject, clip), settle(BOOLEAN_OP.Difference, subject, clip)];
+}
+
+/**
+ * 差と共通部分を 1 回の走査で求める。結果は `difference` と `intersection` を別々に呼んだときと同じ。
+ * 入力が空のときや、走査・取り出し・不変条件検査のどれかが失敗したときは、別々に呼んだ結果を返す。
+ */
+export function differenceAndIntersection(
+  subject: GeoMultiPolygon,
+  clip: GeoMultiPolygon,
+): readonly [BooleanOpResult, BooleanOpResult] {
+  const separately = (): readonly [BooleanOpResult, BooleanOpResult] => [
+    difference(subject, clip),
+    intersection(subject, clip),
+  ];
+  let subjectLib: LibMultiPolygon;
+  let clipLib: LibMultiPolygon;
+  try {
+    subjectLib = prepareLib(subject).libMp;
+    clipLib = prepareLib(clip).libMp;
+  } catch {
+    return separately();
+  }
+  if (subjectLib.length === 0 || clipLib.length === 0) return separately();
+  if (endlessPairs.some(([a, b]) => sameLib(a, subjectLib) && sameLib(b, clipLib))) {
+    return separately();
+  }
+  let raw: ReturnType<typeof polygonClipping.differenceAndIntersection>;
+  try {
+    raw = polygonClipping.differenceAndIntersection(subjectLib, clipLib);
+  } catch {
+    return separately();
+  }
+  if (!raw.diff.ok || !raw.inter.ok) return separately();
+  const diffGeom = raw.diff.geom;
+  const interGeom = raw.inter.geom;
+  const diffRes = runKernelAndConvert(BOOLEAN_OP.Difference, () => libMultiPolygonToGeo(diffGeom));
+  const interRes = runKernelAndConvert(BOOLEAN_OP.Intersection, () => libMultiPolygonToGeo(interGeom));
+  if (!isOk(diffRes) || !isOk(interRes)) return separately();
+  return [diffRes, interRes];
 }
 
 /** 穴の無い輪 1 つを、面の形にする。 */

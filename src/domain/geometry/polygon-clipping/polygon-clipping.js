@@ -1534,6 +1534,92 @@ class Operation {
     const result = new MultiPolyOut(ringsOut);
     return result.getGeom();
   }
+
+  // gimoza: 差と共通部分は走査線の結果が同じなので、1 回の走査から両方を取り出す。
+  runDiffAndInter(subjectGeom, clipGeom) {
+    rounder.reset();
+    const subject = new MultiPolyIn(subjectGeom, true);
+    const clip = new MultiPolyIn(clipGeom, false);
+    operation.numMultiPolys = 2;
+
+    if (getBboxOverlap(clip.bbox, subject.bbox) === null) {
+      rounder.reset();
+      let diff;
+      try {
+        diff = { ok: true, geom: this.run("difference", subjectGeom, [clipGeom]) };
+      } catch {
+        diff = { ok: false, geom: null };
+      }
+      return {
+        diff,
+        inter: { ok: true, geom: [] }
+      };
+    }
+
+    const multipolys = [subject, clip];
+    const queue = new SplayTree(SweepEvent.compare);
+    for (let i = 0, iMax = multipolys.length; i < iMax; i++) {
+      const sweepEvents = multipolys[i].getSweepEvents();
+      for (let j = 0, jMax = sweepEvents.length; j < jMax; j++) {
+        queue.insert(sweepEvents[j]);
+        if (queue.size > POLYGON_CLIPPING_MAX_QUEUE_SIZE) {
+          throw new Error("Infinite loop when putting segment endpoints in a priority queue " + "(queue size too big).");
+        }
+      }
+    }
+
+    const sweepLine = new SweepLine(queue);
+    let prevQueueSize = queue.size;
+    let node = queue.pop();
+    while (node) {
+      const evt = node.key;
+      if (queue.size === prevQueueSize) {
+        const seg = evt.segment;
+        throw new Error(`Unable to pop() ${evt.isLeft ? "left" : "right"} SweepEvent ` + `[${evt.point.x}, ${evt.point.y}] from segment #${seg.id} ` + `[${seg.leftSE.point.x}, ${seg.leftSE.point.y}] -> ` + `[${seg.rightSE.point.x}, ${seg.rightSE.point.y}] from queue.`);
+      }
+      if (queue.size > POLYGON_CLIPPING_MAX_QUEUE_SIZE) {
+        throw new Error("Infinite loop when passing sweep line over endpoints " + "(queue size too big).");
+      }
+      if (sweepLine.segments.length > POLYGON_CLIPPING_MAX_SWEEPLINE_SEGMENTS) {
+        throw new Error("Infinite loop when passing sweep line over endpoints " + "(too many sweep line segments).");
+      }
+      const newEvents = sweepLine.process(evt);
+      for (let i = 0, iMax = newEvents.length; i < iMax; i++) {
+        const evt = newEvents[i];
+        if (evt.consumedBy === undefined) queue.insert(evt);
+      }
+      prevQueueSize = queue.size;
+      node = queue.pop();
+    }
+
+    rounder.reset();
+
+    let diff;
+    try {
+      operation.type = "difference";
+      diff = { ok: true, geom: new MultiPolyOut(RingOut.factory(sweepLine.segments)).getGeom() };
+    } catch {
+      diff = { ok: false, geom: null };
+    }
+
+    // gimoza: 辺の採用判定と輪の参照だけを戻し、共通部分の輪を組み直す。
+    for (let i = 0, iMax = sweepLine.segments.length; i < iMax; i++) {
+      const seg = sweepLine.segments[i];
+      seg._isInResult = undefined;
+      seg._prevInResult = undefined;
+      seg.ringOut = undefined;
+    }
+
+    let inter;
+    try {
+      operation.type = "intersection";
+      inter = { ok: true, geom: new MultiPolyOut(RingOut.factory(sweepLine.segments)).getGeom() };
+    } catch {
+      inter = { ok: false, geom: null };
+    }
+
+    return { diff, inter };
+  }
 }
 
 // singleton available by import
@@ -1563,11 +1649,15 @@ const difference = function (subjectGeom) {
   }
   return operation.run("difference", subjectGeom, clippingGeoms);
 };
+const differenceAndIntersection = function (subjectGeom, clipGeom) {
+  return operation.runDiffAndInter(subjectGeom, clipGeom);
+};
 var index = {
   union: union,
   intersection: intersection,
   xor: xor,
-  difference: difference
+  difference: difference,
+  differenceAndIntersection: differenceAndIntersection
 };
 
 export { index as default };
