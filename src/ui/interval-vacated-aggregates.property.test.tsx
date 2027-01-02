@@ -19,7 +19,8 @@ import { fcSeed } from '../test-setup';
 import fc from 'fast-check';
 import { describe, it, vi } from 'vitest';
 
-import { resolveAt } from '../domain/anchor-series';
+import { endTime, resolveAt } from '../domain/anchor-series';
+import { intersectIntervals, subtractIntervals, type TimeInterval } from '../domain/affiliation/series-intervals';
 import { PROCESS_STATUS, type ProcessResult, type ProcessSteps } from '../domain/consistency/index';
 import { aggregate, fid, history, leafTile } from '../domain/deletion/fixtures';
 import { FEATURE_KIND, isDirectDomainLeaf } from '../domain/feature';
@@ -145,6 +146,26 @@ const directDomainBefore = (
   nowhere: existenceIntervals(index, fid('d')).length === 0,
   shell: hasShell(root, hidden),
 });
+
+/**
+ * `id` が 1 枚の面（末端地物）として存在していた区間。集約地物として存在していた年は含めない。
+ * 国が 1 枚の面だった土地が、確定で集約地物に戻ると、その土地の一部が直轄領 d になることが
+ * ある。その年は、存在しなかった d が現れてもよい年として、年単位で除くために使う。
+ */
+const singleFaceIntervals = (
+  root: DomainProject,
+  id: FeatureId,
+  index: ReturnType<typeof existenceIndexOf>,
+): readonly TimeInterval[] => {
+  const history = root.histories.find((h) => h.featureId === id);
+  if (history === undefined) return [];
+  const leafSpans = history.series.entries.flatMap((e, i, all) =>
+    e.anchor.snapshot.features.some((f) => f.id === id && f.kind === FEATURE_KIND.Leaf)
+      ? [{ start: e.start, end: e.end === null ? all[i + 1]?.start ?? null : endTime(e.end) }]
+      : []);
+  return intersectIntervals(leafSpans, existenceIntervals(index, id), CAL);
+};
+
 const problemKeys = (root: DomainProject): ReadonlySet<string> =>
   new Set(checkBeforeSave(root, CAL).map((p) => `${p.kind}:${String('featureId' in p ? p.featureId : '')}`));
 const issueKeys = (root: DomainProject): ReadonlySet<string> =>
@@ -357,7 +378,11 @@ describe('B374: 存続期間の編集を重ねても、どの年にも存在し�
           // 上位領域は、最後の下位領域と一緒に記録が切れ、指していた直轄領が通常の面になる（B381 の残りに書いた形）
           // ので数えない。
           if (domainBefore.shell && !touched.has(fid(COUNTRIES[plan.hidden - 1]!)) && !touched.has(fid('d')) && domainBefore.nowhere) {
-            expect(existenceIntervals(afterIndex, fid('d'))).toEqual([]);
+            // ただし、確定の前に国が 1 枚の面として存在していた年は除く。その土地が集約地物に
+            // 戻ると、土地の一部が直轄領 d になって現れるのは決まりどおりで、片付けで面が
+            // 現れたのではない。回ごとではなく年で除き、残りが空であることを見る。
+            const allowed = singleFaceIntervals(before, fid(COUNTRIES[plan.hidden - 1]!), beforeIndex);
+            expect(subtractIntervals(existenceIntervals(afterIndex, fid('d')), allowed, CAL)).toEqual([]);
           }
           // 直轄領の記録に指されていた国の記録を消したら、その国を指す記録は残らない。
           const domainParent = plan.hidden > 0 ? fid(COUNTRIES[plan.hidden - 1]!) : undefined;
@@ -449,6 +474,58 @@ describe('B374: 存続期間の編集を重ねても、どの年にも存在し�
       root = after;
     }
     expect(excluded).toBeGreaterThan(0);
+  });
+
+  it('国の1枚の面だった土地が直轄領になった年だけ、存在しなかった直轄領が現れる（固定例）', () => {
+    // 種ずらし +26 で落ちた反例。国 P は 1200 年に下位領域なし、1300 年に下位領域 a・c、
+    // 1400 年に下位領域なし。直轄領 d の記録は 1000〜1200 年だけで、どの年にも存在しない。
+    // P を 1450 年で終わらせると P の 1400〜1450 年は 1 枚の面になり、続けて a の終わりを
+    // 外すと P は集約地物に戻り、1 枚の面だった土地のうち a の外の部分が d になる。
+    // これは決まりどおりの動きなので、d の存在する区間と形まで固定する。
+    const absent = { present: false, parent: 0, away: true };
+    const underP = { present: true, parent: 1, away: false };
+    const plan: Plan = {
+      stays: [
+        [absent, absent, absent, underP, absent],
+        [absent, absent, absent, absent, absent],
+        [absent, absent, absent, underP, absent],
+        [absent, absent, absent, absent, absent],
+      ],
+      inUnion: [[false, false, false, false, false], [false, false, false, false, false]],
+      shells: [[false, false, true, false, true], [false, false, false, false, false]],
+      merge: false,
+      hidden: 1,
+    };
+    let root = worldOf(plan);
+    let n = 0;
+    const mint = (): number => (n += 1);
+    const yearsOf = (state: DomainProject, id: string) =>
+      existenceIntervals(existenceIndexOf(state.histories, CAL), fid(id))
+        .map((iv) => [iv.start.year, iv.end?.year ?? null]);
+    expect(yearsOf(root, 'd')).toEqual([]);
+    // 編集できる地物は a・c・P・d の順。1 手目は P を 1450 年で終わらせる。
+    const endP = intentOf(root, { op: 'endHere', target: 2, anchor: 0, year: 1450, keepFirst: true });
+    if (endP === null) throw new Error('P を終わらせる操作が作れない');
+    const afterEnd = commit(root, endP, mint);
+    if (afterEnd === null) throw new Error('P を終わらせる確定ができない');
+    root = afterEnd;
+    expect(yearsOf(root, 'd')).toEqual([]);
+    // 確定の前の P の土地（1400 年の輪）と、a の土地（1300 年の輪）。
+    const pLand = outlinesOf(root, fid('P'))[EPOCHS.indexOf(1400)];
+    const aLand = outlinesOf(root, fid('a'))[EPOCHS.indexOf(1300)];
+    if (pLand === null || pLand === undefined || aLand === null || aLand === undefined) {
+      throw new Error('P か a の土地が読めない');
+    }
+    // 2 手目は a の終わりを外す。
+    const clearA = intentOf(root, { op: 'clearEnd', target: 0, anchor: 0, year: 900, keepFirst: true });
+    if (clearA === null) throw new Error('a の終わりを外す操作が作れない');
+    const afterClear = commit(root, clearA, mint);
+    if (afterClear === null) throw new Error('a の終わりを外す確定ができない');
+    expect(yearsOf(afterClear, 'd')).toEqual([[1400, 1450]]);
+    // d の土地は、確定の前の P の土地のうち a の外の部分と一致する。
+    const dLand = outlinesOf(afterClear, fid('d'))[EPOCHS.indexOf(1400)];
+    expect(dLand).toEqual(pLand.filter((ring) => JSON.stringify(ring) !== JSON.stringify(aLand[0])));
+    expect(dLand).toHaveLength(1);
   });
 });
 
