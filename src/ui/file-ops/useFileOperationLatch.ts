@@ -24,6 +24,14 @@ export function useFileOperationLatch(
   const onLoadActivityRef = useRef(onLoadActivity);
   onLoadActivityRef.current = onLoadActivity;
   const loadActiveRef = useRef(false);
+  const loadWaitersRef = useRef<(() => void)[]>([]);
+  // 読み込みが終わるまで待つ（B1552）。読み込み中に頼まれた保存は、文書が替わるかどうかが
+  // 決まるまで始めない。替われば保存の側が中止し、替わらなければそのまま進む。
+  const loadSettled = useCallback(async (): Promise<void> => {
+    while (loadActiveRef.current) {
+      await new Promise<void>((resolve) => { loadWaitersRef.current.push(resolve); });
+    }
+  }, []);
   const noteLoadStarted = useCallback((): void => {
     loadActiveRef.current = true;
     store.getState().setDocumentLoadActive(true);
@@ -41,6 +49,9 @@ export function useFileOperationLatch(
           loadActiveRef.current = false;
           store.getState().setDocumentLoadActive(false);
           onLoadActivityRef.current?.(false);
+          const waiters = loadWaitersRef.current;
+          loadWaitersRef.current = [];
+          for (const resolve of waiters) resolve();
         }
         // 確定しなかった読み込みの画像などを、必ずここで破棄する。確定していれば、すでに
         // 空になっている。
@@ -50,5 +61,5 @@ export function useFileOperationLatch(
     [discardPendingAssets, store],
   );
 
-  return { opInFlightRef, noteLoadStarted, runExclusive };
+  return { opInFlightRef, noteLoadStarted, loadSettled, runExclusive };
 }
