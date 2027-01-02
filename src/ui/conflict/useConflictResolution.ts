@@ -213,6 +213,14 @@ export function useConflictResolution<S>(
   const choosePriority = useCallback(
     (conflictId: string, priorityFeatureId: FeatureId) => {
       if (run.current !== null) return;
+      // 断られた後に［選択し直す］を押さず選び直したら、その時点で選び直しに戻る。
+      // 戻さないと、全部の行を選んでも断られた状態のまま［適用］が押せない（B1537）。
+      if (phaseRef.current === MODAL_PHASE.Rejected) {
+        setRejectionMessage(null);
+        setRetrySuggestion(null);
+        phaseRef.current = MODAL_PHASE.Resolving;
+        setPhase(MODAL_PHASE.Resolving);
+      }
       setDrafts((d) => setDraftPriority(d, conflictId, priorityFeatureId));
       // 利用者が 1 行でも選び直したら、次の［適用］は利用者の選び方として扱う。
       if (retryHistory.current !== null) retryHistory.current.suggestionPlaced = false;

@@ -300,6 +300,37 @@ describe('再競合とエラー提示 (受け入れ基準 6)', () => {
     expect(apply).toHaveBeenCalledTimes(1); // no re-fire from the rejected phase.
   });
 
+  it('B1537: 断られた後に［選択し直す］を押さず選び直したら、全部選んだ時点で適用できる', async () => {
+    const user = userEvent.setup();
+    const apply = vi.fn(
+      (): ProcessResult<unknown> => ({
+        status: PROCESS_STATUS.Rejected,
+        kind: REJECTION_KIND.Internal,
+        message: '内部処理で想定外の問題が発生しました。',
+      }),
+    );
+    renderModal([conflict('c1', FA, FB), conflict('c2', FC, FD)], {
+      applyResolutionsWithProgress: immediately(apply),
+    });
+    await user.click(screen.getByTestId(`policy-c1-${String(FA)}`));
+    await user.click(screen.getByTestId(`policy-c2-${String(FC)}`));
+    await user.click(screen.getByTestId('conflict-apply'));
+    expect(screen.getByTestId('conflict-rejection')).toBeInTheDocument();
+    expect(screen.getByTestId('conflict-apply')).toBeDisabled();
+
+    // ［選択し直す］を押さず、そのまま残す地物を選び直す。
+    await user.click(screen.getByTestId(`policy-c1-${String(FB)}`));
+    await user.click(screen.getByTestId(`policy-c2-${String(FD)}`));
+
+    expect(screen.queryByTestId('conflict-rejection')).not.toBeInTheDocument();
+    expect(screen.getByTestId('conflict-row-c1')).toHaveAttribute('data-state', 'resolved');
+    expect(screen.getByTestId('conflict-row-c2')).toHaveAttribute('data-state', 'resolved');
+    expect(screen.getByTestId('conflict-apply')).toBeEnabled();
+    expect(screen.getByTestId('conflict-apply-status')).not.toHaveTextContent(
+      'すべての重なりで残す地物を選ぶと適用できます。',
+    );
+  });
+
   it('再競合ラウンドで shapesFor に当ラウンドの試行状態を渡す (ミニマップ陳腐化の防止)', async () => {
     // ITEM-1 lock: the conflict-preview minimap must read participant geometry
     // from the TRIAL state the current round was detected against — the
