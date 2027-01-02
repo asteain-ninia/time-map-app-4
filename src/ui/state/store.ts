@@ -892,16 +892,45 @@ export function createSessionStore<S>(
 
     // 無くなった地物の id を表示条件から消す。残すと、取り消しで同じ id が戻ったときに別の地物へ
     // 効いてしまう。新しい地物の一覧を読むので、確定の後に呼ぶ。
+    //
+    // 記録が残っていても、どの年にも存在しなくなる地物がある（下位領域が 1 つも無い
+    // 集約地物など。B1559）。生きている id の集合には入ったままなので、選択の見直しと
+    // 同じ存在の判定でも絞る。フォーカスも同じで、結果の `deleted` に入らない消え方を
+    // するので、ここで外す。
     const reconcileFilterToLive = (): void => {
+      const existsInAnyYear = existence.featureExistsInAnyYear;
+      const dc = get().displayControl;
+      if (
+        dc.focus.originId !== null &&
+        existsInAnyYear !== undefined &&
+        !existsInAnyYear(dc.focus.originId)
+      ) {
+        set({ displayControl: clearedFocusControl(dc) });
+      }
       if (liveFeatureIds === undefined) return;
       const live = liveFeatureIds();
       const cur = get().filter;
-      const next = reconcileToLiveFeatures(cur, live);
+      const curLedger = get().ledger;
+      // 整理の相手は表示条件と一覧が指している id だけなので、その範囲だけ存在の判定を
+      // 通す（地物全部を調べない）。判定が無ければ、今までどおり生きている id の集合で見る。
+      const effectiveLive =
+        existsInAnyYear === undefined
+          ? live
+          : new Set<FeatureId>(
+              [
+                ...cur.emphasizedIds,
+                ...cur.individual.keys(),
+                ...curLedger.expanded,
+                ...curLedger.collapsed,
+                ...curLedger.revealed,
+                ...curLedger.marked,
+              ].filter((id) => live.has(id) && existsInAnyYear(id)),
+            );
+      const next = reconcileToLiveFeatures(cur, effectiveLive);
       if (next !== cur) commitFilter(next);
       // 一覧の展開集合も id をキーに持つので、同じ整理処理を通す。整理しないと、取り消しで同じ id
       // が戻ったときに古い展開状態が別の地物へ付く。
-      const curLedger = get().ledger;
-      const nextLedger = reconcileLedgerToLive(curLedger, live);
+      const nextLedger = reconcileLedgerToLive(curLedger, effectiveLive);
       if (nextLedger !== curLedger) set({ ledger: nextLedger });
     };
 

@@ -1,15 +1,20 @@
 // 確認画面の外（背後を覆う層）を押しても、Esc と Tab が画面に届き続けることの検査。`user-event`
 // は、ブラウザと同じく、押した場所にフォーカスを受け取れる要素がなければフォーカスを外す。
 
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 
 import { BasemapAspectDialog } from '../file-ops/BasemapAspectDialog';
 import { BasemapAspectPromptStore, basemapAspectQuestion } from '../file-ops/basemap-aspect';
+import { buildEmptyProject } from '../file-ops/index';
+import { HelpToolsController } from '../help-tools/HelpToolsController';
 import { BulkKindLabelDialog } from '../property/BulkKindLabelDialog';
+import { SettingsDialog } from '../settings/SettingsDialog';
+import { COMMAND_ID, CommandRegistry } from '../shell/commands';
 import { DISCARD_REASON, DraftDiscardConfirm } from '../shell/DraftDiscardConfirm';
 import { ImpactConfirmDialog } from '../shell/ImpactConfirmDialog';
+import { createSessionStore } from '../state/store';
 
 const noop = (): void => {};
 
@@ -69,6 +74,49 @@ describe('確認の画面の外を押す', () => {
     (document.activeElement as HTMLElement).blur();
     await userEvent.click(screen.getByTestId(backdrop));
     expect(document.activeElement).toBe(screen.getByTestId(dialog));
+  });
+
+  // B1561: 設定・ヘルプは背景を押すと閉じるので、押したまま外へずらして離すと画面は
+  // 開いたままになる。そのときフォーカスだけ本文へ落ちると Esc が届かなくなる。
+  // 押した時点（離す前）でフォーカスが画面の中に残ることを見る。
+  it('設定: 背後を押したままでもフォーカスは画面の中に残り、Esc で閉じる', async () => {
+    const onClose = vi.fn();
+    const store = createSessionStore<{ tag: string }>({ initialDomain: { tag: 'd' } });
+    const s = store.getState();
+    render(
+      <SettingsDialog
+        store={{
+          projectSettings: s.projectSettings,
+          appSettings: s.appSettings,
+          projectLoadNonce: s.projectLoadNonce,
+          updateProjectSetting: s.updateProjectSetting,
+          setProjectTimelineRangeYears: s.setProjectTimelineRangeYears,
+          updateAppSetting: s.updateAppSetting,
+        }}
+        canEdit
+        onClose={onClose}
+      />,
+    );
+    screen.getByTestId('settings-tab-project').focus();
+    await userEvent.pointer({ keys: '[MouseLeft>]', target: screen.getByTestId('settings-backdrop') });
+    expect(document.activeElement).toBe(screen.getByTestId('settings-tab-project'));
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    expect(onClose).toHaveBeenCalledTimes(1);
+    await userEvent.pointer({ keys: '[/MouseLeft]', target: screen.getByTestId('settings-dialog') });
+  });
+
+  it('ヘルプ: 背後を押したままでもフォーカスは画面の中に残り、Esc で閉じる', async () => {
+    const store = createSessionStore({ initialDomain: buildEmptyProject() });
+    const registry = new CommandRegistry();
+    render(<HelpToolsController store={store} registry={registry} />);
+    act(() => {
+      registry.dispatch(COMMAND_ID.HelpAbout);
+    });
+    screen.getByTestId('about-panel-close').focus();
+    await userEvent.pointer({ keys: '[MouseLeft>]', target: screen.getByTestId('about-panel-backdrop') });
+    expect(document.activeElement).toBe(screen.getByTestId('about-panel-close'));
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    expect(screen.queryByTestId('about-panel')).not.toBeInTheDocument();
   });
 
   it('外を押した後の Esc で閉じる', async () => {

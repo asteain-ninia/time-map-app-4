@@ -14,7 +14,7 @@ import {
 import { useStore } from 'zustand';
 import type { StoreApi } from 'zustand/vanilla';
 
-import { useModalKeydown } from '../a11y/index';
+import { keepFocusOnBackdropPress, useModalKeydown } from '../a11y/index';
 import type { SessionStore } from '../state/store';
 import {
   CommandRegistry,
@@ -236,6 +236,7 @@ function HelpModal(props: {
         className="help-backdrop"
         data-testid={`${props.testid}-backdrop`}
         aria-hidden="true"
+        onPointerDown={keepFocusOnBackdropPress}
         onClick={props.onClose}
       />
       <div

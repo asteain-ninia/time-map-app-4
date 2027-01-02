@@ -7,7 +7,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import { GRID_SPACINGS_DEG, coerceGridSpacing } from '../../domain/basemap/grid';
-import { isFocusLost, useModalKeydown, nextTabForArrow } from '../a11y/index';
+import { isFocusLost, keepFocusOnBackdropPress, useModalKeydown, nextTabForArrow } from '../a11y/index';
 import { PROPERTY_STRINGS } from '../property/messages';
 import { ImpactConfirmDialog } from '../shell/ImpactConfirmDialog';
 import { DRAFT_DISCARD_STRINGS } from '../shell/strings';
@@ -310,6 +310,7 @@ export function SettingsDialog(props: SettingsDialogProps): JSX.Element {
         className="settings-backdrop"
         data-testid="settings-backdrop"
         aria-hidden="true"
+        onPointerDown={keepFocusOnBackdropPress}
         onClick={cancelAndClose}
       />
 
