@@ -125,7 +125,8 @@ export interface FileDropHandlers {
 export type DropTargetHook = (handlers: FileDropHandlers) => (() => void) | void;
 
 /**
- * 背景地図の差し替え処理を App に登録する。設定の［差し替え］から呼ばれる。返り値は解除時の後処理。
+ * 背景地図の差し替えを App に預ける。設定の［差し替え］から呼ばれる。返り値は、
+ * 外すときの片付け。
  */
 export type BasemapReplaceHook = (run: () => Promise<void>) => (() => void) | void;
 
@@ -190,7 +191,7 @@ export interface FileOpsControllerProps {
    * 確定処理と共有する。省略した場合は内部のものを使う（単体テスト用）。
    */
   readonly basemapStaging?: BasemapStaging;
-  /** 今の保存先と、最後に保存できた時刻を通知する。タイトルと状態行に表示する。 */
+  /** 今の保存先と、最後に保存できた時刻を知らせる。タイトルと状態行に出す。 */
   readonly onSaveStatusChange?: (status: SaveStatus) => void;
   /** 状態行の「直前の結果」の枠。保存できたか、できなかったかを出す。 */
   readonly statusMessages?: StatusMessageStore;
@@ -221,7 +222,7 @@ interface PendingRepair {
   readonly report: ConsistencyReport;
   /** 対象を名前で呼ぶための引き先。 */
   readonly namer: RepairNamer;
-  /** 選択肢を並べるために参照するプロジェクト（読み込んだもの。適用時と同じ並び順にする）。 */
+  /** 選択肢を並べるために見るプロジェクト（読み込んだもの。適用と同じ並びにする）。 */
   readonly project: DomainProject;
   /** やり直しの画面で、1 回目に選んだ方法。解消しなかった行を、既定の方法に戻さない。 */
   readonly tried: readonly TriedRepair[] | undefined;
@@ -321,10 +322,8 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
   // 保存できたときに更新し、新規・世代からの復元・修復して開いたときに捨てる。
   const lastWrittenRef = useRef<WrittenContent | null>(null);
 
-  /**
-   * 現在の文書を手動で保存できるまでは自動保存しない（FR-108）。保存先ごとの確認の印と、開いてから
-   * 保存できたかは別のもの。保存できた時刻は文書の差し替えで null になる。
-   */
+  /** いまの文書を手動で保存できるまでは自動保存しない（FR-108）。保存先ごとに持つ確認の
+   * 印と、開いてから保存できたかは別のもの。保存できた時刻は文書の差し替えで null になる。 */
   const autoSaveArmed = useCallback((): boolean => {
     const path = contextRef.current.savePath;
     return path !== null && savedAtMsRef.current !== null && overwriteConfirmedRef.current.has(path);
@@ -349,7 +348,7 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
   // 時点の番号を持ち、書く前に違っていれば中止する（`bridge.ts` の `performSave`）。
   const documentGenRef = useRef(0);
 
-  // このコンポーネントがマウントされているか。開いた後の計算は、アンマウントされたら続けない。
+  // この部品が画面に載っているか。開いた後の計算は、部品が外れたら続けない。
   const mountedRef = useRef(false);
   useEffect(() => {
     mountedRef.current = true;
@@ -420,7 +419,7 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
       sameWrittenSnapshot(last.snapshot, currentSnapshot(store.getState(), loadedAssetsRef.current));
     if (unchanged) {
       store.getState().markProjectSaved();
-      // 画面とファイルの内容が同じなので、前の自動保存の失敗通知も消す。
+      // 画面とファイルの中身が同じなので、前の自動保存の失敗の知らせも消す。
       if (autoSaveFailureRef.current !== null) {
         autoSaveFailureRef.current = null;
         publishSaveStatus();
@@ -450,8 +449,8 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
   // 見て、保存先を確定しない。捨て忘れると、次に開いた普通のファイルまで「世代から復旧」と出る。
   const pendingRestoredRef = useRef<RestoredFrom | null>(null);
 
-  // 最新の `onBaseMapImageChange`。下の `host` や副作用を作り直さずに、常に最新のものを呼ぶため ref
-  // に保持する。
+  // 最新の `onBaseMapImageChange`。下の `host` や副作用を作り直さずに、いつも今のものを呼ぶため、
+  // ref に置く。
   const onBaseMapImageChangeRef = useRef(props.onBaseMapImageChange);
   onBaseMapImageChangeRef.current = props.onBaseMapImageChange;
 
@@ -460,7 +459,7 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
   ownStagingRef.current ??= new BasemapStaging();
   const staging: BasemapStaging = props.basemapStaging ?? ownStagingRef.current;
   useEffect(() => {
-    // 設定を確定するときに、差し替える前の背景地図へ現在の画像を結び付けるための取得関数。
+    // 設定を確定するときに、差し替える前の背景地図へ、今の画像を結び付けるための読み口。
     staging.bindCurrentBytes(() => loadedAssetsRef.current.baseMapImage);
     // 開いたファイルの画像が読めず、同梱の地図に替わったら、1 度だけ知らせる。設定で選んだ画像は
     // 選んだときに断るので、ここでは知らせない。修復などの知らせの後ろに続けて出す。
@@ -559,7 +558,7 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
 
   const [pendingUnsaved, setPendingUnsaved] = useState<PendingUnsaved | null>(null);
   const [pendingRepair, setPendingRepair] = useState<PendingRepair | null>(null);
-  // 修復の行は、修復を仮適用して作る（{@link buildRepairRows}）ので、再描画するたびには作り
+  // 修復の行は、修復を試しに当てて作る（{@link buildRepairRows}）ので、描き直すたびには作り
   // 直さない。
   const repairContext = useMemo(
     () => (pendingRepair === null ? undefined : { project: pendingRepair.project, calendar, tried: pendingRepair.tried }),
@@ -575,8 +574,8 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
   const [repairUnresolved, setRepairUnresolved] = useState(false);
 
   /**
-   * 上書きの確認を経てから保存する関数。`ports` から作り、`host` が使うため、循環しないよう ref を
-   * 挟む。
+   * 上書きの確認を通してから保存する関数。`ports` から作り、`host` が使うので、循環しないよう
+   * ref を挟む。
    */
   const saveWithOverwriteConfirmRef = useRef<(() => Promise<SaveOutcome>) | null>(null);
 
@@ -609,7 +608,7 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
         noteLoadStarted();
         return captureAssets(await api.loadDropped(droppedPath));
       },
-      // 世代から開くのも同じ捕捉点を通す（資産・トークン・「世代から」の印を渡す）。
+      // 世代から開くのも同じ捕捉点を通す（資産・トークン・「世代から」の印を預ける）。
       openBackup: async (id: string) => {
         noteLoadStarted();
         return captureAssets(await api.openBackup(id));
@@ -689,7 +688,7 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
           // 書けたので、前の自動保存の失敗の知らせは消す。
           autoSaveFailureRef.current = null;
           applyContext(contextAfterSave(contextRef.current, path));
-          // 保存できた内容を、このパスの内容として記録する（上書き保存を省略するための比較対象）。
+          // 書けた中身を、このパスの中身として覚える（上書き保存で書くのを省く比べの相手）。
           const written = savedSnapshotRef.current;
           lastWrittenRef.current = written === null ? null : { path, snapshot: written };
           if (written !== null) {
@@ -835,7 +834,7 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
       reportRepairOutcome: (summary) => {
         statusMessagesRef.current?.notice(REPAIR_STRINGS.loaded(summary));
       },
-      // 開くときに記録を移した件数。修復の通知があれば、その後ろに続けて表示する。
+      // 開くときに記録を移した件数。修復の知らせがあれば、その後ろに続けて出す。
       reportOwnSeriesMoved: (count: number) => {
         statusMessagesRef.current?.noticeAfter(REPAIR_STRINGS.movedToOwnSeries(count));
       },
@@ -865,7 +864,7 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
       reportLineZeroLengthEdges: (count: number) => {
         statusMessagesRef.current?.noticeAfter(REPAIR_STRINGS.lineZeroLengthEdges(count));
       },
-      // 壊れた領土リングの件数とは分けて、どの地物のどの年の形かを表示する。
+      // 壊れた領土リングの件数とは分けて、どの地物のどの年の形かを言う。
       reportWorldCirclingRings: (rings) => {
         statusMessagesRef.current?.noticeAfter(
           REPAIR_STRINGS.worldCirclingRings(
@@ -1018,7 +1017,7 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
   useEffect(() => {
     if (ports === null) return undefined;
     const initialiseNewProject = (): void => {
-      // 空のプロジェクトにし、設定も既定へ戻し、選択・ツール・フォーカスを解除する。
+      // 空のプロジェクトにし、設定も既定へ戻し、選択・ツール・フォーカスを捨てる。
       const empty = buildEmptyProject();
       store.getState().reflectLoadedProject(empty, { projectSettings: projectSettingsOfRoot(empty) });
       // 文書が替わった。
@@ -1105,10 +1104,14 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
     // （利用者の操作を止めないため）。
     return api.onAutoSaveTick(() => {
       if (opInFlightRef.current) return;
-      // 保存前の確認画面で応答を待っている間は書き込まない（確認結果より先に処理を進めない）。
+      // 保存の操作が進んでいる間（名前を付けて保存の画面を開いている間を含む）に来た合図は、
+      // 待たせずに見送る（B1532）。並ばせると、キャンセルした直後に元のファイルへ書いてしまう。
+      // 次の時刻に保存する。
+      if (ports.savePending()) return;
+      // 保存の前の確認の画面が答えを待っている間は書かない（画面の答えより先に並ばせない）。
       if (preSaveWaitingRef.current) return;
-      // この文書でまだ保存できていない間や、未確定の保存先には書き込まない。状態行の「最終保存」の
-      // 欄に表示する（`publishSaveStatus` の `autoSaveArmed`）。
+      // この文書でまだ保存できていない間や、未確定の保存先には書かない。状態行の「最終保存」の
+      // 枠に出す（`publishSaveStatus` の `autoSaveArmed`）。
       if (!autoSaveArmed()) return;
       // 変更が無ければ書かない。書くと、更新時刻と世代が毎回変わる。
       if (!store.getState().projectDirty) return;
