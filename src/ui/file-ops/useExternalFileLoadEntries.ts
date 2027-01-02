@@ -35,7 +35,8 @@ export function useExternalFileLoadEntries(
       const droppedPath = api.pathForDroppedFile(file);
       if (droppedPath === '') return;
       // 保存前の確認も、ほかのダイアログも、閉じた後に開く操作として予約しない。
-      if (blockingDialogOpen || preSaveWaitingRef.current) {
+      // 保存先を選ぶ画面を出している間も同じで、保存の後に遅れて開かない（B1555）。
+      if (blockingDialogOpen || preSaveWaitingRef.current || ports.saveDialogPending?.() === true) {
         statusMessagesRef.current?.failure(FILE_DROP_STRINGS.blockedByDialog);
         return;
       }
@@ -69,6 +70,8 @@ export function useExternalFileLoadEntries(
   useEffect(() => {
     if (ports === null) return undefined;
     return registerE2eHarnessAction(globalThis, 'loadProject', async (projectPath) => {
+      // 保存先を選ぶ画面を出している間は、保存の後に遅れて開かない（B1555）。
+      if (preSaveWaitingRef.current || ports.saveDialogPending?.() === true) return 'busy';
       const before = store.getState().domain;
       const ran = await runExclusive(async () => {
         await dropLoadCommand(ports, projectPath);
@@ -77,7 +80,7 @@ export function useExternalFileLoadEntries(
       if (ran === undefined) return 'busy';
       return store.getState().domain !== before ? 'loaded' : 'not-loaded';
     });
-  }, [ports, runExclusive, store]);
+  }, [ports, preSaveWaitingRef, runExclusive, store]);
 
   return { onDragOver, onDrop };
 }

@@ -112,11 +112,13 @@ export function RailContextMenu(props: RailContextMenuProps): JSX.Element {
             title={it.reason ?? undefined}
             onClick={() => {
               if (!it.enabled) return;
-              // 項目が確認の画面を開くとメニューが先に消えるので、開く前の部品を先に保存し、
-              // その画面を閉じたときにそこへ戻せるようにする（B1557）。
-              publishOpener();
+              // 項目が確認の画面を開くとメニューが先に消えるので、開く前の部品を保存し、
+              // その画面を閉じたときにそこへ戻せるようにする（B1557）。保存した情報は
+              // 1 秒で無効になるので、項目の処理（影響を数えるなど）の後に保存する
+              // （地図の右クリックメニューの `choose` と同じ）。
               onClose();
               onSelect(it.id);
+              publishOpener();
             }}
           >
             {it.label}
