@@ -48,7 +48,7 @@ describe('読み込みの間の書き込み', () => {
     expect(store.getState().projectDirty).toBe(true);
   });
 
-  // アプリ全体の設定はプロジェクトの中身ではないので、読み込みの間も断らない。
+  // アプリ全体の設定はプロジェクトの中身ではないので、読み込み中でも拒否しない。
   it('アプリの設定は読み込みの間も断らない（書類を変えない）', () => {
     const store = storeOf();
     store.getState().setDocumentLoadActive(true);

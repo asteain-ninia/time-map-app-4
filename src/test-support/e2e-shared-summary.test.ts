@@ -1,5 +1,5 @@
-// `npm run e2e:shared` の終わりの集計（scripts/e2e-shared-summary.mjs）。
-// 閉じ忘れと終了の失敗が 1 件でもあれば赤にする判定を、Playwright 抜きで確かめる。
+// `npm run e2e:shared` の終了時の集計（scripts/e2e-shared-summary.mjs）。閉じ忘れと終了の失敗が 1
+// 件でもあれば失敗扱いにする判定を、Playwright なしで確かめる。
 import { describe, expect, it } from 'vitest';
 
 import { exitCodeFor, summarizeLaunchLog } from '../../scripts/e2e-shared-summary.mjs';

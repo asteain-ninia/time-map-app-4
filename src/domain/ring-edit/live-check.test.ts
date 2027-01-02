@@ -246,8 +246,8 @@ describe('描いている途中の知らせと確定（乱数）', () => {
       }),
       { numRuns: 3000 },
     );
-    // closing（閉じる線だけが反する形）は3000試行で平均約28件しか出ないので、
-    // ok・settled と同じ下限にせず、種をずらしても割れにくい所に置く。
+    // closing（閉じる辺だけが違反する形）は 3000 試行で平均約 28 件しか出ない。そのため ok・settled
+    // と同じ下限にせず、乱数の種を変えても下回りにくい値にする。
     for (const key of ['ok', 'settled']) expect(seen.get(key), key).toBeGreaterThan(20);
     expect(seen.get('closing'), 'closing').toBeGreaterThan(10);
     const kinds = Object.values(RING_VIOLATION).filter((kind) => seen.has(kind));
@@ -258,7 +258,7 @@ describe('描いている途中の知らせと確定（乱数）', () => {
     let settled = 0;
     fc.assert(
       fc.property(fc.array(point, { minLength: 2, maxLength: 4 }), fc.array(point, { minLength: 1, maxLength: 4 }), (points, more) => {
-        // 一周の輪郭は閉じた形として知らせるので、点を追加すると解消することがある。
+        // 一周の輪郭は閉じた形として通知されるので、点を追加すると解消することがある。
         const found = readRingCircling(draw(face, points)) === null ? breakOf(face, points) : null;
         if (found === null || found.closingOnly) return;
         settled += 1;

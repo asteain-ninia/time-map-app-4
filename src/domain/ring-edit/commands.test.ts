@@ -375,7 +375,7 @@ describe('既存の頂点へ吸着した点（B671。FR-30〜32）', () => {
 
   it('1 点目が吸着した点で、配置した座標が 1 周先でも、親の輪を引けて吸着先の頂点を引く', () => {
     const { feature, vertices } = squareWithHoleLeaf();
-    // 穴の中に、穴の中の頂点として使える既存の頂点 p (50,50) がある（別の面の頂点）。配置した座標は 360 度先。
+    // 穴の中に、その頂点として使える既存の頂点 p (50,50) がある（別の面の頂点）。配置した座標は 360 度先。
     const store = addVertices(vertices, ['p', 50, 50]);
     const res = addRing(
       feature,

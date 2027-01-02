@@ -25,7 +25,7 @@ import { featureByIdAt } from '../live-lookup';
 import { createDrillBootstrap } from '../tool-bootstraps';
 import { drillOnScreen } from '../../test-support/screen-proposals';
 
-/** `target` から範囲をくり抜いて確定した結果。断られたら理由。新しい地物の番号は NEW1。 */
+/** `target` から範囲をくり抜いて確定した結果。拒否された場合はその理由。新しい地物の番号は NEW1。 */
 function outcome(root: DomainRoot, region: readonly LonLat[], year = 1000, target = 'A') {
   let n = 0;
   const { ids, resolveFeature, resolveStore, startProcess } =

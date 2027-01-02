@@ -147,7 +147,7 @@ describe('each API method invokes the correct shared channel (受け入れ基準
     const api = buildApi();
     await api.listBackups();
     expect(invoke).toHaveBeenCalledWith(IPC_CHANNEL.ListBackups);
-    // 描画プロセスから渡せるのは何も無い（どのファイルの世代かは主プロセスが決める）。
+    // 描画プロセスから渡せる引数はない（どのファイルの世代かは主プロセスが決める）。
     expect(invoke.mock.calls[0]).toHaveLength(1);
   });
 
@@ -244,7 +244,7 @@ describe('onCloseRequest bridges the FR-107 quit guard across the boundary', () 
     await vi.waitFor(() => {
       expect(invoke).toHaveBeenCalledWith(IPC_CHANNEL.CloseAck, { requestId: 'req-77' });
     });
-    // 宙吊りの判定なので CloseResponse はまだ送られていない（ACK と判定は分離されている）.
+    // 判定がまだ保留中なので CloseResponse は送られていない（ACK と判定は分離されている）。
     expect(invoke).not.toHaveBeenCalledWith(
       IPC_CHANNEL.CloseResponse,
       expect.objectContaining({ requestId: 'req-77' }),
@@ -315,7 +315,7 @@ describe('onCloseRequest bridges the FR-107 quit guard across the boundary', () 
     api.onCloseRequest(second);
     const secondWrapped = on.mock.calls[1]![1] as (event: unknown, id: string) => void;
 
-    // 2 本目の登録時に 1 本目のリスナが必ず解除される（実 Electron では以後発火しない）.
+    // 2 本目の登録時に 1 本目のリスナが必ず解除される（実 Electron では以後発火しない）。
     expect(removeListener).toHaveBeenCalledWith(IPC_CHANNEL.CloseRequest, firstWrapped);
     expect(on).toHaveBeenCalledTimes(2);
 
@@ -335,7 +335,7 @@ describe('onCloseRequest bridges the FR-107 quit guard across the boundary', () 
     expect(removeListener).toHaveBeenCalledWith(IPC_CHANNEL.CloseRequest, firstWrapped);
     removeListener.mockClear();
 
-    // 解除済みなので再購読は 1 本目を二重解除しない（現行参照は落ちている）.
+    // 解除済みなので、再購読しても 1 本目を二重解除しない（現在の参照はすでに外れている）。
     api.onCloseRequest(() => Promise.resolve(true));
     expect(removeListener).not.toHaveBeenCalled();
     expect(on).toHaveBeenCalledTimes(2);

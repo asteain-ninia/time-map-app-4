@@ -90,7 +90,7 @@ describe('ring withXxx coverage', () => {
     expect('parentRingId' in withRingVertexIds(top, next)).toBe(false);
     expect(withRingVertexIds(hole, next)).toEqual(createHoleRing(asRingId('h1'), next, asRingId('t1')));
     expect(withRingVertexIds(enclave, next)).toEqual(createTerritoryRing(asRingId('t2'), next, asRingId('h1')));
-    // 鍵の並びも作る関数と同じ（保存の前に比べる所が JSON の文字で比べても食い違わない）。
+    // キーの並びも生成する関数と同じ（保存前に比較する箇所が JSON 文字列で比べても食い違わない）。
     for (const ring of [top, hole, enclave]) {
       expect(Object.keys(withRingVertexIds(ring, next))).toEqual(Object.keys(ring));
       expect(ring.vertexIds).toHaveLength(2);

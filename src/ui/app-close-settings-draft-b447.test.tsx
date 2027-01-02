@@ -39,7 +39,7 @@ async function mountWithSettings(backupCount = 0): Promise<AppBench> {
       });
     },
   );
-  // 「読むだけ」ではプロジェクト設定の欄が触れないので、鍵を開けてから設定を開く。
+  // 「読むだけ」ではプロジェクト設定の欄を操作できないので、ロックを解除してから設定を開く。
   await app.click('mode-view');
   await app.click('menu-tools');
   act(() => {

@@ -81,7 +81,7 @@ it.each(['vertex','move'] as const)('B689: %s の後年の輪郭が元へ戻れ�
   const app = await open(kind);
   const before = app.store.getState().domain;
   expect(plane(before, 1300)).toEqual(square);
-  // 1100年には隣が居ない。1300年の同じ頂点への引き継ぎで初めて重なりが生まれる。
+  // 1100年には隣がない。1300年の同じ頂点への引き継ぎで初めて重なりが生まれる。
   await move(app, kind);
   await resolve(app,'b');
   const after = app.store.getState().domain;

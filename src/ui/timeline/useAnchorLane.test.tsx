@@ -32,7 +32,7 @@ import { useAnchorLane } from './useAnchorLane';
 const calendar = getCalendar('gregorian');
 const C = asFeatureId('c');
 
-/** 下位領域 C は 1000〜1100 年は P の下、1200 年からは Q の下に居る。どの地物も自分の系列を持つ。 */
+/** 下位領域 C は 1000〜1100 年は P の下、1200 年からは Q の下にある。どの地物も自分の系列を持つ。 */
 function project(): DomainProject {
   const cInP = leafTile('c', 0, 0, 10, 10, 'P');
   const cInQ = leafTile('c', 0, 0, 10, 10, 'Q');

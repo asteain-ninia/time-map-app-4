@@ -126,7 +126,7 @@ class Session {
   root: DomainRoot;
   /** 最後の確定で競合解決のダイアログが出たか。 */
   conflicted = false;
-  /** 最後の確定で競合解決のダイアログに上がった地物の組（「甲×乙」。id の順に並べる）。 */
+  /** 最後の確定で競合解決のダイアログに表示された地物の組（「甲×乙」。id の順に並べる）。 */
   conflictPairs: string[] = [];
   private n = 0;
   private readonly access = {
@@ -257,7 +257,7 @@ class Session {
       (i) => `${String(i.detail)}:${i.featureIds.map(String).join(',')}`,
     );
   }
-  /** データ整合性チェック・保存の前の検査・開き直した後のデータ整合性チェックが言うこと。 */
+  /** データ整合性チェック、保存前の検査、および開き直した後のデータ整合性チェックが報告する内容。 */
   issues(): string[] {
     const list = (root: DomainRoot): string[] =>
       checkConsistency(root, CAL).inconsistencies.map((i) => `${String(i.kind)}:${String(i.detail)}:${i.featureIds.map(String).join(',')}`);

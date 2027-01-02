@@ -404,10 +404,10 @@ describe('custom palette management (FR-109 / FR-102)', () => {
   });
 });
 
-// FR-73: プロジェクト設定の［保存］1 回は、取り消しの 1 手になる命令
-// （commitProjectSettingsChange）を 1 回だけ通る。パレット（所有者の裁定で 1 手で戻せる）も、
-// プロジェクト名・時間軸の範囲などのほかの鍵も同じ 1 手に入る。店への鍵ごとの書き込みは使わない
-// （使うと取り消しの履歴に載らず、直後の Ctrl+Z がその前の別の編集を黙って戻した）。
+// FR-73: プロジェクト設定の［保存］1 回は、取り消しの 1 手になる命令（commitProjectSettingsChange）
+// を 1 回だけ通る。パレット（所有者の裁定で 1 手で戻せる）も、プロジェクト名・時間軸の
+// 範囲などのほかのキーも同じ 1 手に入る。ストアへのキーごとの書き込みは使わない（使うと取り消しの
+// 履歴に載らず、直後の Ctrl+Z がその前の別の編集を通知なく戻した）。
 describe('project settings confirm routes to ONE undoable command (1-4)', () => {
   /** A port whose per-key writes are spied and whose undoable seam is a stub. */
   function spyPort(store: StoreApi<SessionStore<TestDomain>>): {
@@ -678,7 +678,7 @@ describe('K-6「読むだけ」ではプロジェクト設定に触れない（�
 
   it('カスタムパレットの追加・変更・削除がすべて無効になる', () => {
     const store = makeStore();
-    // 既存の色が 1 つある状態にして「色の変更」「削除」も見る（空だと行が出ない）。
+    // 既存の色が 1 つある状態にして「色の変更」「削除」も確認する（空だと行が出ない）。
     store.getState().updateProjectSetting('customPalette', ['#123456']);
     render(<SettingsDialog store={portFrom(store)} canEdit={false} onClose={() => {}} />);
     expect(screen.getByTestId('settings-palette-add')).toBeDisabled();

@@ -157,7 +157,7 @@ describe('形が残る頂点の削除は、同じ地物のより新しい年の�
     expect(starts(app.root, 'A')).toEqual(['1000', '1100', '1300']);
     expect(issues(app.root)).toEqual([]);
     expect(issues(reopen(app.root))).toEqual([]);
-    // 引かれなくなった頂点の体は、より新しい年の歴史の錨にも残さない（B204）。
+    // 参照されなくなった頂点の実体は、より新しい年の歴史の錨にも残さない（B204）。
     const later = app.root.histories[0]!.series.entries.at(-1)!.anchor.snapshot;
     expect(getVertex(later.vertices, asVertexId('a2'))).toBeUndefined();
 
@@ -448,7 +448,8 @@ describe('隣の地物との関係は、確定した年とより新しい年で�
   });
 
   it('1100 年には角の頂点が、1300 年には選んだ面情報の辺の途中になり隣の角でもあるなら、1300 年の記録には残す', () => {
-    // 1300 年は a0・a1 が動いて、v が辺 a0–a1 の途中に一直線に並ぶ記録。隣 B は 1300 年から v を角として引く。
+    // 1300 年は a0・a1 が動いて、v が辺 a0–a1 の途中に一直線に並ぶ記録。隣の B は 1300 年から v を角として
+    // 参照する。
     const at1000 = verts([['a0', 0, 0], ['v', 10, 2], ['a1', 20, 0], ['a2', 20, 20], ['a3', 0, 20]]);
     const at1300 = verts([['a0', 0, 2], ['v', 10, 2], ['a1', 20, 2], ['a2', 20, 20], ['a3', 0, 20]]);
     const F = leafOf('A', ['a0', 'v', 'a1', 'a2', 'a3']);

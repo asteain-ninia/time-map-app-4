@@ -531,7 +531,7 @@ describe('上位領域と直轄領の記録を一緒に片付ける（所有者�
     });
     await app.click('save-button');
     expect(rootOf(app)).toBe(before);
-    // 州 c は残るので、編集した国自身の行は「下位領域がすべてなくなるため」と言わない。
+    // 州 c は残るので、編集した国自身の行は「下位領域がすべてなくなるため」と表示しない。
     expect(app.text('interval-save-impact-cascaded'))
       .toContain(PROPERTY_STRINGS.endHereImpactSelfWhole('国 P', '1000年から1250年まで'));
     expect(app.text('interval-save-impact-cascaded')).not.toContain('下位領域がすべてなくなる');
@@ -619,7 +619,7 @@ describe('編集した集約地物自身が、どの年にも存在しなくな�
       .toContain(PROPERTY_STRINGS.directDomainInputsLostWithOwner('国 P', '御料地', y1, PROPERTY_STRINGS.nameLabel));
   });
 
-  /** 国 K の、K の載る歴史の錨は 1000 年の 1 つだけ（900〜950 年は中身の無い歴史の錨）。州 c は 1000 年から。 */
+  /** 国 K の記録がある歴史の錨は 1000 年の 1 つだけ（900〜950 年は中身の無い歴史の錨）。州 c は 1000 年から。 */
   const soleWorld = (withDomain: boolean): DomainProject => {
     const c = leafTile('c', 20, 0, 20, 40, 'K');
     const d = leafTile('d', 0, 0, 20, 40);

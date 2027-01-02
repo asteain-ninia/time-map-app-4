@@ -4,7 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import userEvent from '@testing-library/user-event';
 import type { StoreApi } from 'zustand/vanilla';
 
-// 再び修復を求める画面を見るため、最初の修復だけでは食い違いが残るようにする。
+// 再び修復を求める画面を確認するため、最初の修復だけでは食い違いが残るようにする。
 const applyOutcomeQueue: unknown[] = [];
 vi.mock('./repair-flow', async (importActual) => {
   const actual = await importActual<typeof import('./repair-flow')>();

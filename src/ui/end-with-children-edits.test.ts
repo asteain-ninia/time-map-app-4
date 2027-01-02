@@ -1,5 +1,6 @@
-// 上位領域を下位領域ごと終わらせた記録（B730）を編集したときに、終わったままの年に地物が現れないこと、重なりと共有頂点の
-// 食い違いを黙って確定しないこと。最後に、入れ子の連合・再登場・所属の移動を混ぜた乱数の操作で、確定の後に新しい不整合が出ないこと。
+// 上位領域を下位領域ごと終了させた記録（B730）を編集したときに、終了したままの年に地物が現れないこと、重なりと
+// 共有頂点の食い違いをそのまま確定しないこと。最後に、入れ子の連合・再登場・所属の移動を混ぜたランダムな操作で、
+// 確定の後に新しい不整合が発生しないこと。
 
 import { describe, expect, it } from 'vitest';
 
@@ -48,7 +49,7 @@ const access = (root: DomainRoot) => ({
 const anchorOf = (root: DomainRoot, id: string, year: number) =>
   root.histories.find((h) => h.featureId === fid(id))!.series.entries.find((e) => e.start.year === year)!.anchor.id;
 type Edit = AnchorIntervalEditIntent extends infer I ? (I extends unknown ? Omit<I, 'featureId' | 'anchorId'> : never) : never;
-/** 存続期間の編集。確定すれば記録、しなければ理由（断りの `code` か、確定の処理の状態）。 */
+/** 存続期間の編集。確定すれば記録を返し、しなければ理由（拒否の `code` か、確定処理の状態）を返す。 */
 function edit(root: DomainRoot, id: string, year: number, intent: Edit): DomainRoot | string {
   const started = createLiveIntervalBinding(access(root)).start(
     { featureId: fid(id), anchorId: anchorOf(root, id, year), ...intent } as AnchorIntervalEditIntent);

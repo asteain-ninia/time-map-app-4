@@ -1,4 +1,4 @@
-// B148・B987: 目盛り上の頂点の移動と、計算途中の端数を保存に持ち込まないことを確かめる。
+// B148・B987: グリッド上の頂点の移動と、計算途中の端数を保存データに含めないことを確かめる。
 import { vertexAt as v } from '../../test-support/geometry-inputs';
 import { describe, expect, it } from 'vitest';
 
@@ -67,7 +67,8 @@ describe('目盛り上の吸着先へ複数の頂点を引く', () => {
 });
 
 describe('確定の前の長い辺の検査は、記録に入る体で見る（審査 2）', () => {
-  // 国（集約地物）の下の州 L の三角形 A・B・C（目盛り上の体）。A と C は外の隣 N とも共有して動かない。
+  // 国（集約地物）の下の州 L の三角形 A・B・C（グリッド上の座標）。A と C は外側の隣 N とも共有しており
+  // 動かない。
   function root(): DomainProject {
     const country = createAggregateFeature(asFeatureId('国'), ATTRS, COLOR);
     const l = createLeafFeature(asFeatureId('L'), ATTRS, COLOR, ring('L-r', ['A', 'B', 'C']), {
@@ -116,7 +117,8 @@ describe('確定の前の長い辺の検査は、記録に入る体で見る（�
       preview: createCoordinate(179.9999999, 0),
     });
     const snapshot = buildEditSnapshot(ctx(r), session);
-    // 記録に入る体を、A から見てちょうど 180 度の所に置き換えた材料（揃えると起きる形）。
+    // 記録される座標を、A から見てちょうど 180 度の位置に置き換えたテストデータ（揃えると起きる
+    // 形）。
     const forced = {
       ...snapshot,
       vertices: snapshot.vertices.map((x) => (String(x.id) === 'B' ? v('B', 179.9999999, 1) : x)),
@@ -145,7 +147,7 @@ it('B987: 周回をずらした吸着先の計算途中の端数を、伴う頂�
     preview: createCoordinate(-99.017753 + 360, 0),
     snap: { vertexId: asVertexId('t'), screenDistance: 1 },
   });
-  // 下書きの周回位置はそのまま、記録の体は同じ移動量の目盛り上の座標。
+  // 下書きの周回位置はそのままで、記録される座標は同じ移動量のグリッド上の座標になる。
   expect(session.preview.lon).toBe(-99.017753 + 360);
   const moved = new Map(buildEditSnapshot(ctx(r), session).vertices.map(x => [String(x.id), x.coordinate]));
   expect(moved.get('p')).toEqual(createCoordinate(-99.017753, 0));

@@ -53,7 +53,7 @@ function own(
   };
 }
 
-/** 画面と同じ道（提案 → 本物の束ね）で所属変更を確定し、確定後の記録を返す。 */
+/** 画面と同じ経路（提案 → 本物の束ね）で所属変更を確定し、確定後の記録を返す。 */
 function commitMove(root: DomainProject, year: number, targetId: string, decision: ParentDecision): DomainProject {
   const r = buildAffiliationProposalForTargets(featuresAt(root, year), [fid(targetId)], decision, {
     idState: createIdGeneratorState(0, 0),
@@ -91,7 +91,7 @@ function union(): DomainProject {
   ]);
 }
 
-/** その年に存在する地物（下位領域の居ない集約地物は、記録があっても存在しない。問 2）。 */
+/** その年に存在する地物（下位領域のない集約地物は、記録があっても存在しない。問 2）。 */
 function featuresAt(root: DomainProject, year: number): readonly Feature[] {
   return existingSliceAt(root.histories, Y(year), calendar).features;
 }
@@ -131,9 +131,10 @@ describe('所属変更: 空になって消えた上位領域は、下位領域�
   });
 
   it('上位領域が居ない年にただ 1 つの下位領域を最上位へ移すと、上位領域は戻る年から居ない（B271）', () => {
-    // 集約地物 P は 1100〜1500 年と 1600 年から存在し、下位領域は州 C だけ。1550 年（P のいない年）に
-    // C を最上位へ移す。P は 1600 年に下位領域を持たずに戻るので、その年からいなくなる。押す前の
-    // パネルも同じ計画で、P が 1600 年からいなくなることを表示する（carry-notice.test.tsx）。
+    // 集約地物 P は 1100〜1500 年と 1600 年から存在し、下位領域は州 C だけ。1550 年（P が存在しない
+    // 年）に C を最上位へ移す。P は 1600 年に下位領域を持たない状態になるため、その年から
+    // 存在しなくなる。実行前のパネルも同じ計画に基づいて、P が 1600 年から存在しなくなることを
+    // 表示する（carry-notice.test.tsx）。
     const c = leafTile('C', 0, 0, 10, 10, 'P');
     const root = project([
       own('P', [

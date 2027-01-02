@@ -49,7 +49,7 @@ const endAt = (root: DomainRoot, id: string, anchorYear: number, end: number | n
 const endHere = (root: DomainRoot, id: string, anchorYear: number, at: number): DomainRoot =>
   commitInterval(root, buildEndHereIntent(fid(id), anchorIdOf(root, id, anchorYear), Y(at)));
 
-/** `year` 年の画面（存在する地物の断面）: 地物ごとの「種類^効いている上位領域」。直轄領は種類の後ろに `*`。 */
+/** `year` 年の画面（存在する地物の状態）: 地物ごとの「種類^効いている上位領域」。直轄領は種類の後ろに `*`。 */
 function screenAt(root: DomainRoot, year: number): Record<string, string> {
   const features = featuresAt(root, Y(year));
   const ids = new Set(features.map((f) => f.id));
@@ -170,7 +170,7 @@ describe('連合＞国＞州で、州の開始年を後ろへ動かして国が�
     // 判定する）。
     expect(recordsOf(after, 'Q')).toEqual(['1000→ 集約']);
     expect(complaints(after)).toEqual([]);
-    // 戻すと国も戻り、延びてきた州の所を連合の直轄領から引く（重なりを聞かない）。
+    // 戻すと国も戻り、延びてきた州の部分を連合の直轄領から引く（重なりを確認しない）。
     const back = startAt(after, 'b', 1200, 1000);
     expect(allScreens(back)).toEqual(allScreens(start));
     expect(complaints(back)).toEqual([]);

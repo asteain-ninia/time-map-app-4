@@ -109,7 +109,7 @@ describe('projectStats — 実データの規模を数える（T-2 の観測）'
     const stats = projectStats(sampleProject());
     expect(stats.uniqueNameCount).toBe(3); // ???州 / デーレ共和国 / 灯台
     expect(stats.duplicateNameGroups).toEqual([{ name: '???州', count: 2 }]);
-    // 画面上で区別できない地物の数（= 一覧の行が名前しか運ばないせいで取り違える件数）。
+    // 画面上で区別できない地物の数（一覧の行に名前しか表示されないために取り違える件数）。
     expect(stats.duplicateNamedFeatureCount).toBe(2);
   });
 

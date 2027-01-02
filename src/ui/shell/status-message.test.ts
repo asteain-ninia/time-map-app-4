@@ -197,7 +197,7 @@ describe('StatusMessageStore — 止めた打鍵の理由はボタンを残す�
       tone: STATUS_TONE.Failure,
       action,
     });
-    // ボタンは同じオブジェクトなので、押し込んだ側が意味を失ったときに外せる。
+    // ボタンは同じオブジェクトなので、設定した側が不要になったときに外せる。
     store.dropAction(action);
     expect(store.get()).toEqual({ text: '「元に戻す」はいま使えません。', tone: STATUS_TONE.Failure });
   });

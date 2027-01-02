@@ -45,7 +45,7 @@ describe('B453: ToolInputBridge と useToolCameraPassthrough',()=>{
     expect(down).toHaveBeenCalledOnce();
     expect(down).toHaveBeenLastCalledWith({clientX:0,clientY:-4,button:0,ctrlKey:true});
     expect(input.pointerDown).not.toHaveBeenCalled();
-    // 中・右ボタンの種別は道具側でも判別可能。座標と capture の相手をカメラに渡す。
+    // 中・右ボタンの種別はツール側でも判別可能。座標と capture の対象をカメラに渡す。
     const capture=vi.fn();
     input.pointerDown.mockImplementation(e=>capture(e.currentTarget,e.pointerId));
     for(const button of [1,2]){

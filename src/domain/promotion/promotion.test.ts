@@ -435,7 +435,7 @@ describe('世界端ラップ整合 (R3)', () => {
       ),
     ).toBe(true);
 
-    // 下位領域と直轄領の和 = 元の P の形（継ぎ目で別の片に分かれていても、周を揃えて比べる）。
+    // 下位領域と直轄領の和 = 元の P の形（継ぎ目で別の部分に分かれていても、周を揃えて比べる）。
     expect(areasEqualWithinTolerance(areaOfP(a), originalMp)).toBe(true);
     expect(validateHierarchy(a.proposal.nextFeatures, { vertexStore: a.vertices }).ok).toBe(true);
   });

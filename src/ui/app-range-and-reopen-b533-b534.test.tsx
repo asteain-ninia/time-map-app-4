@@ -66,7 +66,7 @@ async function menu(app: AppBench, top: string, label: string): Promise<void> {
   await app.flush();
 }
 
-/** 設定の画面から時間軸の範囲を狭める（設定を保存できるのは鍵が開いているときだけ）。 */
+/** 設定画面から時間軸の範囲を狭める（設定を保存できるのはロックが解除されているときだけ）。 */
 async function narrow(app: AppBench, label: '時間軸の最小年' | '時間軸の最大年', year: number): Promise<void> {
   await menu(app, 'menu-tools', '設定');
   act(() => { fireEvent.change(screen.getByLabelText(label), { target: { value: String(year) } }); });
@@ -123,7 +123,7 @@ describe('B533: 時間軸の範囲の外にある歴史の錨', () => {
     expect(yearOf(app)).toBe(1450);
     expect(statusOf(app)).toContain(NOT_MOVED(1000, 1250, 10000));
     expect([marked(0), marked(1)]).toEqual([false, true]);
-    // 画面上部の「次の一手」には出さない（ほかの入口で年を動かしても残るため）。
+    // 画面上部の「次の一手」には出さない（ほかの操作で年を動かしても残るため）。
     expect(app.text('option-bar-next-step')).not.toContain('1000年');
 
     await clickRow(app, 1);

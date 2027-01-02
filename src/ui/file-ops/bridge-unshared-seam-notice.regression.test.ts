@@ -1,4 +1,4 @@
-// B324: 通知の口をファイルコマンド・宿主の両側へつなぐ。D&D / バックアップも同じ順で1回。
+// B324: 通知の窓口をファイルコマンド・ホストの両側へつなぐ。D&D / バックアップも同じ順で1回。
 import { expect, it, vi } from 'vitest';
 import { history, leafTile } from '../../domain/deletion/fixtures';
 import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
@@ -52,7 +52,8 @@ it.each(['menu','drop','backup'] as const)('%s: 反映のあとだけ1回、修�
   expect(reportUnsharedSeams).toHaveBeenCalledWith(1);
 });
 
-// 数えるのは時間がかかるので、宿主が予約の口（runAfterReflect）を持つときは、反映の後へ回す。
+// 数えるのは時間がかかるので、ホストが予約用のコールバック（runAfterReflect）を持つときは、反映の
+// 後に回す。
 it.each(['menu','drop','backup'] as const)('%s: 予約の口があれば、開く間は数えず、口が進めた後で1回知らせる',async route=>{
   const {host,order,reportUnsharedSeams}=setup();
   const later:{steps:Generator<void,unknown,void>;finish:(rows:never)=>void}[]=[];
@@ -65,7 +66,7 @@ it.each(['menu','drop','backup'] as const)('%s: 予約の口があれば、開�
   expect(order.map(x=>x.split(':')[0])).toEqual(['reflect','later']);
   expect(reportUnsharedSeams).not.toHaveBeenCalled();
   expect(later).toHaveLength(1);
-  // 渡された計算は、まだ 1 歩も進んでいない（最初の区切りがこれから来る）。
+  // 渡された計算は、まだ 1 ステップも進んでいない（最初の区切りがこれから来る）。
   const {steps,finish}=later[0]!;
   let step=steps.next();
   expect(step.done).toBe(false);

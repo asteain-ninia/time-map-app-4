@@ -64,7 +64,7 @@ const liesOnRing = (p: WorldCoordinate, ring: Ring, store: VertexStore): boolean
   });
 };
 
-/** その年の、ほかの面の境の途中に乗っているのに、その面が引いていない頂点。 */
+/** その年の、ほかの面の境の途中に乗っているのに、その面が参照していない頂点。 */
 function looseVertices(root: DomainRoot, year: number): string[] {
   const store = verticesAt(root, Y(year));
   const faces = featuresAt(root, Y(year)).filter((f): f is LeafFeature => f.kind === FEATURE_KIND.Leaf);
@@ -401,7 +401,8 @@ describe('東西の端が重なる普通の輪郭から重なりを取り除く�
     ] as const).map(([lon, lat], i) => [`${prefix}${String(i)}`, dy === 0 ? lon : ((lon - movedLonDeg + 540) % 360) - 180, lat + dy]);
     const old = placed(30, 'A');
     const feature = leafOf('A', old.map(([id]) => id));
-    // 掴んだ A0 は番号を持ったまま離した座標を運び、ほかの頂点は新しい番号になる（画面の確定と同じ形）。
+    // 掴んだ A0 は番号を保ったまま離した先の座標になり、ほかの頂点は新しい番号になる（画面の確定と同じ
+    // 形）。
     const moved = placed(0, 'm').map(([id, lon, lat], i) => [i === 0 ? 'A0' : id, lon, lat] as const);
     const neighbour = face('C', box(-180, -70, -170, -60));
     const kept = (lat: number) => face('B', [[0, -60], [-120, -80], [-180, lat], [120, -80]], 'south');

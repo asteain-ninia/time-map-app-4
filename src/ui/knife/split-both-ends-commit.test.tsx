@@ -72,7 +72,7 @@ function commit(knife: KnifeLine) {
   return { after: outcome.state, rawCount: preview.pieces!.length, preview: inheritedPreview(result, choice.inheritIndex).map(({side}) => shapeOf(side.area)).sort() };
 }
 
-/** `id` の面が経度 `lon` の辺で引く頂点の緯度。どの頂点も、ほかの面情報と共有していること。 */
+/** `id` の面が経度 `lon` の辺で使う頂点の緯度。どの頂点も、ほかの面情報と共有していること。 */
 function sharedLats(root: DomainRoot, id: string, lon: number): readonly number[] {
   const others = new Set(featuresAt(root, AT).filter((f) => f.id !== asFeatureId(id)).flatMap(referencedVertexIds));
   const border = referencedVertexIds(leafAt(root, id))

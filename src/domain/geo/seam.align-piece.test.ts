@@ -14,7 +14,7 @@ import { LONGITUDE_PERIOD, alignMultiPolygon, wrapLonDeg } from './index';
 
 const c = (lon: number, lat: number): WorldCoordinate => createCoordinate(lon, lat);
 
-/** 連続の経度で書いた四角を、保存される経度（代表区間へ畳んだ値）で返す。 */
+/** 連続の経度で書いた四角を、保存される経度（代表区間へ収めた値）で返す。 */
 function storedBox(west: number, south: number, east: number, north: number): GeoRing {
   return [
     c(wrapLonDeg(west), south),

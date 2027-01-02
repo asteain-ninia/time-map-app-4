@@ -31,7 +31,7 @@ function stubWidths(opts: {
   button: number;
   /** 部品ごとの幅（無ければ `slot`）。帯に出ていても「≫」の中でも同じ値を返す。 */
   slotById?: Readonly<Record<string, number>>;
-  /** 「≫」の中にあるときだけ違う幅を返す部品（帯と板で幅が変わる形を作る）。 */
+  /** 「≫」の中にあるときだけ違う幅を返す部品（バーとパネルで幅が変わる状態を再現する）。 */
   panelSlotById?: Readonly<Record<string, number>>;
   /** 部品の幅を測った回数を数える。 */
   onMeasureSlot?: () => void;
@@ -330,7 +330,8 @@ describe('OptionBar — 設定欄の畳み「≫」', () => {
   });
 
   it('帯と「≫」で幅が変わる部品でも、1 回の測定の往復は有限で止まる', () => {
-    // b は帯では 400px で入らず、「≫」の中では 10px で入るように読める。測るたびに置き場が入れ替わる。
+    // b はバーでは 400px で入らず、「≫」の中では 10px で入るものとして計測される。計測するたびに配置が
+    // 入れ替わる。
     let measured = 0;
     restoreWidths = stubWidths({
       bar: 260,
@@ -388,8 +389,8 @@ describe('OptionBar — 設定欄の畳み「≫」', () => {
   });
 
   it('全部入る幅なら「≫」は出ない', () => {
-    // 帯の内寸 560px − 「次の一手」に残す 160px ＝ 予算 400px。部品 3 個（60px ずつ）は
-    // すき間を入れても 192px なので全部入る。
+    // バーの内寸 560px − 「次の一手」に残す 160px ＝ 使える幅 400px。部品 3 個（60px ずつ）はすき
+    // 間を入れても 192px なので全部入る。
     restoreWidths = stubWidths({ bar: 560, slot: 60, button: 30 });
     const store = new OptionBarStore();
     render(<OptionBar store={store} />);

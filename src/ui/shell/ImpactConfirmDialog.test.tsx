@@ -1,4 +1,4 @@
-// 影響の確認の画面の、フォーカスのあるボタンが表示中に押せなくなったときのフォーカス。
+// 影響確認ダイアログで、フォーカスのあるボタンが表示中に押せなくなったときのフォーカスの扱い。
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 

@@ -91,7 +91,7 @@ function face(id: string, points: readonly (readonly [string, number, number])[]
   return { feature, vertices };
 }
 
-/** 四角 (w..e)×(s..n)。角の頂点の id は座標から決める（隣り合う四角は同じ角を同じ id で引く）。 */
+/** 四角 (w..e)×(s..n)。角の頂点の id は座標から決める（隣り合う四角は同じ角を同じ id で参照する）。 */
 function box(id: string, w: number, e: number, s: number, n: number, parent?: string, name = id): Face {
   const corner = (x: number, y: number): readonly [string, number, number] => [`g${String(x)}_${String(y)}`, x, y];
   return face(id, [corner(w, s), corner(e, s), corner(e, n), corner(w, n)], parent, name);
@@ -132,7 +132,7 @@ class Session {
   constructor(histories: readonly FeatureHistory[]) {
     this.root = project(histories);
   }
-  /** 競合解決のダイアログが出たら、`prefer` の地物を優先にして解く（渡さなければ、出たら失敗）。 */
+  /** 競合解決のダイアログが出たら、`prefer` の地物を優先して解決する（渡さなければ、表示されたら失敗）。 */
   private commit<P>(
     binding: {
       startProcess: (p: P) => ProcessResult<DomainRoot>;
@@ -319,7 +319,7 @@ class Session {
     }
     return out;
   }
-  /** 保存して開き直したときのデータ整合性チェックの行（修復を聞かれる形）。 */
+  /** 保存して開き直したときのデータ整合性チェックの行（修復の確認が求められる形）。 */
   reloadIssues(): string[] {
     const parsed = parseManifest(JSON.parse(JSON.stringify(serialize(this.root))) as unknown);
     if (parsed.outcome !== PARSE_OUTCOME.Ok) return [`parse:${String(parsed.outcome)}`];
@@ -756,7 +756,8 @@ describe('B368 — 経路 3〜9: アプリが出し入れする頂点（3〜7）
     ['改名した', box('P', 0, 40, 0, 40, undefined, '改名後の P')],
   ] as const) {
     it(`経路 6 上位領域が 500 年に${how}歴史の錨を持つ: 直轄領の 500 年の錨に残る角は、優先した C1 にも入り、500 年に新しい T 字ができない`, () => {
-      // S4 の審査の探針 D・D3・D4。削りは C1 の終わる 800 年で止まり、800 年からは元の形の C2 がその角を引く。
+      // S4 の審査の検証ケース D・D3・D4。削りは C1 の終わる 800 年で止まり、800 年からは元の形の C2 がその角を
+      // 参照する。
       const s = new Session([history([[0, box('P', 0, 40, 0, 40)], [500, later]])]);
       s.add(100, box('C1', 5, 15, 5, 15, 'P'));
       const c1 = s.root.histories.find((h) => h.featureId === asFeatureId('C1'))!;

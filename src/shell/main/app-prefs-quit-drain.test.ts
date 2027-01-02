@@ -88,7 +88,8 @@ vi.mock('electron', () => {
   };
 });
 vi.mock('./parent-watch', () => ({ startParentWatch: () => {}, isProcessAlive: () => true }));
-// 起動を単体テスト内で作り直すので、1プロセス1回のE2E観測口はこの検査の対象から外す。
+// 起動処理を単体テスト内で作り直すので、1プロセスにつき1回の E2E 用プローブはこのテストの対象から
+// 外す。
 vi.mock('./e2e-main-probe', () => ({ installE2eMainProbe: () => {} }));
 vi.mock('../io', async load => {
   const actual = await load<typeof import('../io')>();
@@ -229,7 +230,7 @@ it('本番の未保存確認が拒否したら閉じず、次の許可の後だ�
   await respond(sender, { requestId: request, allow: false });
   expect(h.windows).toHaveLength(1);
   expect(h.exited).toEqual([]);
-  // ここで終了用の時間上限を使うことはない。未保存確認の2回目を普通に行う。
+  // ここで終了用の時間上限を使うことはない。未保存確認の2回目を通常どおり行う。
   app.quit();
   const next = h.sent.at(-1)?.[1];
   expect(next).not.toBe(request);

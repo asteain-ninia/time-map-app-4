@@ -270,7 +270,10 @@ describe('1 本の辺に多くの隣が並ぶ面', () => {
 /** 面 1 枚と、その頂点。 */
 type Tile = ReturnType<typeof leafTile>;
 
-/** a から `kept` を全部引く計算（確定の後始末は含めない）を最後まで進める。1 区切りで組んだ面の頂点の表の最大も返す。 */
+/**
+ * a から `kept` をすべて引く計算（確定の後始末は含めない）を最後まで進める。1 区切りで作られた面の頂点テーブル数の
+ * 最大値も返す。
+ */
 function trimFrom(a: Tile, kept: readonly Tile[]): { readonly state: DomainRoot; readonly edgeSearches: number; readonly mostFaceTables: number } {
   clearLiveLookupCache();
   const root: DomainRoot = {

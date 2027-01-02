@@ -25,7 +25,7 @@ function mount(): { optionBar: OptionBarStore; status: StatusMessageStore } {
     </>
   );
   render(<Bars />);
-  // 帯の代わり: 店の文を、測られる要素へ写す（本物の帯と同じく、知らせの描画より先に入る）。
+  // 帯の代わり: ストアの文を、計測対象の要素へ写す（本物の帯と同じく、通知の描画より先に入る）。
   const copy = (): void => {
     document.querySelector('.option-bar__next-text')!.textContent = optionBar.get().nextStep ?? '';
     document.querySelector('.statusbar__result-text')!.textContent = status.get()?.text ?? '';

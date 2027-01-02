@@ -101,7 +101,8 @@ describe('一周の輪の形', () => {
     expect(add(project([]), circlingLeaf('A', crossed), crossed)).toContain('輪郭が自分自身と交わる');
     const box = boxOf('a', 0, 0, 10, 10);
     expect(add(project([]), circlingLeaf('A', box), box)).toContain('世界を一周する輪郭が、世界を一周しなくなる');
-    // 3 点の円の 1 点を動かして一周しなくすると、途中で辺が 180 度を越えるので、長い辺の文で断る。
+    // 3 点の円の 1 点を動かして一周しなくすると、途中で辺が 180 度を超えるので、長い辺の文言で
+    // 拒否する。
     const folded: Points = [['a0', 0, 60], ['a1', 120, 60], ['a2', 60, 50]];
     expect(edit(project([one(cap, CAP)]), cap, verts(folded))).toContain('経度の差が 180 度以上の辺ができる');
   });
@@ -277,7 +278,7 @@ describe('移動を断る文の、次にできること', () => {
   it('壊れ方に合うことだけを言い、「交わらない位置まで」とは言わない', () => {
     expect(message(RING_BREAK.NotCircling))
       .toBe('世界を一周する輪郭が、世界を一周しなくなるため、変更を確定しませんでした（「A」の1000年の形）。世界を一周する形のまま移動してください。');
-    // 動かしても計算できるようになるとは限らないので、移動先は言わない。
+    // 動かしても計算できるようになるとは限らないので、移動先は示さない。
     expect(message(RING_BREAK.CirclingOverlap))
       .toBe('世界を一周する輪郭を持つ面情報との重なりを計算できないため、変更を確定しませんでした（「A」の1000年の形）。');
     expect(message(RING_BREAK.CirclingDirectDomain))

@@ -284,7 +284,7 @@ describe('restoreRemovedSurveyLine — 直前に消した線を戻す（増分 8
   });
 
   it('測っている途中の始点には触らない', () => {
-    // 始点を置くのは測量の操作で覚えを捨てるので、始点を置いてから消す。
+    // 始点を置く操作は測量操作で履歴が破棄されるため、始点を置いてから消す。
     let t = clickPoint(threeLines(), P(60, 0));
     t = removeSurveyLine(t, t.lines[0]!.id);
     const back = restoreRemovedSurveyLine(t);
@@ -300,8 +300,8 @@ describe('restoreRemovedSurveyLine — 直前に消した線を戻す（増分 8
     expect(clearSurvey(base).removed).toBeNull();
   });
 
-  // 線を増減させない操作では捨てない。始点を置いた途中は
-  // Ctrl+Z が効かないので、案内どおり Esc で下書きをやめてから Ctrl+Z で戻せなければならない。
+  // 線を増減させない操作では破棄しない。始点を置いた後の途中は Ctrl+Z が効かないので、案内どおり
+  // Esc で下書きを取りやめてから Ctrl+Z で戻せなければならない。
   it('下書きの取りやめ（Esc）と測るの入り切りでは捨てない', () => {
     const drafting = removeSurveyLine(clickPoint(threeLines(), P(60, 0)), 1);
     const cancelled = cancelDraft(drafting);

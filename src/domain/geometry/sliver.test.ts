@@ -4,7 +4,10 @@ import { isSliverPolygon } from './sliver';
 
 type Point = readonly [number, number];
 
-/** 長さ 1000・幅 `width` の帯を、`angle` 度だけ回した形。`land` があれば、帯の終わりに一辺がその長さの四角を付ける。 */
+/**
+ * 長さ 1000・幅 `width` の帯を、`angle` 度だけ回転させた形。`land` があれば、帯の終わりに一辺がその長さの四角を
+ * 付ける。
+ */
 const strip = (width: number, angle: number, land?: number): readonly Point[] => {
   const turn = (angle * Math.PI) / 180;
   const flat: Point[] =

@@ -84,7 +84,8 @@ function dragFace(initial: DomainProject, year: number, from: ScreenPoint, to: S
     screenToWorld: toWorld,
     ringIdForVertex: () => asRingId('N-r'),
     vertexSelection: () => EMPTY_SELECTION,
-    // 画面では「地物移動」の道具で、選んでいる地物の面を掴んだときに真になる（`map/mount/hit-test.ts` の featureMoveAllowed）。
+    // 画面では「地物移動」ツールで、選択中の地物の面をつかんだときに真になる（`map/mount/hit-test.ts` の
+    // featureMoveAllowed）。
     featureMoveAllowed: () => true,
     anchorTime: () => time,
     startProcessFor: () => (proposal, onFinished) => onFinished(binding.startProcess(proposal)),
@@ -140,7 +141,10 @@ function heldAt(root: DomainProject, year: number, lat: number): string[] {
   }
   return [...new Set(out)].sort();
 }
-/** 年ごとに、点 (±180, 10) を引く全部の地物が 1 つの id と 1 通りの経度で引き、データ整合性チェックが空。 */
+/**
+ * 年ごとに、点 (±180, 10) を参照するすべての地物が 1 つの id と 1 通りの経度で参照し、データ整合性チェックの
+ * 結果が空であることを確認する。
+ */
 function expectOneId(root: DomainProject, years: readonly number[]): void {
   expect(checkConsistency(root, CAL).inconsistencies).toEqual([]);
   for (const year of years) {
@@ -151,7 +155,10 @@ function expectOneId(root: DomainProject, years: readonly number[]): void {
   }
 }
 
-/** 1000 年に N を経度 175.37 の縦の線で分け、西の片が N を継ぐ（新しくできた地物が b を引く）。分けるの束ね。 */
+/**
+ * 1000 年に N を経度 175.37 の縦の線で分割し、西側が N を引き継ぐ（新しくできた地物が b を参照する）。
+ * 分割処理をまとめた関数。
+ */
 function splitN(root: DomainProject): DomainProject {
   const t = timePointYear(1000);
   const target = featuresAt(root, t).find((f) => f.id === asFeatureId('N'));

@@ -87,7 +87,7 @@ describe('B457: 計算の失敗で見えなかった重なりを、追加の確�
         ]);
         if (done.status !== PROCESS_STATUS.Committed) throw new Error(JSON.stringify(done));
 
-        // 残った重なりは、検出を使わずに測る: 削った面から残した面を引いても、広さが減らない。
+        // 残った重なりは、検出を使わずに測る: 削った面から残した面を引いても、面積が減らない。
         const trimmed = shapeAt(done.state, adjust);
         const rest = difference(trimmed, shapeAt(done.state, keep));
         if (!isOk(rest)) throw new Error('引けない');

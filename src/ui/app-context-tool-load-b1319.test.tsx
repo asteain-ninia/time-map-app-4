@@ -1,4 +1,4 @@
-// 読み込み中の右クリックから編集する道具へ入らない。一覧と地図は同じ条件を使う。
+// 読み込み中の右クリックからは編集用の道具に切り替えない。一覧と地図は同じ条件を使う。
 import { cleanup, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fid, history, leafTile } from '../domain/deletion/fixtures';

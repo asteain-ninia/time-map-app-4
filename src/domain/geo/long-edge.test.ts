@@ -81,7 +81,8 @@ describe('restoreDroppedPoints', () => {
     const a = c(-170, -80);
     const b = c(170.0000001, 79.9999999);
     const ring = [a, b, c(170, 85), c(-170, 85)];
-    // 辺に 1 格子未満の所の点（外積が 1）。積が 2.7e18 まで育つので、倍精度では外積が 0 に見える。
+    // 辺から 1 格子未満の位置にある点（外積が 1）。積が 2.7e18 まで大きくなるので、倍精度では外積が
+    // 0 に見える。
     const nearly = c(-61.1999999, -28.8);
     const dx = 3400000001;
     const dy = 1599999999;
@@ -103,7 +104,7 @@ describe('restoreDroppedPoints', () => {
       [10, 10],
       [0, 10],
     ]);
-    // 3 目盛り離れれば戻さない。端から 2 目盛り以内の点も、短い辺を生き返らせないため戻さない。
+    // 3 目盛り離れれば戻さない。端から 2 目盛り以内の点も、短い辺を再び作らないため戻さない。
     expect(restoreDroppedPoints([[ring]], [c(5, 0.0000003)], { toleranceCells: 2 })[0]![0]).toBe(ring);
     expect(restoreDroppedPoints([[ring]], [c(0.0000001, 0.0000001)], { toleranceCells: 2 })[0]![0]).toBe(ring);
     // 許容値を渡さなければ従来どおり、ちょうど乗る点だけ。
@@ -137,7 +138,8 @@ describe('restoreDroppedPointsAcross', () => {
 
   it('どの結果にも無い候補だけに絞れる（B277: 片のどれかに残る元の頂点は戻さない）', () => {
     const left: GeoMultiPolygon = [[[c(0, 0), c(10, 0), c(10, 10), c(0, 10)]]];
-    // (10, 5) は左の東の辺・右の西の辺の上にあるが、右の頂点として残っている形を材料にする。
+    // (10, 5) は左の東の辺・右の西の辺の上にあるが、右の頂点として残っている形を
+    // テストデータにする。
     const rightWith = [[[c(10, 0), c(20, 0), c(20, 10), c(10, 10), c(10, 5)]]] as GeoMultiPolygon;
     const [l] = restoreDroppedPointsAcross([left, rightWith], [c(10, 5), c(5, 0.0000002)], {
       toleranceCells: 2,

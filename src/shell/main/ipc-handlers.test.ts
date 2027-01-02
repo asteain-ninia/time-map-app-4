@@ -1,5 +1,5 @@
-// 受信側（メインハンドラ）の検査。チャネル名は共有契約から参照し、
-// 保存・名前を付けて保存・読込・D&D が IPC を通じて I/O に到達することを見る。
+// 受信側（メインハンドラ）のテスト。チャネル名は共有契約から参照し、保存・名前を付けて保存・読込・
+// D&D が IPC を通じて I/O に到達することを確認する。
 
 import { unzipSync } from 'fflate';
 import { describe, expect, it, vi } from 'vitest';
@@ -74,8 +74,7 @@ function makeDeps(overrides: Partial<IpcDeps> = {}): {
   };
 
   let cur: string | undefined;
-  // 読み込み先の預け場所と、決定的な印の連番。
-  // 確定を渡さなければ保存先は移らない。
+  // 読み込み先の一時保存先と、決定的な印の連番。確定処理を行わなければ保存先は切り替わらない。
   let pending: PendingLoadEntry | undefined;
   let tokenSeq = 0;
   let loadCommitCount = 0;

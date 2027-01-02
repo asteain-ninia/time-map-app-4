@@ -75,7 +75,7 @@ function standing(root: DomainProject, year: number): string[] {
     .sort();
 }
 
-/** データ整合性チェックも保存の前の確認も何も言わず、保存して開き直しても同じ。 */
+/** データ整合性チェックも保存前の確認も何も検出せず、保存して開き直しても同じ状態になる。 */
 function expectClean(root: DomainProject): void {
   expect(checkConsistency(root, calendar).inconsistencies).toEqual([]);
   expect(checkBeforeSave(root, calendar)).toEqual([]);
@@ -144,7 +144,7 @@ describe('下位領域が居なくなった後の年にも記録の残る国を�
 
   it('App で移すと、国の 1500 年の記録を削除すると予告し、保存して開き直しても行き先は 1500 年から 1 枚の面のまま', async () => {
     const saved: ReturnType<typeof serialize>[] = [];
-    // 国の 1500 年の歴史の錨は、すぐ前と中身が同じ。移した後は 1200 年の記録と同じ中身になる。
+    // 国の 1500 年の歴史の錨は、直前と内容が同じ。移動後は 1200 年の記録と同じ内容になる。
     const start = emptiedNation([always('P', face)]);
     const twice = history('M', [1000, 1500].map((year) => ({ year, features: [aggregate('M')], vertices: [] })));
     const app = await mountApp(

@@ -299,7 +299,7 @@ function createAnchorHere(root: DomainRoot, year: number): DomainRoot {
 describe('B994: 自動の色だけと利用者が書いた属性を区別する', () => {
   it('実際に錨を作る操作で生じた明示の終了年も、写しの自動色だけなら戻る', () => {
     const base = colorFixture(false);
-    // 1500 年の錨を作る時点では州がまだ存在している。隣国とは同じ境の頂点を引用する。
+    // 1500 年の歴史の錨を作る時点では州がまだ存在している。隣国とは同じ境の頂点を参照する。
     const initial = { ...base, histories: base.histories.map((h) => h.featureId !== asFeatureId('A') ? h :
       hist('A', [{ year: 1000, features: [withColor(leafOf('A', ['a', 'e', 'h', 'd'], { parent: 'P' }), manual)],
         vertices: verts([['a', 0, 0], ['e', 10, 0], ['h', 10, 10], ['d', 0, 10]]) }])) };

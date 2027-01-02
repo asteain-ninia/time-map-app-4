@@ -190,7 +190,7 @@ describe('quietSliceTest: 後の切れ目を飛ばしてはいけない形', () 
 });
 
 describe('quietSliceTest: 飛ばしてよい切れ目は調べ直さない', () => {
-  /** hot と接する near が居て、hot を動かすと 1000 年に重なる世界で、競合を調べた年を返す。 */
+  /** hot と接する near があり、hot を動かすと 1000 年に重なる世界で、競合を調べた年を返す。 */
   function sliceYearsWith(extra: readonly FeatureHistory[]): number[] {
     const hot = hotMoved();
     const near = tileHistory('near', [{ year: 1000, x: 5, y: 0 }]);

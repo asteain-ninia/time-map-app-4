@@ -101,7 +101,7 @@ describe('問 2 の段 Q2-12a: 上位領域が末端地物の年に下位領域�
     expect(deleted.ok ? 'committed' : deleted.reason.code).toBe('deleteChangesNothing');
     const same = startInterval(root, buildChangeStartIntent(fid('B'), anchorIdOf(root, 'B', 1500), Y(2000)));
     expect(same.ok ? 'committed' : same.reason.code).toBe('startChangesNothing');
-    // 動かす歴史の錨の中身が前の年と違う（名前を変えた）なら確定し、直轄領の直した形は残る。
+    // 動かす歴史の錨の内容がより古い年と違う（名前を変えた）なら確定し、直轄領の直した形は残る。
     root = renameAt(root, 'B', 1500, 'B 改');
     const after = commitInterval(root, buildChangeStartIntent(fid('B'), anchorIdOf(root, 'B', 1500), Y(2000)));
     expect(vertexAt(after, dd, 'v-B-1', 1800)).toEqual({ lon: 21, lat: 0 });
@@ -238,7 +238,7 @@ describe('問 2 の段 Q2-12a: 上位領域が末端地物の年に下位領域�
   });
 });
 
-/** `year` 年の地物 `id` の記録が引く頂点 `vertexId` の位置（`id` の自分の系列の、その年に効く歴史の錨から）。 */
+/** `year` 年の地物 `id` の記録が参照する頂点 `vertexId` の位置（`id` 自身の系列の、その年に効く歴史の錨から）。 */
 function vertexAt(root: DomainRoot, id: FeatureId, vertexId: string, year: number): { lon: number; lat: number } | undefined {
   const own = root.histories.find((h) => h.featureId === id);
   const entry = [...(own?.series.entries ?? [])].reverse().find((e) => e.start.year <= year);

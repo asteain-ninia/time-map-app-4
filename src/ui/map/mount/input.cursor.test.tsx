@@ -34,7 +34,7 @@ describe('状態行のカーソル座標 — カメラが変わったときの�
   };
 
   beforeEach(() => {
-    // 座標の出し直しは間引かれる。時計を止めて、最後の 1 回が出るまで進める。
+    // 座標の更新は間引かれる。タイマーを止め、最後の 1 回が出るまで進める。
     vi.useFakeTimers();
     zoom = 4;
     store = createSessionStore({

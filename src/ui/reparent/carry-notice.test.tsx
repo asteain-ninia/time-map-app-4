@@ -1,4 +1,5 @@
-// 所属変更の板の「後の記録への引き継ぎ」の予告の文（B160）。年の計算は確定と同じ `planParentCarry`。
+// 所属変更のダイアログの「後の記録への引き継ぎ」の予告文（B160）。年の計算は確定と同じ
+// `planParentCarry`。
 
 import { describe, expect, it } from 'vitest';
 
@@ -17,7 +18,7 @@ import { REPARENT_STRINGS } from './strings';
 const calendar = getCalendar('gregorian');
 const y = timePointYear;
 
-/** その年に存在する地物（行き先が存在する地物なら、確定が読む地物と同じ）。 */
+/** その年に存在する地物（行き先が存在する地物なら、確定処理が参照する地物と同じ）。 */
 const existingAt = (histories: readonly FeatureHistory[], year: number): readonly Feature[] =>
   existingSliceAt(histories, y(year), calendar).features;
 
@@ -112,7 +113,7 @@ describe('reparentCarryNotice', () => {
     );
     expect(lines).toEqual([
       REPARENT_STRINGS.previewCarryLater(['3500年', '3700年'], ['leaf-P']),
-      // Q は 3700 年の記録で D の下に居る（元の所属 N と違う）ので止まる。範囲が違うので名前で言い分ける（B469）。
+      // Q は 3700 年の記録で D の下にある（元の所属 N と違う）ので止まる。範囲が違うので名前で書き分ける（B469）。
       REPARENT_STRINGS.previewCarryLater(['3500年'], ['leaf-Q']),
       REPARENT_STRINGS.previewCarryStops(['3700年'], ['leaf-Q']),
     ]);

@@ -244,15 +244,15 @@ function expectedFuture(old: RawEntry[], active: RawEntry, future: RawEntry, op:
     return { category: 'vertex-carry', physical: physicalOf(future.feature, id => id === a
       ? createCoordinate(p.lon + 0.01, p.lat + 0.01) : coordinateOf(future, id)) };
   }
-  // README (B150): 同じ辺が同じ座標にある錨へ入れる。端が動いた錨には入れない。
-  // 辺は頂点 id ではなく座標で探す。別の年に別々に動かして同じ座標に着いた角は id が違うが、
-  // 製品は頂点の付け替えの記録をたどってその辺へも引き継ぐ。両端の座標が順序を問わず一致する連続2点が
-  // 無い錨には期待を作らないので、そこへ製品が入れたら content として落ちる。同じ座標の組が
-  // 複数の輪（や同じ輪の複数箇所）にある場合は、その全部へ中点を入れた姿を期待する。
-  // 既知の割り切り: 期待の計算は製品の関数を呼ばない指定のため、照合器は付け替えの記録を
-  // たどらず座標一致だけを見る。したがって、付け替えでたどれない座標一致の辺へ製品が誤って
-  // 中点を入れても edge-carry-coordinate として許容してしまう（逆に、たどれる辺へ入れ忘れても
-  // 下のとおり missing-carry にはしない）。
+  // README (B150): 同じ辺が同じ座標にある錨へ入れる。端が動いた錨には入れない。辺は頂点 id ではなく
+  // 座標で探す。別の年に別々に動かして同じ座標になった角は id が違うが、製品は頂点の付け替え
+  // 記録をたどってその辺へも引き継ぐ。両端の座標が順序を問わず一致する連続 2 点が無い錨には期待値を
+  // 作らないため、そこへ製品が中点を入れたら content の不一致として失敗する。同じ座標の組が複数の輪
+  // （や同じ輪の複数箇所）にある場合は、そのすべてに中点を入れた結果を期待する。既知の割り切り:
+  // 期待値の計算では製品の関数を呼ばない方針のため、照合処理は付け替え記録をたどらず座標一致だけを
+  // 見る。したがって、付け替えでたどれない座標一致の辺へ製品が誤って中点を入れても
+  // edge-carry-coordinate として許容してしまう（逆に、たどれる辺へ入れ忘れても下のとおり
+  // missing-carry にはしない）。
   if (op.kind === 'insert') {
     const midpoint = createCoordinate((p.lon + q.lon) / 2, (p.lat + q.lat) / 2);
     let inserted = false;
@@ -391,13 +391,12 @@ function inspect(before: DomainRoot, after: DomainRoot, old: RawEntry[], op: Op,
   if (structural && op.kind !== 'deleteFeature') for (const e of old.filter(e => selected.has(e.owner))) {
     const n = afterByStart.get(JSON.stringify([e.owner, e.start]));
     if (op.kind === 'group' || op.kind === 'detach') {
-      // A new membership can split an old interval, but cannot change a leaf's
-      // name, coordinates, rings or colors. At earlier starts even membership
-      // itself is protected (FR-55).
-      // どの年にも存在しなくなった上位領域は記録ごと消え、それを指す所属は全部の記録から
-      // 外される（apply-affiliation-proposal / vanished-references）。消えた錨（または所属だけ
-      // 外れて残った錨）が、操作前に在って操作後の全部の記録のどこにも居ない上位領域を指して
-      // いた場合に限り、その後片付けとして認める。開始年が操作年より古い錨もこの範囲では認める。
+      // A new membership can split an old interval, but cannot change a leaf's name, coordinates,
+      // rings or colors. At earlier starts even membership itself is protected (FR-55). どの年にも
+      // 存在しなくなった上位領域は記録ごと消え、それを指す所属はすべての記録から外される
+      // （apply-affiliation-proposal / vanished-references）。消えた錨（または所属だけ外れて残った
+      // 錨）が、操作前にあり操作後のどの記録にも存在しない上位領域を指していた場合に限り、その
+      // 後片付けとして認める。開始年が操作年より古い錨もこの範囲では認める。
       const parentId = e.feature.parentId;
       const parentVanished = parentId !== undefined &&
         old.some(x => x.owner === parentId) && !updated.some(x => x.owner === parentId);
@@ -420,13 +419,12 @@ function inspect(before: DomainRoot, after: DomainRoot, old: RawEntry[], op: Op,
           : same(e.physical, inherited.physical));
         const covers = inherited !== undefined &&
           Math.min(inherited.end ?? Infinity, newNext) >= Math.min(e.end ?? Infinity, oldNext);
-        // 開始年が操作年以降の錨もこの分岐に入る。所属外しで上位領域が全部の記録から
-        // 消えると、操作年に始まる錨の所属も外されて吸収されることがあるため
-        // （FC_SEED_OFFSET=+7 種17316: 1035年の所属外しで1035年の錨が吸収された）。
-        // 引き継いだ錨が覆うのは操作年までの区間でよいが、その先も消えた錨の区間の
-        // 終わり（entryEnd。終わりが無ければ無限）まで、操作年の錨以降の錨が途切れず
-        // 覆うことを条件にする。操作年に錨が在るだけでは、その先で地物が消える形を
-        // 排除できないため。
+        // 開始年が操作年以降の錨もこの分岐に入る。所属解除で上位領域がすべての記録から消えると、
+        // 操作年に始まる錨の所属も外されて吸収されることがあるため（FC_SEED_OFFSET=+7 シード17316:
+        // 1035年の所属解除で1035年の錨が吸収された）。引き継いだ錨が覆うのは操作年までの
+        // 区間でよいが、その先も消えた錨の区間の終わり（entryEnd。終わりが無ければ無限）まで、
+        // 操作年の錨以降の錨が途切れず覆うことを条件にする。操作年に錨があるだけでは、その先で
+        // 地物が消えるケースを排除できないため。
         const inheritedEnd = inherited === undefined ? -Infinity : Math.min(inherited.end ?? Infinity, newNext);
         const entryEnd = Math.min(e.end ?? Infinity, oldNext);
         let coveredUntil = inheritedEnd;
@@ -768,7 +766,8 @@ it('照合器は、所属変更で消えた、別の所属を書いた錨を見�
   const old = rawEntries(before);
   expect(inspect(before, after, old, op, 100).filter(d => !allowed.has(d.category))).toEqual([]);
   expect(rawEntries(after).filter(e => e.owner === 'A').map(e => e.start)).toEqual([1000, 1100, 1200]);
-  // 1200 年の錨だけを消す。所属の外の中身は 1100 年の錨と同じだが、所属は利用者が書いた違いである。
+  // 1200 年の錨だけを消す。所属以外の内容は 1100 年の錨と同じだが、所属は利用者が設定した
+  // 違いである。
   const lost: DomainRoot = { ...after, histories: after.histories.map(h => h.featureId !== 'A' ? h : {
     ...h, series: { entries: h.series.entries.filter(e => e.start.year !== 1200) },
   }) };

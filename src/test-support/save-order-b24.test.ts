@@ -22,7 +22,7 @@ function setup() {
   const disk = new Map<string, Uint8Array>();
   const open = new Map<number, { path: string; data: Uint8Array }>();
   let serial = 0;
-  /** 圧縮を始めた保存ごとの、続きを許す関数。1 回の保存はエントリの数（2）だけ圧縮する。 */
+  /** 圧縮を開始した各保存の処理を再開する関数。1 回の保存はエントリの数（2）だけ圧縮する。 */
   const held: (() => void)[] = [];
   let entries = 0;
   let gate: Promise<void> = Promise.resolve();

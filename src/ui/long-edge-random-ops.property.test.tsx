@@ -86,7 +86,7 @@ interface Step {
   readonly outcome: string;
 }
 
-/** 操作を 1 つ選んで当てる。行き先は窓の中に限る。当てるものが無ければ null。 */
+/** 操作を 1 つ選んで適用する。移動先は窓の中に限る。対象が無ければ null。 */
 function step(rig: EditRig, random: () => number, center: number): Step | null {
   const inWindow = (lon: number): number => center + fold(lon - center);
   const year = YEARS[Math.floor(random() * YEARS.length)]!;
@@ -140,13 +140,13 @@ function step(rig: EditRig, random: () => number, center: number): Step | null {
 
 interface SnapStep extends Step {
   readonly year: number;
-  /** 掴んだ頂点のある地物・輪の添字・輪の中の添字。確定した後に、その場所の頂点（吸着先）を引く。 */
+  /** 掴んだ頂点のある地物、輪の添字、輪の中の添字。確定した後に、その位置の頂点（吸着先）を取得する。 */
   readonly owner: string;
   readonly ringIndex: number;
   readonly slot: number;
 }
 
-/** 頂点を 1 つ選び、別の地物の頂点のすぐ横で離す（吸着）。当てるものが無ければ null。 */
+/** 頂点を 1 つ選び、別の地物の頂点のすぐ近くで離して吸着させる。対象が無ければ null。 */
 function snapStep(rig: EditRig, random: () => number, center: number): SnapStep | null {
   const inWindow = (lon: number): number => center + fold(lon - center);
   const year = YEARS[Math.floor(random() * YEARS.length)]!;
@@ -199,7 +199,7 @@ describe('でたらめな操作の列で、確定した形に経度の差が 180
         }
       }
     }
-    // 空回りしていないこと: 確定も、長い辺の断りも、十分な回数起きている。
+    // 空回りしていないこと: 確定も、長い辺による拒否も、十分な回数起きている。
     expect(tally.committed).toBeGreaterThan(300);
     expect(tally.rejectedLongEdge).toBeGreaterThan(10);
     expect(tally.refusedAtRelease).toBeGreaterThan(5);

@@ -172,9 +172,9 @@ describe('選択 heal の対称性: displayControl change → owner unresolvable
   });
 });
 
-// 本番の結線: 本物のサイドバーを通す。持ち主は地図のクリックがつかむ相手を決めるのと
-// 同じ `resolveDisplayFor(...).owners` から引く。`ownerLookup` を渡し忘れると、頂点だけの
-// 選択が全部 Unknown になる。
+// 本番の結線: 本物のサイドバーを通す。持ち主は地図のクリック対象を決めるのと同じ
+// `resolveDisplayFor(...).owners` から引く。`ownerLookup` を渡し忘れると、頂点だけの選択が全部
+// Unknown になる。
 
 describe('S4b 本番結線: PropertyPanelHost の ownerLookup (FR-81 貫通)', () => {
   function renderProductionPanel(opts: {
@@ -257,9 +257,9 @@ describe('S4b 本番結線: PropertyPanelHost の ownerLookup (FR-81 貫通)', (
   });
 });
 
-// 選択の見直しは displayControl の変更だけでなく、表示の解決の入力 (root, time, control) の
-// どれが変わる経路でも走る。存在だけを見る見直しでは残る選択も、入れ替え後のルートで
-// 見直す。共有頂点は別の持ち主経由で描けるなら保ち、`vertexOwner` を書き換える。
+// 選択の見直しは displayControl の変更だけでなく、表示の解決の入力 (root, time, control) のどれが
+// 変わる経路でも実行される。存在だけを見る見直しでは残る選択も、入れ替え後のルートで見直す。
+// 共有頂点は別の持ち主経由で描けるなら保ち、`vertexOwner` を書き換える。
 
 const TEST_COLOR = createColorInfo(true, '#123456', '#654321', '#0f0f0f');
 

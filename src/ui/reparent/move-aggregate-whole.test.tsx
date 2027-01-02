@@ -95,7 +95,7 @@ const START: DomainProject = project([
 
 let seq = 0;
 
-/** 選んだ地物を、そのまま提案から確定まで通す。断られたらその文を返す。 */
+/** 選択した地物を、そのまま提案から確定まで処理する。却下されたらその文面を返す。 */
 function tryMove(
   root: DomainProject,
   ids: readonly string[],
@@ -149,7 +149,10 @@ function reopen(root: DomainProject): DomainProject {
 const idNamed = (root: DomainProject, name: string, year: number): string =>
   String(featuresAt(root, Y(year)).find((f) => f.attributes.name === name)!.id);
 
-/** その年の木（「名前→上位領域の名前」。集約地物は名前の後ろに＊、直轄領の印のあるものは（直））。 */
+/**
+ * その年の階層構造（「名前→上位領域の名前」の形式。集約地物は名前の後ろに＊、直轄領の印があるものは
+ * （直）を付ける）。
+ */
 function tree(root: DomainProject, year: number): string[] {
   const feats = featuresAt(root, Y(year));
   const nameOf = (f: Feature): string =>
@@ -336,7 +339,7 @@ describe('後の年に行き先が国の下へ入る記録があるとき', () =
     );
   });
 
-  /** 2000 年に E が、A の州 X の下へ入る。A の歴史の錨は 0 年の 1 本のまま（孫の出入りでは割れない）。 */
+  /** 2000 年に E が、A の州 X の下へ入る。A の歴史の錨は 0 年の 1 本のまま（孫の出入りでは分割されない）。 */
   const grandchild = (from: DomainProject): DomainRoot =>
     move(move(from, ['W'], parentExisting(fid('X')), 0), ['E'], parentExisting(fid('X')), 2000);
 

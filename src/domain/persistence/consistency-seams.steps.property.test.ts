@@ -39,7 +39,7 @@ it('区切りながら進めた答えは、1 度に回した答えと件数・�
     const stepped = stepThrough(detectUnsharedSeamSteps(histories, times, CAL));
     expect(stepped.value, `種 ${String(seed)}`).toEqual(atOnce);
 
-    // 2 本を交互に進めても、互いの答えを変えない（途中の表を共有していない）。
+    // 2 本を交互に進めても、互いの結果を変えない（途中の表を共有していない）。
     const first = detectUnsharedSeamSteps(histories, times, CAL);
     const second = detectUnsharedSeamSteps(histories, times, CAL);
     let a = first.next();

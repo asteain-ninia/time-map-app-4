@@ -1,5 +1,5 @@
-// B1158: 年を移してから地物や歴史の錨を選ぶ入口は、移す前に、選んだ後の姿で右サイドバーの入力を
-// 失うかを確かめる。年だけなら失わない移動（同じ年の別の月）でも、先に年を動かさない。
+// B1158: 年を移してから地物や歴史の錨を選ぶ操作は、移す前に、選択後の状態で右サイドバーの入力が
+// 失われるかを確認する。年だけなら失わない移動（同じ年の別の月）でも、先に年を動かさない。
 import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 

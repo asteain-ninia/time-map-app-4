@@ -111,7 +111,8 @@ function dispatch(registry: CommandRegistry, id: CommandId): void {
 }
 
 describe('HB-8 / HB-9 — the ツール / ヘルプ commands are registered (no longer 未登録==無効)', () => {
-  // 「地物を検索」（ToolsSearch）は地物一覧の絞り込み欄へ焦点を入れるだけなので、登録するのは App.tsx である（E-6）。
+  // 「地物を検索」（ToolsSearch）は地物一覧の絞り込み欄にフォーカスを移すだけなので、登録するのは App.tsx である
+  // （E-6）。
   it('registers a runnable handler for every one of the four ids', () => {
     const store = makeStore();
     const registry = new CommandRegistry();
@@ -555,7 +556,8 @@ describe('BUG #8 — diagnostics count is reactive, not a frozen mount snapshot'
   });
 });
 
-// 記録時刻は固定の並びで出す。`toLocaleString()` は OS の地域・暦の設定で変わり、診断を環境をまたいで突き合わせられない。
+// 記録時刻は固定の書式で出力する。`toLocaleString()` は OS の地域・暦の設定で変わり、診断を環境をまたいで
+// 比較できない。
 describe('D3 — 診断情報のログ欄はロガーを購読する / 時刻はロケールに依らない', () => {
   /** 実時刻を固定したロガー（記録時刻の表示を文字で確かめられるようにする）。 */
   function fixedLogger(): DiagnosticLogger {
@@ -599,6 +601,6 @@ describe('D3 — 診断情報のログ欄はロガーを購読する / 時刻は
   });
 });
 
-// 古い検索結果は残らない（E-6）。一覧の行は
-// 打鍵のたびに **いまの母集団** から組み直されるので、「一度作った結果が古びる」
-// という状態そのものが存在しない（`SidebarContent.test.tsx` の一覧フィルタが固定）。
+// 古い検索結果は残らない（E-6）。一覧の行はキー入力のたびに **いまの母集団** から組み直されるので、
+// 「一度作った結果が古びる」という状態そのものが存在しない（`SidebarContent.test.tsx` の一覧
+// フィルタで固定している）。

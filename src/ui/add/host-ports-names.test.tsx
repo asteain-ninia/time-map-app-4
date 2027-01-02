@@ -27,7 +27,7 @@ beforeEach(() => {
   // 名前の計算と溶け替えは performance.now() で時間を測るので、タイマーと同じ時計にする。
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date', 'performance'] });
   ctx = new FakeContext2D();
-  // 名前の絵の下地は作れない環境にして、地図のキャンバスに描いた字を見る。
+  // 名前の描画用下地を作れない環境にし、地図のキャンバスに描かれた文字を確認する。
   let first = true;
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(() => {
     const own = first ? ctx : null;

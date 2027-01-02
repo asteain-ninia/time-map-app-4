@@ -193,7 +193,7 @@ describe('liveHitTestAt', () => {
     });
   });
 
-  // 保存値 [179,-179] は描画では [179,181] に直る。本体も同じ形で調べないと、描かれた所で
+  // 保存値 [179,-179] は描画では [179,181] に補正される。本体も同じ形で調べないと、描かれた位置で
   // 外れ、画面中央で誤って当たる。
   describe('antimeridian-straddling line (seam unwrap parity with the renderer)', () => {
     const seamCamera = { centerLon: 180, centerLat: 0, zoom: 10 } as const;
@@ -221,8 +221,8 @@ describe('liveHitTestAt', () => {
         [-179, 0],
       ]);
       const root = withAdded(project([]), ln, 1000);
-      // 経度175は描かれた区間 [179,181] から約40px 離れている。直さない形 [179,-179] では
-      // この点が区間の上に乗って誤って当たる。
+      // 経度175は描かれた区間 [179,181] から約40px 離れている。補正していない形 [179,-179] ではこの
+      // 点が区間の上に乗って誤って当たる。
       const away = { lon: 175, lat: 0 };
       const hit = liveHitTestAt(
         { root, time, toScreen: seamToScreen, point: seamToScreen(away) },
@@ -279,7 +279,7 @@ describe('liveHitTestAt', () => {
 
     it('a click on a hidden child VERTEX does NOT select the vertex (falls to the aggregate body)', () => {
       const { root, aggId } = aggregateHierarchy();
-      // 子Aの角 (4,4) のすぐ内側。描かれていれば頂点が勝つ位置だが、子は省略されているので
+      // 子Aの角 (4,4) のすぐ内側。描かれていれば頂点が優先される位置だが、子は省略されているので
       // 集約地物の本体に当たる。
       const corner = { lon: 3.9, lat: 3.9 };
       const hit = liveHitTestAt(
@@ -402,7 +402,8 @@ describe('liveHitTestAt', () => {
     });
 
     // 途中の集約地物を選んでいるときも同じ。深さ0・1では塗って描かれるので押しても上位領域へ
-    // 移らず、深さ2では枠線だけになり当たらない（B128、設計案 §2.2 案A）。深さ2は下の検査で見る。
+    // 移らず、深さ2では枠線だけになり当たらない（B128、設計案 §2.2 案A）。深さ2は下のテストで
+    // 確認する。
     it.each([0, 1])('必ず描く: 深さ %i で途中の集約地物を選び、その中を押しても選んだまま', (depth) => {
       const { root, maliId } = threeLevel();
       const inSen = { lon: 2, lat: 2 };
@@ -441,8 +442,8 @@ describe('liveHitTestAt', () => {
   });
 
   // 深さ0で描かれるのは集約形状なので、`drawnAreaAt` は隠れた子でなく集約地物を返す。開けば子を返す。
-  // これはクリック選択・結合・所属変更の決まりである。葉の道具は `leafAtPoint` と FR-113 の表示判定で
-  // 集約の中の葉も直接狙い、強調は同じ `leafShapeAt` から描く。
+  // これはクリック選択・結合・所属変更の決まりである。末端地物を扱うツールは `leafAtPoint` と FR-113
+  // の表示判定で集約地物の中の末端地物も直接対象にし、強調は同じ `leafShapeAt` から描く。
   describe('drawnAreaAt — 描画されている地物を返す (displayControl に従う, 単一真実源)', () => {
     function aggregateHierarchy(): {
       root: DomainRoot;
@@ -477,7 +478,7 @@ describe('liveHitTestAt', () => {
         { root, time, displayControl: aggregatedControl },
         inChildA,
       );
-      // 道具の対象を決める leafAtPoint はここで下位領域を返すが、描かれた面の決まりは返さない。
+      // 道具の対象を決める leafAtPoint はここで下位領域を返すが、描かれた面の判定は返さない。
       expect(fid).toBe(aggId);
     });
 
@@ -569,8 +570,8 @@ describe('liveHitTestAt', () => {
     });
 
     it('grabs a deep zoom-out replica AREA BODY at +720° (turns are span-derived, not fixed ±1)', () => {
-      // 表示範囲が2周を超えるまで縮小し、+2周の複製を調べる（±1周固定だと取りこぼす）。
-      // 幅160°は、複製の中心が角から離れ、かつ各辺が180°以下で短い側に読み替えられないため。
+      // 表示範囲が2周を超えるまで縮小し、+2周の複製を調べる（±1周固定だと取りこぼす）。幅160°は、
+      // 複製の中心が角から離れ、かつ各辺が180°以下で短い側の辺として解釈されないようにするため。
       const big = bigSquareLeaf('f-big', 'vbig', 0, -80, 160);
       const root = withAdded(project([]), big, 1000);
       const wideCamera: Camera = { centerLon: 820, centerLat: 0, zoom: 0.2 };
@@ -587,7 +588,7 @@ describe('liveHitTestAt', () => {
       if (hit.kind === HIT_KIND.FeatureBody) expect(hit.featureId).toBe(big.feature.id);
     });
 
-    // 2つ目の多角形・0でない周回で当たる形にする。多角形の走査が先頭で止まっても、周回の走査が
+    // 2つ目の多角形・0でない周回で当たるようにする。多角形の走査が先頭で止まっても、周回の走査が
     // 元の位置で止まっても外れる。
     it('grabs the SECOND polygon of a multi-polygon aggregate shown only as a +360° replica', () => {
       const childA = squareLeaf('f-mpa', 'vmpa', 0, 0);
@@ -620,8 +621,8 @@ describe('liveHitTestAt', () => {
     });
   });
 
-  // 縮小し切ると描く周回は数万になる。全複製を調べるとポインター操作が止まるため、カーソルに
-  // 届く複製だけに絞る。描かれた複製はそのまま当たる。
+  // 縮小し切ると描く周回は数万になる。全複製を調べるとポインター操作が止まるため、カーソルの
+  // 判定範囲に入る複製だけに絞る。描かれた複製はそのまま当たる。
   describe('extreme zoom-out hit-test is bounded (bughunt2 tail-latency clamp)', () => {
     it('probes only a handful of replicas yet still grabs the on-screen one', () => {
       const p = pointShape('f-zp', 'vzp', 0, 0);
@@ -649,14 +650,14 @@ describe('liveHitTestAt', () => {
 
       expect(hit.kind).toBe(HIT_KIND.Vertex);
       if (hit.kind === HIT_KIND.Vertex) expect(hit.featureId).toBe(p.feature.id);
-      // 調べる数は周回の数でなくカーソルの窓で決まる。点は頂点と本体の2回調べるので、全周回を
-      // 調べると約2×周回数になる。その10分の1未満であることを見る。
+      // 調べる数は周回の数でなくカーソルの判定範囲で決まる。点は頂点と本体の2回調べるので、全周回を
+      // 調べると約2×周回数になる。その10分の1未満であることを確認する。
       expect(projections).toBeLessThan(drawnTurns.length / 10);
     });
 
     it('still returns EMPTY when no replica lands under the cursor (no false hit from the clamp)', () => {
-      // 同じ縮小で、複製のどれからも離れた緯度を押す。絞り込みが当たりを作り出さず、全周回を
-      // 調べもしないことを見る。
+      // 同じ縮小で、複製のどれからも離れた緯度を押す。絞り込みが誤った当たり判定を出さず、全周回を
+      // 調べもしないことを確認する。
       const p = pointShape('f-zp2', 'vzp2', 0, 0);
       const root = withAdded(project([]), p, 1000);
       const tinyCamera: Camera = { centerLon: 3_600_000, centerLat: 0, zoom: 5e-5 };
@@ -680,8 +681,8 @@ describe('liveHitTestAt', () => {
     });
   });
 
-  // 解決できない頂点を含む線は描かれない。残った端点・区間だけ調べると、見えない線が選べて
-  // しまう。3頂点の線の真ん中を落として確かめる。
+  // 解決できない頂点を含む線は描かれない。残った端点・区間だけ調べると、見えない線が選べてしまう。3
+  // 頂点の線の中央の頂点を欠けさせて確かめる。
   describe('partially-resolvable line (renderer/hit-test all-or-nothing parity)', () => {
     function dropVertex(root: DomainRoot, vid: ReturnType<typeof asVertexId>): DomainRoot {
       return {
@@ -750,8 +751,8 @@ describe('liveHitTestAt', () => {
     });
   });
 
-  // 頂点が1つだけの線は描かれない。その頂点を候補に入れると、見えない線が選べてしまう。
-  // 描画と共通の `isDrawableLineVertexCount`（2以上）で、本体も頂点も出さない。
+  // 頂点が1つだけの線は描かれない。その頂点を候補に入れると、見えない線が選べてしまう。描画と共通の
+  // `isDrawableLineVertexCount`（2以上）で、本体も頂点も候補に出さない。
   describe('degenerate 1-vertex line (renderer/hit-test minimum-vertex parity)', () => {
     function soloLineRoot(): DomainRoot {
       const ln = lineShape('f-solo', 'vsolo', [[2, 2]]);
@@ -772,7 +773,7 @@ describe('liveHitTestAt', () => {
 });
 
 describe('multiPolygonLonSpan memoization (bughunt3 #medium)', () => {
-  // 形の配列の参照をキーに経度範囲を覚える（製品側 `live-hit-test.ts` の `lonSpanCache`）。
+  // 形の配列の参照をキーに経度範囲をキャッシュする（製品側 `live-hit-test.ts` の `lonSpanCache`）。
   // 同じ参照では同じ結果を返し、新しい参照では計算し直すので、古い範囲を返さない。
   it('caches the span per shape reference without serving a stale value', () => {
     const shape: GeoMultiPolygon = [
@@ -883,8 +884,8 @@ describe('liveHitTestAt — active-feature edge-midpoint handles (FR-87)', () =>
   });
 });
 
-// 集約で省略された選択中の葉も、自分の頂点ハンドルは描かれる（`computeHandles`）。頂点も辺中点
-// （FR-87）と同じくその位置で掴めるようにし、選択していない省略された葉は掴めない。
+// 集約で省略された選択中の末端地物も、自身の頂点ハンドルは描かれる（`computeHandles`）。頂点も
+// 辺中点（FR-87）と同じくその位置で掴めるようにし、選択していない省略された末端地物は掴めない。
 describe('liveHitTestAt — aggregation-omitted ACTIVE leaf vertex handles (active-leaf-handles-draw-hit)', () => {
   const time = timePointYear(1000);
   const aggregatedControl = {
@@ -1133,7 +1134,7 @@ describe('verticesInRectangle (FR-80 rubber-band)', () => {
   });
 
   // 矩形も描かれた複製の経度で比べる。保存された経度だけと比べると、+360°複製を囲んでも何も
-  // 選ばれない。矩形の角は複製の連続経度（約360–364）で来る。
+  // 選ばれない。矩形の角は複製の連続経度（約360–364）で渡される。
   describe('±360° wrap-replica is rubber-band selectable (rectangle/click wrap parity)', () => {
     const wrapCamera: Camera = { centerLon: 360, centerLat: 2, zoom: 10 };
     const wrapViewport: Viewport = viewport;
@@ -1344,8 +1345,8 @@ describe('liveHitTestAt — FR-113 display filter (hidden features are click-thr
     if (hit.kind === HIT_KIND.FeatureBody) expect(hit.featureId).toBe(a.feature.id);
   });
 
-  // B7／設計書 §D.6 規則1・3: 選択中の地物と親までの道筋は必ず描く。当たり判定が表示条件だけ
-  // 読むと、見えているのに掴めず親が選ばれる。
+  // B7／設計書 §D.6 規則1・3: 選択中の地物と親までの経路は必ず描く。当たり判定が表示条件だけを
+  // 見ると、見えているのに掴めず親が選ばれる。
   it('必ず描く: 隠れていても「選んでいる」地物は本体を掴める（手直し B7 / §D.6）', () => {
     const a = squareLeaf('f-a', 'va', 0, 0);
     const root = withAdded(project([]), a, 1000);
@@ -1366,7 +1367,7 @@ describe('liveHitTestAt — FR-113 display filter (hidden features are click-thr
   });
 
   it('必ず描く: 選んでいるのが別の地物なら、隠れているものは掴めないまま', () => {
-    // 必ず描く集合は選択から導くので、別のものを選んでいるあいだは隠れたままである。
+    // 必ず描く集合は選択から決まるので、別のものを選んでいるあいだは隠れたままである。
     const a = squareLeaf('f-a', 'va', 0, 0);
     const b = squareLeaf('f-b', 'vb', 20, 20);
     let root = withAdded(project([]), a, 1000);
@@ -1381,7 +1382,7 @@ describe('liveHitTestAt — FR-113 display filter (hidden features are click-thr
   });
 
   it('F2: a hidden ACTIVE feature exposes NO grabbable handles (activeHandles gated)', () => {
-    // 省略された選択中の葉のハンドルは調べる（FR-87）が、表示条件で隠れた選択中の地物は
+    // 省略された選択中の末端地物のハンドルは調べる（FR-87）が、表示条件で隠れた選択中の地物は
     // ハンドルを出さない。
     const a = squareLeaf('f-a', 'va', 0, 0);
     const root = withAdded(project([]), a, 1000);
@@ -1479,9 +1480,9 @@ describe('liveHitTestAt — B128: 選んでいる地物の上位領域は押し�
     expect(bodyAt(root, depth(1), a, IN_B)).toBe(b);
   });
 
-  // 重ね順を誤ると、深さ 1 で下位領域を選んだとき、必ず描く道筋の上位領域が選んだ面の上に
-  // 重なり、選んだ面を押し直すと上位領域が選ばれる。当たり判定は描画と同じ重ね順
-  // （設計書 §D.6 の規則 3）で判定する。
+  // 重ね順を誤ると、深さ 1 で下位領域を選んだとき、必ず描く経路にある上位領域が選んだ面の上に
+  // 重なり、選んだ面を押し直すと上位領域が選ばれる。当たり判定は描画と同じ重ね順（設計書 §D.6 の
+  // 規則 3）で判定する。
   it('深さ 1・A を選んでいる・A そのものを押す → A のまま', () => {
     const { root, a } = twoLevel();
     expect(bodyAt(root, depth(1), a, IN_A)).toBe(a);
@@ -1529,10 +1530,10 @@ describe('liveHitTestAt — B128: 選んでいる地物の上位領域は押し�
     expect(bodyAt(root, depth(0), s1, IN_B)).toBe(fed);
   });
 
-  // 全体の深さ 2 で、王国（または S1）に「この地物の上下だけ見る」を深さ 0 で当てると、
-  // 連邦は上下だけ見るの深さ 0 で集約の形として描かれ、共和国は全体の深さ 2 で開いている。
-  // 共和国を（一覧から）選んで S2 を押すとき、描かれている連邦を道筋として上へ積むと、
-  // 連邦の塗りが S1・S2 を覆って連邦が選ばれる。今の深さで描かれている上位領域は上へ積まない。
+  // 全体の深さ 2 で、王国（または S1）に「この地物の上下だけ見る」を深さ 0 で適用すると、連邦は
+  // 上下だけ見るの深さ 0 で集約の形として描かれ、共和国は全体の深さ 2 で開いている。共和国を
+  // （一覧から）選んで S2 を押すとき、描かれている連邦を経路として上に重ねると、連邦の塗りが S1・S2
+  // を覆って連邦が選ばれる。今の深さで描かれている上位領域は上に重ねない。
   for (const emphasize of [false, true]) {
     for (const origin of ['nor', 's1'] as const) {
       it(`全体の深さ 2・${origin} に上下だけ見る深さ 0（強調 ${String(emphasize)}）・共和国を選んで S2 を押す → 連邦ではない`, () => {
@@ -1552,9 +1553,9 @@ describe('liveHitTestAt — B128: 選んでいる地物の上位領域は押し�
   }
 
   // 深さ・「この地物の上下だけ見る」・選択状態を総当たりにして、規則を 2 つの式で確認する: (1) 選択時の
-  // ヒット判定は、非選択時のヒット判定か、選んでいる地物そのものだけ。選んでいる地物そのものになるのは、
-  // 深さで畳まれていて塗って描いている（B7）とき。(2) ヒット判定の結果は、描画リストで押した
-  // 位置にある **塗った** 面のうちいちばん上のもの（枠線だけは当たらない）。
+  // ヒット判定の結果は、非選択時のヒット判定と同じか、選んでいる地物そのものだけになる。選んでいる
+  // 地物そのものになるのは、深さで畳まれており、塗りつぶして描画している（B7）とき。(2) ヒット判定の
+  // 結果は、描画リストで押した位置にある **塗った** 面のうちいちばん上のもの（枠線だけは当たらない）。
   it('総当たり: 選んでいても当たりは規則どおりで、描く列のいちばん上の塗った面と一致する', () => {
     const { root, fed, rep, nor, s1, s2 } = threeLevel();
     const ids = [fed, rep, nor, s1, s2];
@@ -1637,9 +1638,10 @@ describe('liveHitTestAt — B128: 選んでいる地物の上位領域は押し�
   });
 });
 
-// A6: ハンドルは鍵が開いて掴める道具を構えたときだけ描く（`mount/render.ts` の `editHandles`）。
-// 当たり判定が同じ条件を見ないと、見えていない頂点・辺中点が返り、Escape の階段も1段増える。
-// `handlesDrawn: false` では本体だけ返す。何も返さないのではない（裁定 N-4）。
+// A6: ハンドルはロックが解除され、掴めるツールを選択しているときだけ描く（`mount/render.ts` の
+// `editHandles`）。当たり判定でも同じ条件を確認しないと、見えていない頂点や辺中点が返り、Escape の
+// 解除段階も 1 段増える。`handlesDrawn: false` の場合は本体だけを返し、何も返さないわけではない
+// （裁定 N-4）。
 
 describe('liveHitTestAt — handlesDrawn（A6: 描かれていないハンドルは掴めない）', () => {
   const time = timePointYear(1000);

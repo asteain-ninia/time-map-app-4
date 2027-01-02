@@ -84,7 +84,7 @@ describe('自動配色の往復（G-15）— 覚えは下書きと同じ場所�
     fireEvent.change(fillPicker(), { target: { value: '#123456' } });
     fireEvent.change(fillOpacity(), { target: { value: '0.3' } });
 
-    // 選択を外す・居ない年へ動く →［残す］で戻る、と同じ: 欄だけが外れて付き直る。
+    // 選択を外す・存在しない年へ移動する →［残す］で戻る、と同じ: 欄だけが外れて再び付く。
     act(() => api!.setMounted(false));
     act(() => api!.setMounted(true));
 

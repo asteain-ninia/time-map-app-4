@@ -414,7 +414,7 @@ describe('上書き保存の前に行き先を見せる（設計書 §H.6 / 開�
         }),
       },
     );
-    // 保存完了時刻だけを固定し、同じミリ秒に 2 回保存しても検査が落ちないようにする。
+    // 保存完了時刻だけを固定し、同じミリ秒に 2 回保存しても検査が失敗しないようにする。
     const manualSavedAt = 1_000;
     const autoSavedAt = 2_000;
     const clock = vi.spyOn(Date, 'now').mockReturnValue(manualSavedAt);

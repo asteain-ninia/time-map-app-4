@@ -23,7 +23,7 @@ const land = (id: string, corners: Corners) => hist(id, [{
   vertices: verts(Object.entries(corners).map(([v, [lon, lat]]) => [v, lon, lat])),
 }]);
 
-/** 道具で `T` に線を引いて［分断線を確定］を押す。返すのは、いまの道具を読む関数。 */
+/** ツールで `T` に線を引いて［分断線を確定］を押す。現在のツール状態を読む関数を返す。 */
 function cutWithTool(root: ReturnType<typeof project>, line: readonly LonLat[], { closed = true } = {}) {
   const { ids, reusableVertex, cutRefusal, resolveFeature, resolveStore, startProcess } =
     createKnifeBootstrap(() => root, () => Y(1000), createSharedIdMint(() => root), () => true);

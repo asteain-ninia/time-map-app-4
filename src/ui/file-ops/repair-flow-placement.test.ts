@@ -125,14 +125,14 @@ describe('置き場の行で解けた行には、続けてその行の直し方�
   it('(a) 同じ年の 2 か所: 既定のまま当てると、州は国の下位領域のまま開け、修復の後の検査は何も言わない', () => {
     const project = sameYearTwoPlaces();
     const { rows, result } = applyDefaults(project, checkConsistency(project, CAL));
-    // 重複の行の既定は「最上位に変更」だが、置き場の行で揃えると解けるので当てない。
+    // 重複の行の既定値は「最上位に変更」だが、置き場の行で揃えると解消されるため適用しない。
     expect(rows[1]!.options[0]!.id).toBe(REPAIR_OPTION.DetachToTopLevel);
     if (result.outcome !== REPAIR_OUTCOME.Applied) throw new Error(JSON.stringify(result.outcome));
     expect(checkConsistency(result.project, CAL).inconsistencies).toEqual([]);
     expect(detectRecordsOutsideOwnSeries(result.project.histories)).toEqual([]);
     expect(parentAt(result.project, 'c', 120)).toBe('P');
     expect(parentAt(result.project, 'c', 200)).toBe('P');
-    // 同じ年の記録は下位領域の歴史の錨の側を残し、国の歴史の錨の中の 1 件を捨てる。
+    // 同じ年の記録は下位領域の歴史の錨の側を残し、国の歴史の錨の中の 1 件を破棄する。
     expect(result.discardedRecords).toBe(1);
     expect(result.kept).toEqual([]);
   });
@@ -181,7 +181,8 @@ describe('置き場の行で解けた行には、続けてその行の直し方�
     expect(kindsOf(report)).toEqual([PLACEMENT, 'tree-topology:dangling-parent', DUPLICATE, 'tree-topology:dangling-parent']);
     const { result } = applyDefaults(project, report);
     if (result.outcome !== REPAIR_OUTCOME.Applied) throw new Error(JSON.stringify(result.outcome));
-    // c の重複は解けたので当てず（c は P の下位領域のまま）、d の行には選んだ直し方が当たる。
+    // c の重複は解消されたため適用せず（c は P の下位領域のまま）、d の行には選んだ修復方法が
+    // 適用される。
     expect(parentAt(result.project, 'c', 120)).toBe('P');
     expect(parentAt(result.project, 'd', 120)).toBeUndefined();
     expect(checkConsistency(result.project, CAL).inconsistencies).toEqual([]);
@@ -193,7 +194,7 @@ function spans(project: DomainProject, id: string): (number | null)[][] {
   return featurePresence(project.histories, fid(id), CAL).map((i) => [i.start.year, i.end?.year ?? null]);
 }
 
-/** 開く流れ（開くときの揃え → 検査 → 修復のダイアログの行 → 選んだ直し方を当てる）。 */
+/** 開く処理の流れ（開くときの揃え → 検査 → 修復ダイアログの行 → 選んだ修復方法の適用）。 */
 function openWith(raw: DomainProject, choose: (rows: readonly RepairRow[]) => RepairChoices) {
   const project = autoRepairOnLoad(raw, CAL).project;
   const report = checkConsistency(project, CAL);
@@ -268,7 +269,7 @@ describe('揃っていないファイルを開く流れで、記録を黙って�
     expect(spans(result.project, 'b')).toEqual([[0, null]]);
     expect(parentAt(result.project, 'a', 50)).toBeUndefined();
     expect(parentAt(result.project, 'b', 50)).toBeUndefined();
-    // 同じ年の食い違う記録は、b の自分の系列の側を残し、P の錨の中の写しを捨てる。
+    // 同じ年の食い違う記録は、b の自分の系列の側を残し、P の錨の中の写しを破棄する。
     expect(effectiveStateAt(result.project, timePointYear(50), CAL).features.find((f) => f.id === fid('b'))?.attributes.name).toBe(
       b.feature.attributes.name,
     );

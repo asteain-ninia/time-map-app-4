@@ -19,7 +19,10 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-/** a（エー）は 1000 年から、1200 年にも記録がある。g（ジー）は 1100〜1400 年だけ居る。p（ピー）は c を下位領域に持つ。 */
+/**
+ * a（エー）は 1000 年から、1200 年にも記録がある。g（ジー）は 1100〜1400 年だけ存在する。p（ピー）は c を下位領域に
+ * 持つ。
+ */
 function world(): DomainProject {
   const a = leafTile('a', 0, 0, 10, 10);
   const g = leafTile('g', 40, 30, 10, 10);

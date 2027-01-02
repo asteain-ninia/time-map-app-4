@@ -255,7 +255,7 @@ describe('やり直しで選択が動いたとき、道具の確認が先に 1 �
   });
 });
 
-/** 「エー」の角に吸着させた面が、角の動く 2000 年に自分と交わって断られる所まで進める。 */
+/** 「エー」の角に吸着させた面が、角の動く 2000 年に自己交差して拒否されるところまで進める。 */
 async function toRejected(): Promise<AppBench> {
   const a = leafTile('a', 0, 0, 20, 20);
   const moved = a.vertices.map((v, i) => (i === 2 ? { ...v, coordinate: createCoordinate(20, 60) } : v));

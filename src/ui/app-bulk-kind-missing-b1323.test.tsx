@@ -91,8 +91,8 @@ describe('B1323 一括設定の対象が全件無くなった場合', () => {
     expect(featureByIdAt(state.domain,state.currentTime,id)?.kindLabel).toBe('失われない種別');
   });
   it('中間確認の後に全対象が消えた場合の再開口は元の対象を保持する', () => {
-    // 実Appで唯一の編集中地物を消すUndoは上の対照の通り止まる。
-    // 確認の非同期結果と全対象消失が重なることを、確定口を代入して分けて検査する。
+    // 実際の App で唯一の編集中の地物を消す Undo は、上の対照の通り止まる。確認の非同期結果と
+    // 全対象の消失が重なる状況は、確定口を差し替えて個別に検査する。
     const original = world();
     const store = createSessionStore<DomainRoot>({ initialDomain: original });
     store.getState().setCurrentTime(timePointYear(1150), TIME_CHANGE_SOURCE.NumericJump);

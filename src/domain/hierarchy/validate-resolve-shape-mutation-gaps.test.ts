@@ -86,7 +86,8 @@ describe('validate-mutation-gaps: 手組みの森の控えの作り方', () => {
     const forest: Forest = { ...source, childrenOf };
     const memo = createAggregateShapeMemo();
     expect(checkAggregateShapes(forest, store, memo)).toEqual([]);
-    // 親子が一対多に揃っていない森は従来の平らな控えを使う。木の控えは残らない。
+    // 親子が一対多になっていない複数の木構造では、従来の平坦なキャッシュを使う。木構造の
+    // キャッシュは残らない。
     expect(memo.nodes.size).toBe(0);
   });
 

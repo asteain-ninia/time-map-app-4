@@ -102,7 +102,7 @@ describe('B1330 表示中の頂点数と上限の案内',()=>{
     await waitFor(()=>expect(capNotice(app)).toContain(`上限（${cap}）`));
     await zoomCentre(app);
     await waitFor(()=>expect(observation.frame()?.zoom).toBeGreaterThanOrEqual(12));
-    // 画面外6点は選択のまま。実描画器へ渡る5個の頂点ハンドルを確かめる。
+    // 画面外の 6 点は選択状態のままにする。実際の描画処理へ渡される 5 個の頂点ハンドルを確認する。
     expect(app.store.getState().selection.vertexIds.size).toBe(6);
     expect(observation.frame()?.centre).toBe(0);
     expect(lons(observation.handles().filter(h=>h.ring!==undefined))).toEqual(WEST);

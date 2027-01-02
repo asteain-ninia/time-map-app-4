@@ -226,7 +226,8 @@ describe('読み込む ZIP の項目の名前', () => {
   });
 });
 
-// GPT-5.6 Sol レビュー #2 — 展開後「合計」サイズ上限(個別には通る複数エントリの合算 OOM 封鎖)。
+// GPT-5.6 Sol レビュー #2 — 展開後「合計」サイズ上限（個別には通る複数エントリの合算による OOM を
+// 防ぐ）。
 describe('readTmap total-size cap (Sol review #2)', () => {
   it('rejects when the SUMMED expanded size exceeds the total cap', () => {
     // 本アプリが書き込まない余計なエントリも合計に数える（読み飛ばすエントリでも展開コストが

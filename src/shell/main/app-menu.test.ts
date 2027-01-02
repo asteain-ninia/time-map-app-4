@@ -61,7 +61,7 @@ describe('applicationMenuTemplate', () => {
     for (const platform of ['win32', 'linux', 'darwin'] as const) {
       const roles = (applicationMenuTemplate(platform) ?? []).map((e) => String(e.role));
       for (const bad of forbidden) expect(roles, platform).not.toContain(bad);
-      // ホワイトリストの外は一切許さない（将来の追加で穴が開かないよう固定）.
+      // ホワイトリストの外は一切許さない（将来の追加で抜け穴ができないよう固定）。
       for (const role of roles) {
         expect(ALLOWED_MENU_ROLES as readonly string[], platform).toContain(role);
       }

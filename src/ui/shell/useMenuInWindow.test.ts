@@ -1,4 +1,5 @@
-// 右クリックメニューの置き場所の計算。実機で窓の中に収まることは `e2e/inc8e-visual-unity.spec.ts` が見る。
+// 右クリックメニューの表示位置の計算。実機でウィンドウ内に収まることは `e2e/inc8e-visual-unity.spec.ts` で
+// 確認する。
 
 import { describe, expect, it } from 'vitest';
 

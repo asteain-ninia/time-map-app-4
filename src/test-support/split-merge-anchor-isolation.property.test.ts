@@ -1,6 +1,6 @@
-// 第50キュー: 分割・結合・競合解決でも、編集していない錨を守る。
-// FR-55/95: 同じ境への一直線の中間頂点だけは前の錨にも入る。
-// 原則2/11/7: 本人の後年の記録、共有境、明示した削る相手を分けて照合する。
+// 第50キュー: 分割・結合・競合解決でも、編集していない錨を守る。FR-55/95: 同じ境界への一直線の
+// 中間頂点だけは前の錨にも入る。原則2/11/7: 対象地物のより新しい年の記録、共有する境界、明示した
+// 削除対象を分けて照合する。
 import { fcSeed } from '../test-setup';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
@@ -601,9 +601,9 @@ function insideAdjustedRange(h: FeatureHistory, i: number, adjusted: ReadonlyMap
   return adjusted.get(h.featureId)?.some(r => start < (r.until ?? Infinity) && r.from < end) ?? false;
 }
 /**
- * 分かれた錨の中身が、元の錨と頂点の番号の違いだけで同じか。
- * 座標・輪（番号と種類と頂点の並び）・名前・種別・色・所属は、載っている地物全部で同じでなければならない。
- * 頂点が増えるなど、番号の違いだけでは説明できない形は通さない。
+ * 分割された錨の内容が、頂点の番号以外は元の錨と同じかどうかを判定する。座標・輪（番号と種類と頂点の
+ * 並び）・名前・種別・色・所属は、含まれる全地物で同じでなければならない。頂点が増えるなど、番号の
+ * 違いだけでは説明できない変更は許可しない。
  */
 function sameExceptVertexIds(old: Entry, next: Entry): boolean {
   const beforeFeatures = old.anchor.snapshot.features;
@@ -637,8 +637,8 @@ function unselectedLater(before: Root, after: Root, year: number, mergeTargets: 
         return;
       }
       // 主体でない地物の錨は、共有頂点の番号を保つために途中の年で分かれることがある（二次錨）。
-      // その場合は、元の期間を分かれた錨の列が隙間なく覆い、最後の終わりが元の終わりと一致し、
-      // 分かれた全部の錨の中身が頂点の番号の違いだけで元の錨と同じことを見る。
+      // その場合は、元の期間を分割後の錨が隙間なく覆い、最後の終了年が元の終了年と一致し、
+      // 分割後のすべての錨の内容が頂点の番号以外は元の錨と同じであることを確認する。
       const oldEnd = effectiveEnd(h, i);
       let coveredUntil = e.start.year;
       let pieces = 0;
@@ -660,8 +660,8 @@ function unselectedLater(before: Root, after: Root, year: number, mergeTargets: 
         coveredUntil = effectiveEnd(next!, k);
         if (coveredUntil >= oldEnd) break;
       }
-      // 分かれた場合は最初の錨も含め、全部の錨が頂点の番号の違いだけで同じでなければならない
-      // （分かれていない錨に許す中間頂点の追加は、分かれた錨では認めない）。
+      // 分割された場合は最初の錨も含め、すべての錨が頂点の番号以外は同じでなければならない
+      // （分割されていない錨に許す中間頂点の追加は、分割された錨では認めない）。
       if (pieces > 1 && !sameExceptVertexIds(e, n)) {
         failures.push({ owner: h.featureId, start: e.start.year, kind: 'content' });
       }
@@ -770,9 +770,8 @@ describe('実際の分割・結合を前後する年に行う列', () => {
 
 it('年の重ならない地物が同じ両端の id で引く辺にも、共有する境の頂点は入る', () => {
   // 1000 年の A と、A の終了後に結合してできた地物が、南側の同じ辺を持つ。最後の 1500 年の分割の切り口が A にも
-  // 入る。
-  // 操作列はリテラルで固定する（元は種 61002 で 64 本引いた 64 本目）。種から引く形だと
-  // FC_SEED_OFFSET で別の列に差し替わり、この場面への到達確認にならない。
+  // 入る。操作列はリテラルで固定する（元はシード 61002 で 64 件生成したうちの 64 件目）。シードから生成する
+  // 形だと FC_SEED_OFFSET で別の操作列に差し替わり、この場面に到達するかの確認にならない。
   const steps: Step[] = [
     { kind: 'merge', year: 1500, pick: 9, other: 11, horizontal: false, fraction: 0.25, policy: 'other' },
     { kind: 'split', year: 1200, pick: 15, other: 10, horizontal: true, fraction: 0.75, policy: 'other' },

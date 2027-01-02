@@ -21,7 +21,7 @@ import type { MountDomainRoot, MountTransients } from './shared';
 
 const META = { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 };
 
-/** 検査を通る最小の PNG の頭。`extra` で長さを変えて、復号の偽物が見分けられるようにする。 */
+/** 検証を通る最小の PNG ヘッダ。`extra` で長さを変えて、デコードの偽実装を区別できるようにする。 */
 function pngBytes(extra: number): Uint8Array {
   const b = new Uint8Array(24 + extra);
   b.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a], 0);
@@ -97,7 +97,8 @@ describe('B180: 地図の組み立て（createMountRender）が、設定で選�
     await flush();
     expect(lastDrawnSize()).toBe(committedBytes.length);
 
-    // 選ぶ → 地図に出る（置き場の合図だけで描き直す。店もバイトの置き場も動かしていない）。
+    // 選択すると地図に表示される（置き場の通知だけで再描画する。ストアもバイトの置き場も
+    // 変更していない）。
     staging.stage({ source: 'assets/basemap.img', meta: META, bytes: firstPick }, staging.begin());
     await flush();
     expect(lastDrawnSize()).toBe(firstPick.length);

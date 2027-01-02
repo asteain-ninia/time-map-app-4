@@ -80,7 +80,8 @@ describe('切っていない記録でも、画面の読み手は地図と同じ�
     });
     render(<Sidebar {...sidebar} />);
     const panel = screen.getByTestId('sidebar-panel-properties');
-    // 存在する年（1400 年）: 「続く」の行は読み取った年。終了年が無いので「終わります」とは言わない。
+    // 存在する年（1400 年）: 「続く」の行は読み取った年。終了年が無いので「終わります」とは
+    // 表示しない。
     expect(within(panel).getByTestId('existence-value')).toHaveTextContent('1000年 → 1500年');
     expect(within(panel).getByTestId('existence-value')).not.toHaveTextContent(PROPERTY_STRINGS.existenceOpenEnd);
     // 存在しない年（1600 年）: 選んだまま、存在しない理由と年を言う。
@@ -177,7 +178,8 @@ describe('切っていない記録でも、画面の読み手は地図と同じ�
     expect(endAtAnchorRefusal(root, U, u1700, calendar)).toBe('absent');
     // 最初の錨（現れたばかり）は、何も残らない。
     expect(endAtAnchorRefusal(root, U, root.histories[0]!.series.entries[0]!, calendar)).toBe('endNotAfterStart');
-    // 下位領域が続く記録の 1700 年の錨は、その錨を削除して 1 つ古い錨を終わらせるので断らない。
+    // 下位領域が続く記録の 1700 年の錨は、その錨を削除して 1 つ古い歴史の錨を終了させるので
+    // 拒否しない。
     const whole = projectOf(
       chain(null).histories.map((h) => (h.featureId === U ? { featureId: U, series: { entries: [...h.series.entries, u1700] } } : h)),
     );
@@ -242,7 +244,8 @@ describe('形が成り立たなくなって消える地物が再び現れる年�
   });
 
   it('後の歴史の錨の年に上位領域が 1 枚の面なら、上位領域が再び現れる年を言う', () => {
-    // B は 1000〜1150 年と 1300 年〜に集約地物で、間は 1 枚の面。D の 1200 年の錨の年に D は居ないので、1300 年から再び現れる。
+    // B は 1000〜1150 年と 1300 年〜に集約地物で、間は 1 枚の面。D の 1200 年の錨の年に D は存在しないので、1300
+    // 年から再び現れる。
     const root = world([1000, 1300], 1150, true);
     expect(featuresAt(root, y(1250)).some((f) => f.id === fid('D'))).toBe(false);
     expect(featuresAt(root, y(1300)).some((f) => f.id === fid('D'))).toBe(true);
@@ -259,7 +262,7 @@ describe('形が成り立たなくなって消える地物が再び現れる年�
 });
 
 // 形をなくした年の記録（地物の載っていない歴史の錨）の後は、右サイドバーの見出しと「続く」の行・時間軸の存在の帯・
-// 地図が同じ答えを出す。歴史の錨が年を含むことと地物が載っていることを、読む箇所ごとに違う基準で解釈しない
+// 地図が同じ結果を表示する。歴史の錨が年を含むことと地物が載っていることを、読む箇所ごとに違う基準で解釈しない
 // （教訓 §5.114）。
 describe('形を無くした年の記録（地物の載っていない歴史の錨）でも、読み手は地図と同じ年を答える', () => {
   const a = leafTile('a', 0, 0, 10, 10);

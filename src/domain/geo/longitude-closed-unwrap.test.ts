@@ -224,10 +224,10 @@ describe('unwrapClosedLonSequence extreme-longitude fallback', () => {
     expect(unwrapClosedLonSequence(ringBelow)).toEqual(referenceClosed(ringBelow));
   });
 
-  // 2^31 の直前・値そのもの・直後の倍精度値（2 のべき乗なので左右で間隔が違う）。
-  // いずれも保存座標の範囲外。幅の差が 1e-6 度の近くにある輪では、累積差による速い探索と、
-  // 大きい値そのものの差を測る総当たりで、丸めにより選ぶ始点が変わりうる。
-  // その差を利用し、単に結果が一致する輪では見張れなかった切り替えの位置を確かめる。
+  // 2^31 の直前・値そのもの・直後の倍精度値（2 のべき乗なので左右で間隔が違う）。いずれも保存座標の
+  // 範囲外。幅の差が 1e-6 度の近くにある輪では、累積差による速い探索と、大きい値そのものの差を測る
+  // 総当たりで、丸めにより選ぶ始点が変わりうる。その差を利用し、単に結果が一致する輪では
+  // 検出できなかった切り替えの位置を確かめる。
   it.each([
     { offset: -(2 ** -22), exhaustive: false },
     { offset: 0, exhaustive: false },
@@ -243,8 +243,8 @@ describe('unwrapClosedLonSequence extreme-longitude fallback', () => {
     ];
     for (const { ring, fast } of cases) {
       const exact = referenceClosed(ring);
-      // 速い探索を選べば小さい周に置かれ、総当たりは巨大な経度に置かれる。
-      // 両方が偶然同じ答えになる材料へ変わっていないことも確かめる。
+      // 速い探索を選べば小さい周に置かれ、総当たりでは巨大な経度に置かれる。両方が偶然同じ
+      // 結果になるテストデータへ変わっていないことも確かめる。
       expect(exact).not.toEqual(fast);
       expect(unwrapClosedLonSequence(ring)).toEqual(exhaustive ? exact : fast);
     }

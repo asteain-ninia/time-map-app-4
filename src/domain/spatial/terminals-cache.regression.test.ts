@@ -125,7 +125,7 @@ describe('extractTerminalShapes incremental cache (bug-hunt 3 regression)', () =
     const cache = createTerminalShapeCache();
     const first = read(a.feature, a.vertices, cache);
 
-    // 開き直した記録と同じく、地物も頂点も別の物にする。名前だけ違う記録でも形は同じ。
+    // 開き直した記録と同じく、地物も頂点も別のオブジェクトにする。名前だけ違う記録でも形は同じ。
     const copy = leafTile('A', 0, 0, 10, 10);
     const renamed = createLeafFeature(copy.feature.id, createBasicAttributes('改名', 0, 100), COLOR, copy.feature.shape);
     expect(read(copy.feature, copy.vertices, cache)).toBe(first);

@@ -30,7 +30,7 @@ export const B191_PARENT: FeatureId = asFeatureId('P');
 export const B191_CHILD: FeatureId = asFeatureId('C');
 export const B191_NEIGHBOUR: FeatureId = asFeatureId('D');
 
-/** 上位領域 P の名前（画面が名前の無い地物と見分けるよう、id と違う名前にする）。 */
+/** 上位領域 P の名前（画面上で名前の無い地物と区別できるよう、id と異なる名前にする）。 */
 export const B191_PARENT_NAME = '上位の国';
 
 /** P が存在しない年（[1500, 1600) の中）。 */

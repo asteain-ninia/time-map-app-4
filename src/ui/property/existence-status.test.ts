@@ -262,9 +262,9 @@ describe('「続く」の行 — 穴のある存在期間（B3）', () => {
   });
 });
 
-// 錨を消す前の画面で必ず「1 つ前の記録の姿が続く」と表示すると、最初の錨を消した
-// ときに間違う（次の錨の年まで存在しなくなる）。削除後の系列（実際の deleteAnchor）
-// から表示を切り替える。
+// 歴史の錨を消す前の画面で必ず「1 つ前の記録の姿が続く」と表示すると、最初の歴史の錨を消したときに
+// 誤った表示になる（次の歴史の錨の年まで存在しなくなる）。削除後の結果（実際の deleteAnchor）から
+// 表示を切り替える。
 describe('anchorDeleteOutcomeAcross（錨を消した後、消した錨の年にこの地物がどうなるか）', () => {
   const outcome = (entries: ReturnType<typeof entry>[], deleteIndex: number) => {
     const before: AnchorSeries = { entries };
@@ -332,7 +332,7 @@ describe('anchorDeleteOutcomeAcross（錨を消した後、消した錨の年に
     const lines = view.groups.find((g) => g.testId === 'gone')?.lines ?? [];
     expect(lines).not.toContain(PROPERTY_STRINGS.anchorDeleteLineFallback('この年'));
     expect(lines.join('\n')).toContain('2000年から始まり');
-    // 結果が分からないときは、続くとも消えるとも言わない（既定の文へ落とさない。GPT の審査 1）。
+    // 結果が分からないときは、続くとも消えるとも表示しない（既定の文言は使わない。GPT の審査 1）。
     expect(anchorDeleteImpactView(timePointYear(0)).groups[0]!.lines).not.toContain(
       PROPERTY_STRINGS.anchorDeleteLineFallback('この年'),
     );
@@ -410,7 +410,8 @@ describe('anchorDeleteOutcomeAcross は、削除の前後の存在する年を�
   });
 
   it('前から存在しない年の、形を無くした記録（地物の載っていない歴史の錨）を消しても、存在する年は変わらないと言う', () => {
-    // 0〜100 年に存在し、200 年と 300 年は形を無くした記録。300 年の錨を消しても、どの年も変わらない。
+    // 0〜100 年に存在し、200 年と 300 年は形状を持たない記録。300 年の歴史の錨を消しても、どの年も
+    // 変わらない。
     const empty = (start: number) => ({ anchor: anchorOf(`e-${String(start)}`, [], []), start: year(start), end: null, secondary: false });
     const { result, lines } = outcomeIn(worldOf({ entries: [entry(0, 100), empty(200), empty(300)] }), 'a', 2);
     expect(result).toEqual({ kind: 'unchanged', cause: null });

@@ -34,7 +34,7 @@ interface Section {
 }
 const { sections } = JSON.parse(readSourceText('manual/site/operations.json')) as { sections: Section[] };
 
-/** 練習用のファイル（チェコ・スロバキア・ハンガリー。1900 年から続く）の代わり。形は押しやすい四角。 */
+/** 練習用ファイル（チェコ・スロバキア・ハンガリー、1900 年から続く）の代わり。形状は押しやすい四角形。 */
 function practice(): DomainProject {
   const tile = (id: string, name: string, west: number, south: number) => {
     const t = leafTile(id, west, south, 40, 40);
@@ -54,7 +54,7 @@ const JUMP = RAIL_STRINGS.jumpFieldTitle;
 const yearField = (): HTMLElement => screen.getByLabelText(RAIL_STRINGS.jumpFieldYearLabel(JUMP));
 
 type Point = readonly [number, number];
-/** 1 つの節を上から順に読む人。`read` で次の手順へ進み、手順の文に無い名前は押せない。 */
+/** 1 つの節を上から順に読み進める。`read` で次の手順へ進み、手順の文に無い名前は押せない。 */
 async function reader(id: string, year = 1950) {
   const section = sections.find((s) => s.id === id)!;
   const app = await mountApp(latestStore, practice());

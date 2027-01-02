@@ -364,7 +364,8 @@ describe('2 回目からの質問で答えた組が加わって、初めて全�
   it('最初の質問の組だけでは存在を切らず、2 回目の組で存在しなくなる。答えの並ぶ順番で結果が変わらず、1 行ずつ削るのと同じ結果になる', () => {
     const root = rootOf(...KEPT, history('x', [[1500, X_COVERED]]));
     const answers = rows.map(({ resolution }) => resolution);
-    // 最初の質問（K1・K2）にだけ答えると、X は K3 の上の所だけが残り、K3 との重なりを聞かれる。
+    // 最初の質問（K1・K2）にだけ答えると、X は K3 の上の部分だけが残り、K3 との重なりの確認が
+    // 求められる。
     const asked = process(root, answers.slice(0, 2));
     expect(asked.status).toBe(PROCESS_STATUS.ConflictsPending);
     if (asked.status !== PROCESS_STATUS.ConflictsPending) return;

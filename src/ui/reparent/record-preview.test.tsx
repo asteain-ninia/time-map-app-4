@@ -90,7 +90,7 @@ describe('B466: 確定前後の記録の同一性と文',()=>{
       {year:0,end:3200,features:[child.feature],vertices:child.vertices},
       {year:3200,end:3400,features:[detached.feature],vertices:detached.vertices},
     ]);
-    // 記録の区間がつながっていても、後半に下位領域が居なければ集約地物の実在は短くなる。
+    // 記録の区間がつながっていても、後半に下位領域がいなければ集約地物の存在する期間は短くなる。
     expect(affiliationRecordChanges(root([oldParent,children]),root([newParent,moved]),calendar)?.map(c=>[c.kind,c.owner,c.at.year])).toContainEqual(['changed',fid('parent'),0]);
   });
   it('名前だけ変わる記録は新設・除去・別の内容変更と混同しない',()=>{

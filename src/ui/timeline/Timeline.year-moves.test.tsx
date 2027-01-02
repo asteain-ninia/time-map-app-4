@@ -274,7 +274,7 @@ describe('B620・B621 — 年送りのボタンの押し方', () => {
     const bench = setup();
     fireEvent.click(forward(), { detail: 0 });
     expect(bench.now()).toBe('1001年');
-    // Enter を押し続けると、click が続けて来る。離せば止まり、繰り返しの時計は残らない。
+    // Enter を押し続けると、click が続けて発生する。離せば止まり、繰り返しのタイマーは残らない。
     fireEvent.click(forward(), { detail: 0 });
     fireEvent.click(forward(), { detail: 0 });
     act(() => { vi.advanceTimersByTime(3000); });

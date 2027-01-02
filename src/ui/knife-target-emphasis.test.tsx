@@ -219,7 +219,7 @@ describe('W3-A ナイフ対象取得 — 集約表示でもクリック位置の
     const clickOnChild = { lon: 25, lat: 25 };
     expect(ports.featureAtPoint(clickOnChild)).toBe(childId);
     // drawnAreaAt が丸め先の親 id を返すと、leafShapeAt(親) = 直轄領 [0,10]² を
-    // 強調することになり、クリックした場所と別の場所が光る。
+    // 強調することになり、クリックした場所と別の場所が強調表示される。
     expect(ports.featureAtPoint(clickOnChild)).not.toBe(parentId);
     expect(contains(ports.resolveLeafShape(childId), clickOnChild)).toBe(true);
     expect(contains(ports.resolveLeafShape(parentId), clickOnChild)).toBe(false);
@@ -278,7 +278,7 @@ describe('W3-A ナイフ対象取得 — 集約表示でもクリック位置の
     const picked = ports.featureAtPoint(overlap);
     expect(picked).toBe(drawn);
     expect(picked).toBe(childId);
-    // 強調はクリック点を内包し、親の直轄領だけをクリックすれば親が勝つ (非重なり側は不変)。
+    // 強調はクリック点を内包し、親の直轄領だけをクリックすれば親が選ばれる (非重なり側は不変)。
     expect(contains(ports.resolveLeafShape(picked!), overlap)).toBe(true);
     expect(ports.featureAtPoint({ lon: 1, lat: 1 })).toBe(parentId);
   });
@@ -555,7 +555,7 @@ describe('W3-A fix-forward: 取得済みターゲットは時刻 / FR-113 の変
   });
 });
 
-// B385: 終了を仮に当てたときの予告も、それぞれの監視用の入口と同じ対象を読む。
+// B385: 終了を仮に当てたときの予告も、それぞれの監視用の入口と同じ対象を参照する。
 it('確定後の予告は、普通の面・集約・不在・非表示・選択中の対象で監視と同じ', () => {
   const { root, aggId, childAId, childBId } = trueAggregateRoot();
   const store = createSessionStore<DomainRoot>({

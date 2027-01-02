@@ -45,7 +45,7 @@ describe('AddPropertyForm（出たらすぐ名前を打ち始められる）', (
     );
 
     const name = screen.getByTestId('add-name');
-    // 実際に焦点が当たっているところを見る（属性が書いてあることではなく）。
+    // 実際にフォーカスが当たっているかを確認する（属性が書かれているかではなく）。
     expect(document.activeElement).toBe(name);
 
     // どこも押さずに打った文字が、そのまま名前の欄に入る＝これが守りたい流れ。

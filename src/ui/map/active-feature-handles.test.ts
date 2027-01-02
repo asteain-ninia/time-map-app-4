@@ -61,7 +61,7 @@ afterEach(() => {
   clearFilteredDisplayCache();
 });
 
-/** 0 年の、`active` を選んだときのハンドル。書かなかった欄は本体の既定に任せる。 */
+/** 0 年で `active` を選んだときのハンドル。省略した欄は本体の既定値を使う。 */
 function handlesOf(
   root: DomainProject,
   active: string | null,
@@ -78,7 +78,7 @@ function handlesOf(
     timePointYear(0),
     active === null ? null : asFeatureId(active),
     DISPLAY,
-    // 本体はドラッグの無いことを、省略と null のどちらでも受ける。両方の形を通す。
+    // 本体はドラッグが無い状態を、省略と null のどちらでも受け付ける。両方の渡し方を検査する。
     opts && (opts.session ?? null),
     undefined,
     undefined,
@@ -156,8 +156,9 @@ describe('buildActiveFeatureHandlePrimitives (FR-110 vertexMarkerCap perf gate)'
 
   it('gates the live-drag PREVIEW OUTLINE and every un-dragged handle when over cap', () => {
     const { root } = leafProject();
-    // 上限を超えると下書きの輪郭と引いていないハンドルは出ないが、引いている頂点だけは残る。
-    // 当たり判定には上限が無いため、残さないと大きな地物を何の手応えもなく引くことになる。
+    // 上限を超えると下書きの輪郭とドラッグしていないハンドルは表示されないが、ドラッグ中の
+    // 頂点だけは残る。当たり判定には上限が無いため、残さないと大きな地物を何の手応えもなく
+    // ドラッグすることになる。
     let session: DragSession = beginDrag(
       {
         tool: EDIT_TOOL.VertexMove,
@@ -283,8 +284,8 @@ describe('buildActiveFeatureHandlePrimitives (HB3-4 live drag preview)', () => {
 const COLOR = createColorInfo(true, '#102030', '#405060', '#708090', 1, 1);
 
 /**
- * 隣り合う2つの四角が頂点 `shared-v` を共有し、その角で接する。他の頂点は一方だけが引く。
- * 両方を同じ錨に入れ、同時に有効にする。
+ * 隣り合う 2 つの四角形が頂点 `shared-v` を共有し、その角で接する。他の頂点は一方だけが参照する。
+ * 両方を同じ歴史の錨に入れ、同時に有効にする。
  */
 function sharedCornerProject(): DomainProject {
   const shared = createVertex(asVertexId('shared-v'), createCoordinate(10, 0));
@@ -473,8 +474,9 @@ describe('buildActiveFeatureHandlePrimitives (FR-30 shared-vertex visual)', () =
   });
 });
 
-// 選択が見えなかった原因は、選んだ頂点の集合を受け取らず、塗りが共有と通常の2値しか無かったこと。
-// 塗りと輪の組み合わせで、非選択・選択・共有かつ選択・ドラッグ中が区別できることを固定する。
+// 選択状態が見えなかった原因は、選択した頂点の集合を受け取らず、塗りの種類が共有と通常の 2 通りしか
+// 無かったこと。塗りと輪の組み合わせで、非選択・選択・共有かつ選択・ドラッグ中が区別できることを
+// 確認する。
 
 describe('buildActiveFeatureHandlePrimitives (FR-80/82 selected-vertex highlight)', () => {
   it('rings ONLY the selected vertex handles; the rest stay ringless', () => {
@@ -603,8 +605,8 @@ describe('buildActiveFeatureHandlePrimitives (FR-80/82 selected-vertex highlight
   });
 });
 
-// 頂点のidは全体で共通で、共有頂点は隣の地物も同じidを引く。そのため形だけでは
-// 「自分の頂点か」が分からず、隣で選んだ共有頂点に輪が付いてしまう。
+// 頂点の id は全体で共通で、共有頂点は隣の地物も同じ id を参照する。そのため形だけでは「自分の
+// 頂点か」が分からず、隣で選んだ共有頂点にも輪が付いてしまう。
 describe('buildActiveFeatureHandlePrimitives (FR-81 選択 owner の照合)', () => {
   it('does NOT ring a SHARED vertex whose selection belongs to the NEIGHBOUR feature', () => {
     // 所有者のRを隠してLだけを描くので、輪が出ればL側に付いた誤りだと分かる。
@@ -646,7 +648,8 @@ describe('buildActiveFeatureHandlePrimitives (FR-81 選択 owner の照合)', ()
 });
 
 // 当たり判定は描かれた全ての地物の頂点を返し、選んでいる地物は昇格させない。そのため最初に頂点を
-// 直接選ぶと、選んでいる地物が無く所有者だけが居る状態になり、ここが何も返さず選択が見えなかった。
+// 直接選ぶと、選んでいる地物が無く所有者だけがある状態になり、この処理が何も返さず選択が
+// 見えなかった。
 describe('buildActiveFeatureHandlePrimitives (FR-82 頂点選択コンテキスト地物)', () => {
   it('draws the OWNER\'s ringed vertex handles even with NO active feature', () => {
     const { root } = leafProject();
@@ -703,8 +706,9 @@ describe('buildActiveFeatureHandlePrimitives (FR-82 頂点選択コンテキス�
   });
 });
 
-// 上限が抑えるのは全頂点の印だけで、選択済みとドラッグ中は上限に関係なく常に出す決まり。
-// 輪をハンドルの描画に載せたため、その決まりと食い違い、つかめるのに手応えが無くなっていた。
+// 上限が抑えるのは全頂点の印だけで、選択済みとドラッグ中は上限に関係なく常に表示する
+// 決まりになっている。輪をハンドルの描画に含めたため、その決まりと食い違い、つかめるのに手応えが
+// 無くなっていた。
 describe('buildActiveFeatureHandlePrimitives (FR-110 cap は選択リングを巻き込まない)', () => {
   it('keeps the SELECTED vertex handle (ringed) while capping all the others', () => {
     const { root } = leafProject(); // 4 頂点
@@ -904,8 +908,8 @@ describe('buildContextOutlinePrimitives (FR-82 輪郭トレースは preview と
   });
 });
 
-// 辺に頂点を足すドラッグでは、新しい頂点は地物の頂点の列に入っていない。そのため列だけを見ると、
-// 引いている間、新しい頂点のハンドルも下書きの輪郭の追従も出なかった。
+// 辺に頂点を足すドラッグでは、新しい頂点は地物の頂点の一覧に入っていない。そのため一覧だけを
+// 見ると、ドラッグしている間、新しい頂点のハンドルも下書きの輪郭の追従も表示されなかった。
 describe('buildActiveFeatureHandlePrimitives (FR-87 EdgeAdd の新頂点プレビュー)', () => {
   function edgeAddSession(): DragSession {
     return updateDrag(

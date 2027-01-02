@@ -119,7 +119,7 @@ it.skipIf(!existsSync(samplePath))('25 端の頂点を次の町へ動かし、�
   await app.key('Escape');
   expect(app.text('app-active-feature')).toBe('');
   await jump('109');
-  // 録画の縮尺（200）の許容の下の端。カヌシウムの頂点がウェヌシアの頂点に吸着しないこと。
+  // 録画の縮尺（200）の許容範囲の下限。カヌシウムの頂点がウェヌシアの頂点に吸着しないこと。
   await zoomTo([16.4, 41.0], 167);
   await app.click('tool-add.line');
   for (const p of [BENEVENTUM, CANUSIUM, BARIUM, BRUNDISIUM]) await app.tap('add-input-layer', p[0], p[1]);

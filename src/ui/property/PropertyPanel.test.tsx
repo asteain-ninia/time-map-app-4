@@ -133,8 +133,8 @@ function makeStore(opts?: { active?: boolean; vertices?: boolean; mode?: 'view' 
   });
 }
 
-// 毎回新しい地物・系列を返す（idは同じ）。作り直しの判定が値でなくidで決まることを見るため。
-// 同じ地物を読み直しても下書きと文言が替わらないことが、この形で確かめられる。
+// 毎回新しい地物・系列を返す（id は同じ）。作り直しの判定が値ではなく id で決まることを
+// 確認するため。同じ地物を読み直しても下書きと文言が変わらないことが、この形で確かめられる。
 const featureLookup: FeatureLookup = {
   featureAt: (id) =>
     id === fA ? featureA() : id === fB ? featureB() : null,
@@ -284,7 +284,8 @@ describe('PropertyPanel — decision message persistence (教訓 5.12)', () => {
   });
 
   it('別の地物を選んでも、保存失敗の文言は残る（教訓 5.12）', () => {
-    // 打ちかけがあると確認が出るので、確認中と捨てた後の両方で文言が残ることを見る。
+    // 入力途中の内容があると確認ダイアログが表示されるので、確認中と破棄した後の両方で文言が
+    // 残ることを確かめる。
     const store = makeStore({ active: true });
     renderPanel(store, {
       dispatchEdit: () => {
@@ -310,8 +311,8 @@ describe('PropertyPanel — decision message persistence (教訓 5.12)', () => {
 
 describe('PropertyPanel — context-feature anchor select (FR-84, 教訓 5.2 / 5.12)', () => {
   it('a same-feature-same-anchor re-resolve (selection churn) preserves the in-progress draft', () => {
-    // 頂点の文脈では、時間を動かすと選択の入れ物が作り直される。地物×錨が同じなら
-    // 下書きを作り直してはいけないので、a2を選んで打ってから時間を動かす。
+    // 頂点の選択時は、時間を動かすと選択オブジェクトが作り直される。地物と錨の組み合わせが同じなら
+    // 下書きを作り直してはいけないので、a2 を選んで入力してから時間を動かす。
     const store = makeStore({ vertices: true });
     renderPanel(store);
     expect(screen.getByTestId('basic-info')).toBeInTheDocument();
@@ -484,11 +485,11 @@ describe('PropertyPanel — 存続期間は［保存］で確定する（B29 / H
     renderPanelWithInterval(makeStore({ active: true }), spy.dispatch);
     typeInto('anchor-interval-start-a1-year', '1500');
     expect(spy.saves).toHaveLength(0);
-    // 保存の列が、存続期間がどう変わるかを押す前に言う（打った年でなく、空打ちの結果）。
+    // 保存欄が、存続期間がどう変わるかを押す前に表示する（入力した年ではなく、仮実行の結果）。
     expect(screen.getByTestId('save-effect-interval')).toHaveTextContent(
       PROPERTY_STRINGS.saveIntervalEffect('1560年 → 継続中', '1500年 → 1520年'),
     );
-    // 空打ちは存続期間の欄が変わったときだけ走る。名前の打鍵では走らない。
+    // 仮実行は存続期間の欄が変わったときだけ実行される。名前の入力では実行されない。
     const runs = describeIntervalChange.mock.calls.length;
     const shownName = (screen.getByLabelText(PROPERTY_STRINGS.nameLabel) as HTMLInputElement).value;
     typeName(`${shownName}改`);
@@ -723,8 +724,8 @@ describe('PropertyPanel — 存続期間は［保存］で確定する（B29 / H
   });
 });
 
-// 面の地物（末端・集約とも）の面積はホストの `resolveAreaKm2(id)` が返し、この検査はidで尋ねて表示することだけを見る。
-// 点・線の地物と、`resolveAreaKm2` が未接続・未定義のときは行を出さない。
+// 面の地物（末端・集約とも）の面積はホストの `resolveAreaKm2(id)` が返し、このテストは id を渡して取得し
+// 表示することだけを確認する。点・線の地物と、`resolveAreaKm2` が未接続・未定義のときは行を表示しない。
 describe('PropertyPanel — 面情報の面積表示 (FR-20 / FR-35)', () => {
   /** `resolveAreaKm2` が返す面積（km²）。パネルは返った数を表示するだけなので、何の値でもよい。 */
   const AREA_KM2 = 12345;
@@ -743,7 +744,8 @@ describe('PropertyPanel — 面情報の面積表示 (FR-20 / FR-35)', () => {
   });
 
   it('re-derives the 面積 when the port returns a NEW value (FR-109 / 構造編集後, 教訓 5.3)', () => {
-    // `resolveAreaKm2` が新しい値を返したら表示もその値になる。覚え込んだ面積を出し続けてはいけない。
+    // `resolveAreaKm2` が新しい値を返したら表示もその値になる。以前取得した面積を出し
+    // 続けてはいけない。
     const store = makeStore({ active: true });
     const { rerender } = renderAreaPanel(store, () => AREA_KM2);
     expect(screen.getByTestId('area-value')).toHaveTextContent(formatAreaKm2(AREA_KM2));
@@ -779,8 +781,9 @@ describe('PropertyPanel — 面情報の面積表示 (FR-20 / FR-35)', () => {
   });
 });
 
-// 錨ごとに地物の姿が違うとき、時間を動かしたら下書きも今の錨の姿に作り直す。作り直さないと、
-// 古い錨の値を新しい錨へ保存して上書きしてしまう。そのため、時刻で姿が替わる引き方を使って見る。
+// 錨ごとに地物の状態が違うとき、時間を動かしたら下書きも現在の錨の状態に合わせて作り直す。作り
+// 直さないと、古い錨の値を新しい錨へ保存して上書きしてしまう。そのため、時刻で内容が変わる
+// 取得関数を使って確認する。
 describe('PropertyPanel — 多錨 time-move save integrity (bughunt 第12波 #1, HIGH)', () => {
   const fM = asFeatureId('M');
   const vM = asVertexId('M-v');
@@ -813,7 +816,7 @@ describe('PropertyPanel — 多錨 time-move save integrity (bughunt 第12波 #1
     existenceIndex: () => existenceIndexOfSeries(cal, [multiSeries()]),
   };
 
-  // いまの時刻の姿を返す引き方。呼ぶたび新しい値を返し（idは同じ）、返る姿は時刻で替わる。
+  // 現在の時刻の状態を返す取得関数。呼ぶたび新しい値を返し（id は同じ）、返る内容は時刻で変わる。
   function timeDependentLookup(store: ReturnType<typeof makeStore>): FeatureLookup {
     return {
       featureAt: (id) => {
@@ -882,7 +885,8 @@ describe('PropertyPanel — 多錨 time-move save integrity (bughunt 第12波 #1
   });
 
   it('a no-op save (unchanged) after a time move does not dispatch — the baseline is the CURRENT anchor (Beta)', () => {
-    // 変更なしの判定は今の錨（Beta）と比べる。古い錨の姿と比べると、触っていない保存まで変更ありになる。
+    // 変更なしの判定は現在の歴史の錨（Beta）と比べる。より古い錨の状態と比べると、変更していない保存まで
+    // 変更ありになる。
     const intents: PropertyEditIntent[] = [];
     const store = makeMultiStore();
     renderMulti(store, { dispatchEdit: (i) => intents.push(i) });
@@ -895,7 +899,8 @@ describe('PropertyPanel — 多錨 time-move save integrity (bughunt 第12波 #1
   });
 });
 
-// 飾りの開始年／終了年は保存の対象ではない。入力欄にすると触っただけで錨が立つので、読み取り専用で出す。
+// 飾りの開始年／終了年は保存の対象ではない。入力欄にすると触っただけで錨が作られるので、読み取り専用で
+// 表示する。
 describe('PropertyPanel — 飾りの開始年／終了年は読み取り専用（A7 / GPT#8）', () => {
   function renderYearPanel(dispatch: EditDispatch) {
     const store = makeStore({ active: true });
@@ -926,8 +931,8 @@ describe('PropertyPanel — 飾りの開始年／終了年は読み取り専用�
   });
 });
 
-// `anchorLookup` は同じ参照のまま中身だけが替わる。記録が替わったら系列を作り直さないと、
-// 古い終了年を表示し続け、次の保存でその年で閉じ直してしまう。
+// `anchorLookup` は同じ参照のまま中身だけが替わる。記録が替わったら系列を作り直さないと、古い
+// 終了年を表示し続け、次の保存でその年で終了し直してしまう。
 describe('PropertyPanel — 存続期間編集後の series 再導出 (F1, HIGH — production wiring)', () => {
   const fF = asFeatureId('F');
   const vF = asVertexId('F-v1');
@@ -967,7 +972,8 @@ describe('PropertyPanel — 存続期間編集後の series 再導出 (F1, HIGH 
     });
   }
 
-  // 参照の変わらない `anchorLookup`、記録の差し替えで描き直す親、実際の `setEnd` を通す送り先を組む。
+  // 参照の変わらない `anchorLookup`、記録の差し替えで再描画する親、実際の `setEnd` を通す送り先を
+  // 組む。
   function LiveHost(props: { readonly store: ReturnType<typeof makeLiveStore> }): JSX.Element {
     const { store } = props;
     useStore(store, (s) => s.domain); // re-render the host (hence the panel) on a swap
@@ -1055,10 +1061,10 @@ describe('PropertyPanel — 存続期間編集後の series 再導出 (F1, HIGH 
   });
 });
 
-// 保存は、選んでいる錨の開始年ではなく、いま見ている年に効く。
-// 上書きのつもりで錨を増やすことがあるので、押す前に行き先を必ず見せる。
+// 保存は、選んでいる錨の開始年ではなく、いま見ている年に適用される。上書きのつもりで錨を
+// 増やすことがあるので、押す前に保存先を必ず表示する。
 
-/** 現在時刻を指定してストアを作る（錨を選ばずに年を動かす経路を見るため）。 */
+/** 現在時刻を指定してストアを作る（錨を選ばずに年を動かす経路を確認するため）。 */
 function storeAt(time: TimePoint) {
   return createSessionStore<Record<string, never>>({
     initialDomain: {},
@@ -1156,8 +1162,8 @@ describe('増分 2 — 編集時刻バッジと保存ボタンの文言が行き
   });
 
   it('④その年に地物が無い ⇒ 素性欄そのものが案内文になり、保存列は出ない', () => {
-    // この状態は今は到達しにくいが、押せないときの見せ方を素性欄側で固定しておく。
-    // 読むだけでも選べるようになると、到達しやすくなる。
+    // この状態は今は到達しにくいが、押せないときの表示を素性欄側で固定しておく。閲覧のみでも
+    // 選択できるようになると、到達しやすくなる。
     const store = makeStore({ active: true });
     renderPanel(store, undefined, { featureLookup: { featureAt: () => null } });
     expect(screen.getByTestId('property-guidance')).toBeInTheDocument();
@@ -1253,13 +1259,13 @@ describe('増分 2 — 打ちかけの内容は、時間を動かしても黙っ
   });
 
   it('プロジェクトを開き直した後は、同じ id の地物が居ても［元の場所に戻る］を押せなくする（B32）', () => {
-    // 開き直した先に同じidの地物が居ても、入力していた地物ではないので戻れない。
+    // 開き直した先に同じ id の地物が存在しても、入力していた地物ではないので戻れない。
     const store = storeAt(timePointYear(1200));
     renderPanel(store, undefined, {
       featureLookup: { featureAt: () => featureA(), featureAtTime: () => featureA() },
     });
     typeName('打ちかけ');
-    // 読み込み回数と選択解除が別の描画に分かれても、出所の回数は打ちかけ時点のまま。
+    // 読み込み回数と選択解除が別の描画に分かれても、出所の回数は入力途中の時点のまま。
     act(() => {
       store.setState({ projectLoadNonce: store.getState().projectLoadNonce + 1 });
     });
@@ -1293,7 +1299,7 @@ describe('増分 2 — 打ちかけの内容は、時間を動かしても黙っ
         expect(draftStatus.askBeforeDeselect(fA, { proceed })).toBe(true);
       });
       ask();
-      // 選択も年もまだ動いていないので、［元の場所に戻る］は押せて、閉じるだけ。
+      // 選択も年もまだ変わっていないので、［元の場所に戻る］は押すことができ、閉じるだけ。
       expect(screen.getByTestId('draft-discard-confirm-cancel')).toBeEnabled();
       fireEvent.click(screen.getByTestId('draft-discard-confirm-cancel'));
       expect(proceed).not.toHaveBeenCalled();
@@ -1430,7 +1436,7 @@ describe('増分 2 — 打ちかけの内容は、時間を動かしても黙っ
 });
 
 describe('下位領域の右の欄は、下位領域の歴史の錨を出す（設計書 §C.6 / 裁定 §N-15 / B58-3a）', () => {
-  // 記録の置き場は下位領域も自分の系列だけ。上位領域の歴史の錨を借りない。
+  // 記録の置き場は下位領域も自分の系列だけ。上位領域の歴史の錨は使わない。
   const fChild = asFeatureId('child');
   const fParent = asFeatureId('parent');
   const vChild = ['child-v1', 'child-v2', 'child-v3'].map(asVertexId);
@@ -1542,8 +1548,8 @@ describe('下位領域の右の欄は、下位領域の歴史の錨を出す（�
   });
 });
 
-// 保存の「効く範囲」を押す前に見せる。新しい錨は直す前の値の写しを持っているので、
-// 次にその属性が本当に変わる錨まで、保存がどこまで効くのかを文字で出す。
+// 保存の「効く範囲」を押す前に表示する。新しい錨は変更前の値のコピーを持っているので、次にその
+// 属性が実際に変わる錨まで、保存がどこまで影響するのかをテキストで表示する。
 describe('PropertyPanel — 保存の効く範囲を押す前に見せる（A1 / A6）', () => {
   const fC = asFeatureId('C');
   const vC = asVertexId('C-v');
@@ -1636,8 +1642,8 @@ describe('PropertyPanel — 保存の効く範囲を押す前に見せる（A1 /
   });
 });
 
-// 保存していない入力の扱い。確認は選択が外れる経路でも出し、移動先の値が入力と同じでも意図を消さない。
-// 確認が出ているあいだは、背後の編集（存続期間・削除・保存）を止める。
+// 保存していない入力の扱い。確認は選択が外れる経路でも表示し、移動先の値が入力と同じでも意図を
+// 消さない。確認が表示されている間は、背後の編集（存続期間・削除・保存）を止める。
 describe('PropertyPanel — 打ちかけの状態機械（A4 / N-04）', () => {
   function renderWithDraft() {
     const store = makeStore({ active: true });
@@ -1705,7 +1711,7 @@ describe('PropertyPanel — 打ちかけの状態機械（A4 / N-04）', () => {
   });
 
   it('鍵を「読むだけ」にすると、打ちかけは黙って捨てられる（K-5）', () => {
-    // 読むだけにすると選択も捨てられ素性欄は案内文になるが、確認は出さない。
+    // 閲覧のみにすると選択も解除され、素性欄は案内文になるが、確認は表示しない。
     const store = renderWithDraft();
     act(() => {
       store.getState().setMode(EDIT_MODE.View);

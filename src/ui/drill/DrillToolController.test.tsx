@@ -1,5 +1,6 @@
-// 穴あけ道具を実物の部品で載せ、対象選択から領域描画・確定・素性入力・保存までを通す検査。
-// 断られた場合と、下書きの破棄・重ね描きの消去も見る。描画の変換と受け口だけ差し替える。
+// 穴あけツールを実際のコンポーネントで配置し、対象選択から領域描画・確定・属性入力・保存までを通す
+// テスト。拒否された場合と、下書きの破棄・重ね描きの消去も確認する。描画の変換と受け口だけ差し
+// 替える。
 
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
@@ -161,7 +162,8 @@ function mountDrill(
   const featureAtPoint: FeatureAtPoint = (p) =>
     p.lon >= 0 && p.lon <= 20 && p.lat >= 0 && p.lat <= 20 ? TARGET_ID : null;
 
-  // 確定の列は帯の確定欄に出るので、帯も一緒に載せる（実物がそうなっている）。
+  // 確定の列はオプションバーの確定欄に出るので、オプションバーも一緒に配置する（実際の構成と
+  // 同じ）。
   const optionBar = new OptionBarStore();
   // 素性入力は右パネルの「新規の姿」で受ける。`AddDraftForm` を一緒に載せないと入力欄が現れず、
   // 実機には無い「入力の口が無い」状態を固定してしまう（実物では同じ入れ物を道具と右パネルへ渡す）。
@@ -360,8 +362,8 @@ describe('DrillToolController — 穴あけによる新地物生成 (FR-45)', ()
   });
 });
 
-// 範囲の角を元の地物の角に重ねると、新地物もその角を引く。より新しい年の錨に出る頂点は使い回さない判定が、
-// 確定の時点で道具から中核へ渡ること。判定が落ちると、画面でだけより新しい年の記録が崩れる。
+// 範囲の角を元の地物の角に重ねると、新地物もその角を使う。より新しい年の錨に出る頂点は使い回さない判定が、
+// 確定の時点でツールからコアへ渡ること。判定が抜けると、画面からの操作でだけより新しい年の記録が崩れる。
 describe('DrillToolController — 元の頂点の使い回しの判定を中核へ渡す (B281)', () => {
   /** 対象を選び、角を元の地物の角 (0,0)〔頂点 ov-0〕に重ねた三角を描いて、確定まで進める。 */
   function drillTouchingCorner(h: Harness): EditProposal<DrillEditProposal> {
@@ -402,9 +404,9 @@ describe('DrillToolController — 元の頂点の使い回しの判定を中核�
   });
 });
 
-// 素性欄を地図の真ん中に出すと、くり抜いた形に重なって見ながら名前を入れられない。
-// ここではレイアウトを測れないため、素性欄が道具の覆いの外に居ること（木の位置）を見る。
-// 覆っていないこと自体は実寸の検査で見る。
+// 属性欄を地図の中央に出すと、くり抜いた形に重なって形を見ながら名前を入れられない。ここでは
+// レイアウトを測れないため、属性欄がツールの覆いの外にあること（ツリー上の位置）を確認する。実際に
+// 重なっていないことは、実寸を測るテストで確認する。
 describe('DrillToolController — 新地物の素性は右パネルで受ける (司令塔の決定 (5))', () => {
   function enterProperties(): void {
     selectAndDrawRegion();
@@ -419,7 +421,8 @@ describe('DrillToolController — 新地物の素性は右パネルで受ける 
     const form = screen.getByTestId('add-property-form');
     // わざと壊すなら: `DrillToolController` の返り値に `<AddPropertyForm>` を戻すと、覆いの中に入って赤くなる。
     expect(screen.getByTestId('drill-tool')).not.toContainElement(form);
-    // 上位領域は元の地物から継ぐので欄を出さない。わざと壊すなら: `showParent: false` を外すと赤くなる。
+    // 上位領域は元の地物から引き継ぐので欄を出さない。わざと壊すなら: `showParent: false` を外すと
+    // テストが失敗する。
     expect(screen.queryByTestId('add-parent')).not.toBeInTheDocument();
     h.unmount();
   });
@@ -444,7 +447,7 @@ describe('DrillToolController — 新地物の素性は右パネルで受ける 
     expect(screen.getByTestId('drill-cancel')).toBeInTheDocument();
     // わざと壊すなら: `drillExtras` の `drillEntering` の条件を外して素性入力中に［1つ戻す］を出すと、確定済みの形から頂点が黙って減る。
     expect(screen.queryByTestId('drill-undo')).not.toBeInTheDocument();
-    // わざと壊すなら: `nextStep` の局面の分岐を外すと、どこで入れるか言わない文に戻る。
+    // わざと壊すなら: `nextStep` の状態の分岐を外すと、どこで入力するかを示さない文に戻る。
     expect(h.optionBar.get().nextStep).toBe(DRILL_STRINGS.nextStepEnterProperties);
     h.unmount();
   });
@@ -456,7 +459,8 @@ describe('DrillToolController — 新地物の素性は右パネルで受ける 
     expect(h.addDraft.get()).not.toBeNull();
 
     fireEvent.click(screen.getByTestId('drill-cancel'));
-    // わざと壊すなら: `addDraft` の effect の後片付け（`set(null)`）を外すと、道具を降りたあとも右パネルに居座る。
+    // わざと壊すなら: `addDraft` の effect の後片付け（`set(null)`）を外すと、ツールを解除したあとも右パネルに
+    // 残る。
     expect(h.addDraft.get()).toBeNull();
     expect(screen.queryByTestId('add-property-form')).not.toBeInTheDocument();
     h.unmount();
@@ -758,11 +762,11 @@ describe('DrillToolController — transient state discarded on every exit path',
   });
 });
 
-// ［キャンセル］は道具から出る。対象選択だけ解くと、押下状態が残って同じボタンを押しても
-// 復活できないため、道具の選択解除に一本化する。
+// ［キャンセル］はツールを解除する。対象選択だけ解除すると、押下状態が残って同じボタンを押しても
+// 再選択できないため、ツールの選択解除に一本化する。
 
 describe('DrillToolController — キャンセルはツール選択も解除して再アームできる (W3-B)', () => {
-  // 取りやめたあと同じボタンをもう一度押せば構え直せることを固定する。
+  // 取りやめたあと同じボタンをもう一度押せば再選択できることを確認する。
   it('キャンセル（［キャンセル］）で activeTool が null になり、同じツールの再選択で復活する', () => {
     const h = mountDrill();
     activateDrill(h.store);
@@ -794,8 +798,8 @@ describe('DrillToolController — キャンセルはツール選択も解除し�
     h.unmount();
   });
 
-  // 重なりの解決の画面が開いている間、Escapeはそちらのもの。道具側が受けると、その画面の下で
-  // 道具が解除され、戻す先が無くなる。
+  // 競合解決の画面が開いている間、Escape キーはその画面で処理する。ツール側で受け取ると、その画面の
+  // 下でツールが解除され、戻す先が無くなる。
   it('ConflictPaused 中の Escape はツールを解除しない (競合モーダルが Esc の持ち主)', () => {
     const h = mountDrill(conflictsPending);
     activateDrill(h.store);
@@ -804,7 +808,8 @@ describe('DrillToolController — キャンセルはツール選択も解除し�
     fireEvent.submit(screen.getByTestId('add-property-form'));
     expect(screen.getByTestId('drill-conflict-paused')).toBeInTheDocument();
 
-    // 編集できない要素から送る（素性欄の入力に焦点があると焦点の守りに掛かるため）。
+    // 編集できない要素から送る（属性欄の入力にフォーカスがあると、フォーカス保護の判定に
+    // 掛かるため）。
     (document.activeElement as HTMLElement | null)?.blur();
     act(() => {
       fireEvent.keyDown(document.body, { key: 'Escape' });
@@ -815,8 +820,9 @@ describe('DrillToolController — キャンセルはツール選択も解除し�
   });
 });
 
-// 道具自身の打鍵の受け口も、文字の欄に焦点がある間は受けない。欄の文字編集を優先し、
-// 頂点の取り消しや道具の解除にしない。編集できない所に焦点があれば従来どおり受ける。
+// ツール自身のキー入力イベントの受信処理も、入力欄にフォーカスがある間は反応しない。入力欄での
+// 文字編集を優先し、頂点の取り消しやツールの解除を行わない。編集できない要素にフォーカスがあれば
+// 従来どおり反応する。
 describe('DrillToolController — バグハント第11波 (#3/#6): focus guard on the keydown listener', () => {
   function focusedInput(type = 'text'): HTMLInputElement {
     const input = document.createElement('input');

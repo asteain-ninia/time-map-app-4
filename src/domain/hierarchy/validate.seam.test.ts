@@ -120,7 +120,7 @@ interface WrapChild {
   readonly hole?: readonly WorldCoordinate[];
 }
 
-/** 下位領域を並びの順に `AGG` の下へ置いて調べる。経度は保存の範囲（-180〜180）へ畳む。 */
+/** 下位領域を並び順に `AGG` の下へ置いて調べる。経度は保存の範囲（-180〜180）に収める。 */
 function checkWrapped(children: readonly WrapChild[]) {
   const vertices: Vertex[] = [];
   let n = 0;

@@ -318,7 +318,8 @@ describe('B1085: 戻る直轄領との共有辺は元の位置へ、国の側だ
     }
     const expectedReport = { anchorCount: m.withY ? 1 : 0, firstStart: m.withY ? Y(1950) : null };
     expect(first.report).toEqual(expectedReport);
-    // 1 回目に共有辺を戻すためにできた Y の 1900 年の錨にも、2 回目に動かした Y 私有角は引き継ぐ。
+    // 1 回目に共有辺を戻すために作成された Y の 1900 年の歴史の錨にも、2 回目に動かした Y の
+    // 私有角は引き継ぐ。
     if (m.twice) {
       expect(entryAt(first.state, companion, DAY).start).toEqual(DAY);
       for (const t of [DAY, Y(1950)]) {
@@ -423,7 +424,7 @@ it('B1085 の直しは単体の面の移動には及ばない: 共有角は隣�
   expect(checkVertexCoordinateInvariant(after.histories).divergences).toEqual([]);
 });
 
-// 戻った後に初めて引用する、動かす国の角の番号も戻る時点で止める。
+// 戻った後に初めて参照する、移動対象の国の角の番号も、戻る時点で止める。
 function laterSharedMaterial(kind: 'split' | 'return' | 'later'): DomainRoot {
   const d = box('D', 4, 0, 8, 4, 'P', true);
   const h = box('H', -40, -12, 7, 6, 'P');

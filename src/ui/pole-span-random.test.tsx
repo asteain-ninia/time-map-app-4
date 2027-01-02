@@ -60,7 +60,7 @@ interface Lines {
   readonly points: readonly LonLat[];
   readonly narrow: number;
 }
-/** 交わらない 2 本の線。引く向き・始める場所・極をクリックする経度を混ぜる。 */
+/** 交わらない 2 本の線。引く向き・開始位置・極をクリックする経度をさまざまに変える。 */
 function randomLines(pick: (count: number) => number): Lines {
   const line = (base: number): LonLat[] => {
     const lats = [...new Set(Array.from({ length: 1 + pick(5) }, () => pick(170) - 85))].sort((a, b) => b - a);

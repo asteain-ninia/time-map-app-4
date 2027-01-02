@@ -1,4 +1,4 @@
-// 一周の輪を持つ面から多くの相手を順に引くときの、計算の量（技術方針 §6.27、B952）。
+// 一周の輪を持つ面から多くの相手を順に引くときの計算量（技術方針 §6.27、B952）。
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createCoordinate, type WorldCoordinate } from '../coordinate';

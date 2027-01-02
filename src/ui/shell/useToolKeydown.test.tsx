@@ -66,7 +66,8 @@ describe('B453: useToolKeydown',()=>{
     other.mockClear();
     key(undo,'Enter');
     expect(other).not.toHaveBeenCalled();
-    // オプションバーの外（ツールバーのボタンなど）に焦点が残っていても、作図の Enter である。
+    // オプションバーの外（ツールバーのボタンなど）にフォーカスが残っていても、作図の Enter として
+    // 扱う。
     key(screen.getByTestId('tool'),'Enter');
     expect(other).toHaveBeenCalledTimes(1);
   });

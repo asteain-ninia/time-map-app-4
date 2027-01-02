@@ -1,5 +1,6 @@
-// 上位領域を下位領域ごと終わらせた記録（B730）の上での操作の確定。操作と関係のない年の土地が消えたり現れたりしないこと、
-// 印の無い同じ記録に同じ操作をした結果と、印で変わらない年の地図が同じことを、操作ごとに確かめる。
+// 上位領域を下位領域ごと終了させた記録（B730）に対する操作の確定。操作と関係のない年の土地が消えたり
+// 現れたりしないことを確かめる。また、印の無い同じ記録に同じ操作をした結果と、印の影響を受けない年の地図が
+// 同じになることも操作ごとに確かめる。
 
 import { describe, expect, it } from 'vitest';
 
@@ -54,7 +55,7 @@ function worldOf(kind: World, marked: boolean): DomainRoot {
 
 const YEARS = [999, 1000, 1050, 1100, 1150, 1199, 1200, 1250, 1299, 1300, 1399, 1400, 1499, 1500, 1600, 3000];
 
-/** その年の地図: 升目の点ごとの、そこにある面と上位領域の並び（`names` なら地物の名前、偽なら面の枚数だけ）。 */
+/** その年の地図。格子点ごとの、そこにある面と上位領域の並び（`names` が真なら地物の名前、偽なら面の枚数だけ）。 */
 function mapAt(root: DomainRoot, year: number, names: boolean): string {
   const { features, entries } = existingSliceAt(root.histories, Y(year), calendar);
   const parentOf = new Map(features.map((f) => [f.id, f.parentId]));
@@ -135,7 +136,7 @@ const OPERATIONS: Readonly<Record<string, Operation>> = {
   '終わる予定の U を直轄領のある国と合体（下位領域も終わらせる）': {
     run: merged(['U', 'V'], parentNone, true), keepsLand: always, restores: (world) => world !== 'domain',
   },
-  // U の下位領域のそれぞれに終わりを書くので、結果の国の印を外しても戻らない。
+  // U の下位領域のそれぞれに終了を記録するので、結果の国の印を外しても戻らない。
   '終わる予定の U を終わりの無い国と合体（下位領域も終わらせる）': { run: merged(['U', 'S'], parentNone, true), keepsLand: always, restores: never },
   '新しい上位領域へまとめる': { run: moved(['A', 'B'], parentCreate({ name: 'G' }, under)), keepsLand: always },
   '最上位へ移す': { run: moved(['A'], parentNone), keepsLand: never },

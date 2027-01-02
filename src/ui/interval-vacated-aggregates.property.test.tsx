@@ -132,11 +132,10 @@ const hasShell = (root: DomainProject, hidden: number): boolean =>
   hidden > 0 && recordsLeftWithoutExistence(root.histories, CAL).some((r) =>
     r.detail === 'aggregate-no-children' && r.featureId === COUNTRIES[hidden - 1]);
 /**
- * 直轄領 d の確定前の姿。`nowhere` はどの年にも存在しないこと、`shell` は上位領域に
- * 下位領域の居ない年の記録があること。空の記録の片付けを見る 2 か所と固定例は、
- * この判定を共用する。`nowhere` で `shell` でない回は、国の記録が落ちると d が
- * 通常の面として現れる形（B381 の残り）がありうるので、存在する区間が変わらない
- * ことの検査からは外す。
+ * 直轄領 d の確定前の状態。`nowhere` はどの年にも存在しないこと、`shell` は上位領域に
+ * 下位領域がいない年の記録があることを示す。空の記録の片付けを確認する 2 か所と固定例は、この判定を
+ * 共用する。`nowhere` で `shell` でない回は、国の記録が落ちると d が通常の面として現れるケース
+ * （B381 の残り）がありうるので、存在する区間が変わらないことの検査からは外す。
  */
 const directDomainBefore = (
   root: DomainProject,
@@ -172,7 +171,7 @@ const issueKeys = (root: DomainProject): ReadonlySet<string> =>
   new Set(checkConsistency(root, CAL).inconsistencies.map((i) => `${i.kind}:${String(i.detail)}:${i.featureIds.join(',')}`));
 
 type LiveInterval = ReturnType<typeof createLiveIntervalBinding>;
-/** 計算（最初の計算・［適用］）を、区切りのたびに譲って進めた結果と、譲った回数。 */
+/** 計算（最初の計算・［適用］）を、区切りのたびに処理を譲って進めた結果と、譲った回数。 */
 function sliced(begin: (request: ProgressRequest<DomainProject>) => void): {
   readonly result: ProcessResult<DomainProject> | undefined;
   readonly yields: number;
@@ -380,11 +379,11 @@ describe('B374: 存続期間の編集を重ねても、どの年にも存在し�
           if (domainBefore.shell && !touched.has(fid(COUNTRIES[plan.hidden - 1]!)) && !touched.has(fid('d')) && domainBefore.nowhere) {
             // ただし、確定の前に国が 1 枚の面として存在していた年は除く。その土地が集約地物に
             // 戻ると、土地の一部が直轄領 d になって現れるのは決まりどおりで、片付けで面が
-            // 現れたのではない。回ごとではなく年で除き、残りが空であることを見る。
+            // 現れたのではない。回ごとではなく年単位で除き、残りが空であることを確認する。
             const allowed = singleFaceIntervals(before, fid(COUNTRIES[plan.hidden - 1]!), beforeIndex);
             expect(subtractIntervals(existenceIntervals(afterIndex, fid('d')), allowed, CAL)).toEqual([]);
           }
-          // 直轄領の記録に指されていた国の記録を消したら、その国を指す記録は残らない。
+          // 直轄領の記録から参照されていた国の記録を消したら、その国を参照する記録は残らない。
           const domainParent = plan.hidden > 0 ? fid(COUNTRIES[plan.hidden - 1]!) : undefined;
           if (domainParent !== undefined && !left.has(domainParent) && before.histories.some((h) => h.featureId === domainParent)) {
             const pointing = after.histories.flatMap((h) => h.series.entries.flatMap((e) =>
@@ -411,7 +410,7 @@ describe('B374: 存続期間の編集を重ねても、どの年にも存在し�
     // 空回りしていないこと。
     for (const [name, count] of Object.entries(counts)) expect(count, name).toBeGreaterThan(0);
     for (const op of OPS) expect(byOp.get(op) ?? 0, op).toBeGreaterThan(0);
-    // 外した回数に下限は置かない。種をずらすと 0 回にもなりうるため、件数だけ記録に残す。
+    // 除外した回数に下限は置かない。種をずらすと 0 回にもなりうるため、件数だけ記録に残す。
     console.info('interval vacated shell excluded', vacatedShellExcluded);
   });
 
@@ -477,11 +476,11 @@ describe('B374: 存続期間の編集を重ねても、どの年にも存在し�
   });
 
   it('国の1枚の面だった土地が直轄領になった年だけ、存在しなかった直轄領が現れる（固定例）', () => {
-    // 種ずらし +26 で落ちた反例。国 P は 1200 年に下位領域なし、1300 年に下位領域 a・c、
-    // 1400 年に下位領域なし。直轄領 d の記録は 1000〜1200 年だけで、どの年にも存在しない。
-    // P を 1450 年で終わらせると P の 1400〜1450 年は 1 枚の面になり、続けて a の終わりを
-    // 外すと P は集約地物に戻り、1 枚の面だった土地のうち a の外の部分が d になる。
-    // これは決まりどおりの動きなので、d の存在する区間と形まで固定する。
+    // 種を +26 ずらしたときに落ちた反例。国 P は 1200 年に下位領域なし、1300 年に下位領域 a・c、
+    // 1400 年に下位領域なし。直轄領 d の記録は 1000〜1200 年だけで、どの年にも存在しない。P の
+    // 終了年を 1450 年にすると P の 1400〜1450 年は 1 枚の面になり、続けて a の終了年を外すと P は
+    // 集約地物に戻り、1 枚の面だった土地のうち a の外の部分が d になる。これは仕様どおりの
+    // 動きなので、d の存在する区間と形まで固定する。
     const absent = { present: false, parent: 0, away: true };
     const underP = { present: true, parent: 1, away: false };
     const plan: Plan = {
@@ -556,10 +555,11 @@ describe('存続期間の編集の往復は、編集した地物のほかの記�
         const stay = existenceIntervals(indexOf(before), own.featureId);
         const until = entry.end?.year ?? own.series.entries[own.series.entries.indexOf(entry) + 1]?.start.year ?? Infinity;
         if (!stay.some((s) => s.start.year <= entry.start.year && (s.end?.year ?? Infinity) >= until)) return;
-        // 開始年を戻すときに B561 の直轄領の継続が働く形は数えない。集約地物の開始年を動かした先の年から
-        // 始まる直轄領がちょうど 1 件あり、戻す区間に通常の下位領域が存在すると、戻す確定でその直轄領が
-        // 戻す区間へ延びる。往復の前はその区間に直轄領が無かったことは、動かした時点で記録から消えており、
-        // 途中の状態は利用者が開始年を古い年へ動かす直前と記録の上では区別できない。
+        // 開始年を戻すときに B561 の直轄領の継続が働く場合は数えない。集約地物の開始年の移動先の年から
+        // 始まる直轄領がちょうど 1 件あり、戻す区間に通常の下位領域が存在すると、戻す操作を
+        // 確定したときにその直轄領が戻す区間へ延びる。往復の前はその区間に直轄領が無かったという事実は、
+        // 動かした時点で記録から消えており、途中の状態は利用者が開始年をより古い年へ動かす直前と記録の
+        // 上では区別できない。
         if (trip === '開始年を動かして戻す'
           && entry.anchor.snapshot.features.some((f) => f.id === own.featureId && f.kind === FEATURE_KIND.Aggregate)) {
           const domains = before.histories.flatMap((h) => h.series.entries.filter((e) =>
@@ -583,7 +583,7 @@ describe('存続期間の編集の往復は、編集した地物のほかの記�
         const middle = commit(before, there, mint);
         if (middle === null) return;
         if (existenceDiff(indexOf(before), indexOf(middle), before.histories.map((h) => h.featureId)).some((c) => c.featureId !== own.featureId)) counts.vanished += 1;
-        // どの年にも存在しなくなった集約地物は記録ごと落ちる（B374）ので、戻らない。
+        // どの年にも存在しなくなった集約地物は記録ごと削除される（B374）ので、戻らない。
         if (before.histories.some((h) => !middle.histories.some((x) => x.featureId === h.featureId))) {
           counts.dropped += 1;
           return;
@@ -591,10 +591,10 @@ describe('存続期間の編集の往復は、編集した地物のほかの記�
         const after = commit(middle, back, mint);
         if (after === null) return;
         const window = trip === '開始年を動かして戻す' ? { start: entry.start.year, end: at.year } : undefined;
-        // 開始年を動かした途中で、上位領域の記録がある年の直轄領の記録が切り取られた地物は、その区間の
-        // 存在と記録を比べない。上位領域が 1 枚の面に戻った年は直轄領の記録が落ち、開始年を戻すと別の
-        // 直轄領が作られるので、元の直轄領の記録はその区間だけ戻らないため。切り取られたことが途中の
-        // 状態で確かめられた地物だけに絞り、件数を数える。
+        // 開始年を動かした途中の状態で、上位領域の記録がある年の直轄領の記録が切り取られた地物は、その
+        // 区間の存在と記録を比べない。上位領域が 1 枚の面に戻った年は直轄領の記録が削除され、開始年を
+        // 戻すと別の直轄領が作られるので、元の直轄領の記録はその区間だけ戻らないため。切り
+        // 取られたことが途中の状態で確認できた地物だけに絞り、件数を数える。
         const clipped = new Set<FeatureId>();
         if (window !== undefined) {
           const spansOf = (root: DomainProject, id: FeatureId, directOnly: boolean) =>
@@ -651,16 +651,17 @@ describe('存続期間の編集の往復は、編集した地物のほかの記�
     );
     expect(counts.done).toBeGreaterThan(200);
     expect(counts.vanished).toBeGreaterThan(30);
-    // 記録が落ちる回数に下限は置かない。3000 回で 1 回前後しか起きない形で、種をずらすと 0 回になるため。
-    // 記録が落ちる形は下の固定例と、1 本目の検査の集約地物の記録が落ちた回数で押さえる。
-    // 外した区間と B561 で数えなかった回数も、0 件のときを含めて記録に残す。
+    // 記録が削除される回数に下限は置かない。3000 回で 1 回前後しか起きないため、種をずらすと 0 回になる。
+    // 記録が削除される場合は下の固定例と、1 本目の検査で集約地物の記録が削除された回数で検証する。外した
+    // 区間と B561 で数えなかった回数も、0 件のときを含めて記録に残す。
     console.info('interval roundtrip', trip, counts);
   });
 
   it('開始年を動かすと、存在の根拠を失った集約地物の記録が落ちる（固定例）', () => {
-    // 連合 U の記録は 1000〜1100 年だけ、国 P は 1000 年から連合の下に居て、州 a が国の下に居る。
-    // 国の開始年を 1200 年へ動かすと、連合の記録のある年に下位領域が居なくなり、連合の記録が落ちる。
-    // 往復の性質ではこの形が起きる回数の下限を置かない代わりに、記録が落ちること自体をここで固定する。
+    // 連合 U の記録は 1000〜1100 年だけで、国 P は 1000 年から連合の下にあり、州 a が国の下にある。
+    // 国の開始年を 1200 年へ動かすと、連合の記録がある年に下位領域がなくなり、連合の記録が削除される。
+    // 往復の性質検査ではこれが起きる回数の下限を置かない代わりに、記録が削除されること自体をここで
+    // 固定する。
     const a = leafTile('a', 0, 0, 8, 8, 'P');
     const before: DomainProject = { ...buildEmptyProject(), histories: [
       history('a', [{ year: 1000, features: [a.feature], vertices: a.vertices }]),

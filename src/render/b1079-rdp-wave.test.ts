@@ -47,8 +47,8 @@ function distanceSquared(p: GeoRing[number], a: GeoRing[number], b: GeoRing[numb
 
 describe('B1079 うねる海岸の間引き上限', () => {
   it.each([
-    // 上限で未検査区間を全部残す版では 1525 / 14504 / 27059 点残る独立材料。
-    // 距離による間引きも使う版は 408 / 448 / 1542 点。残る具体的な点には依存せず、余裕を持たせる。
+    // 上限で未検査区間を全部残す版では 1525 / 14504 / 27059 点残る独立したテストデータ。距離による
+    // 間引きも使う版は 408 / 448 / 1542 点。残る具体的な点には依存せず、余裕を持たせる。
     { waves: 100, samples: 20, width: 0.8, height: 0.3, zoom: 2, cap: 700 },
     { waves: 100, samples: 200, width: 0.8, height: 0.3, zoom: 2, cap: 1000 },
     { waves: 300, samples: 100, width: 0.4, height: 0.16, zoom: 4, cap: 3000 },

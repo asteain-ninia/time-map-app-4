@@ -61,7 +61,7 @@ interface Face {
   readonly vertices: readonly Vertex[];
 }
 
-/** 画面で描いた面と同じ形（存在期間は［描いた年, 描いた年］）。頂点の id は地物の id の小文字 ＋ 番号。 */
+/** 画面で描いた面と同じ形（存続期間は［描いた年, 描いた年］）。頂点の id は地物の id の小文字 ＋ 番号。 */
 function face(id: string, corners: readonly Corner[], year: number, parent?: FeatureId): Face {
   const p = id.toLowerCase();
   const vertices = corners.map(([lon, lat], i) => createVertex(asVertexId(`${p}${String(i)}`), { lon, lat }));
@@ -136,7 +136,7 @@ function addSnapped(root: DomainRoot, added: Face, year: number, shared: Readonl
   return result.state;
 }
 
-/** 板（重なりのダイアログ）で `priority` を優先して追加を確定する。削られるのは相手の側。 */
+/** 重なりのダイアログで `priority` を優先して追加を確定する。削られるのは相手の側。 */
 function addResolving(
   root: DomainRoot,
   added: Face,
@@ -238,7 +238,7 @@ function cited(root: DomainRoot, id: FeatureId, year: number): readonly string[]
   );
 }
 
-/** 共有頂点でつながっていない境界（B324 の検出）。データ整合性チェックでは知らせにだけ出るので、直接呼び出す。 */
+/** 共有頂点でつながっていない境界（B324 の検出）。データ整合性チェックでは通知にだけ出るので、直接呼び出す。 */
 const seams = (root: DomainRoot): readonly string[] =>
   detectUnsharedSeamInconsistencies(root.histories, calendar).map(
     (i) => `${i.detail ?? ''}:${i.featureNames.join('|')}@${String(i.atTime?.year)}`,

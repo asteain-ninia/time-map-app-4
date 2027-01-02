@@ -1,4 +1,5 @@
-// B587: 国の下位領域の共有頂点が、国どうしの自動配色にも効くことを、実際の確定口を通して見る。
+// B587: 国の下位領域の共有頂点が、国どうしの自動配色にも効くことを、実際の確定処理を通して
+// 確認する。
 import { describe, expect, it } from 'vitest';
 
 import { parentCreate, parentExisting, parentNone } from '../../domain/affiliation/decision';
@@ -297,8 +298,8 @@ describe('B1285: 同じ上位領域の中の国どうしも塗り分ける', () 
   });
 });
 
-// inc7-fix2 A-1 と同じ材料・確定の入口。新しい国境の色を合わせるためだけに元の国へ後の錨を作ると、
-// その国を終了してもその錨で再び存在し始めてしまう。
+// inc7-fix2 A-1 と同じ材料・確定の入口。新しい国境の色を合わせるためだけに元の国へより新しい年の
+// 歴史の錨を作ると、その国を終了してもその歴史の錨で再び存在し始めてしまう。
 it('B587: 新しい国境では所属変更で錨ができた国の色を優先し、元の国は後の色錨で再出現しない', () => {
   const before = buildSyntheticNestedProject(project([]), 3, [1000]);
   const moveAt = timeOf(1700);

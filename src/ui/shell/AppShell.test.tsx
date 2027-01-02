@@ -202,7 +202,7 @@ describe('道具から mode を導出する（FR-75 の排他は導出で保つ 
     fireEvent.click(screen.getByTestId(`tool-${TOOL_ID.EditKnife}`));
     expect(store.getState().activeTool).toBeNull();
     expect(pressedTools()).toEqual([TOOL_ID.EditSelect]);
-    // 「選択」を押しても押された状態のまま（外れない ―― 素の状態が「選択」だから）。
+    // 「選択」を押しても押された状態のまま（外れない ―― 既定の状態が「選択」だから）。
     fireEvent.click(screen.getByTestId(`tool-${TOOL_ID.EditSelect}`));
     expect(pressedTools()).toEqual([TOOL_ID.EditSelect]);
   });
@@ -210,9 +210,9 @@ describe('道具から mode を導出する（FR-75 の排他は導出で保つ 
 
 describe('view-only bulk disabling (教訓 5.13, 受け入れ基準 9)', () => {
   it('鍵を閉じると道具が全部押せなくなり、開けると全部押せる（教訓 5.13）', () => {
-    // 道具は 1 段で、鍵が閉じていても **並んだまま灰色になる**
-    // （どこへ行ったか分からなくなるより、押せない理由が見えるほうがよい）。だから
-    // 「出ているか」ではなく「押せるか」を見る。
+    // ツールは 1 段で、編集ロックが掛かっていても **並んだまま灰色になる**（どこへ行ったか
+    // 分からなくなるより、押せない理由が見えるほうがよい）。そのため「出ているか」ではなく
+    // 「押せるか」を確認する。
     const store = makeStore(EDIT_MODE.View);
     render(<AppShellForTest store={store} />);
     for (const tool of ALL_TOOLS) {
@@ -294,7 +294,7 @@ describe('tooltips (FR-112, 受け入れ基準 6)', () => {
     expect(tip).not.toHaveAttribute('hidden');
   });
 
-  // B588: 起動した直後は「閲覧のみ」なので、最初に触る灰色のツールがこの形になる。
+  // B588: 起動した直後は「閲覧のみ」なので、最初に触る灰色のツールがこの状態になる。
   it('閲覧のみの間、使えないツールの吹き出しは理由と編集ロックの解除を言い、解除すると元の説明に戻る', () => {
     const store = makeStore(EDIT_MODE.View);
     render(<AppShellForTest store={store} />);
@@ -318,12 +318,12 @@ describe('tooltips (FR-112, 受け入れ基準 6)', () => {
     }
   });
 
-  // HB-16 / 設計書 §H.2: 鍵のボタンには吹き出しを付けない（付けるとホバー時の表示が押下を妨げる）。
-  // 道具のボタンには付ける。
+  // HB-16 / 設計書 §H.2: 編集ロックのボタンには吹き出しを付けない（付けるとホバー時の表示が押下を
+  // 妨げる）。ツールのボタンには付ける。
   it('鍵を置く枠の中にも吹き出しの包みが無い', () => {
     render(<AppShellForTest store={makeStore(EDIT_MODE.Edit)} />);
-    // 枠そのものにも泡は無い（鍵はアプリバーの 96px 枠に置く。testid `mode-view` は
-    // 鍵の役割を表す＝T-1）。
+    // 枠そのものにも吹き出しは無い（編集ロックはアプリバーの 96px 枠に置く。testid `mode-view` は
+    // 編集ロックの役割を表す＝T-1）。
     const frame = screen.getByTestId('app-shell-lock');
     expect(frame.querySelector('[role="tooltip"]')).toBeNull();
     expect(frame.querySelector('.tooltip')).toBeNull();

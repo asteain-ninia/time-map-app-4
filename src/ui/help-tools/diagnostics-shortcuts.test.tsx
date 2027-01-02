@@ -105,7 +105,7 @@ describe('ショートカット一覧は、1 つの操作を 1 行にまとめ�
   });
 
   it('別の打鍵に見える別名は残る（やり直しの Ctrl+Y と Ctrl+Shift+Z）', () => {
-    // 畳むのは「表示が同じ行」だけで、本当に違う打鍵は落とさない（HB-10 の別名は仕様）。
+    // まとめるのは「表示が同じ行」だけで、本当に違うキー入力は落とさない（HB-10 の別名は仕様）。
     const registry = new CommandRegistry();
     render(<HelpToolsController store={makeStore()} registry={registry} platform="other" />);
     act(() => {

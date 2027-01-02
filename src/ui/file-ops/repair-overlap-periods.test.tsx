@@ -217,12 +217,12 @@ it('三角形の重なりは、どちらを残しても差し引ける（丸め�
     return leaf?.kind === 'leaf' ? resolveLeafShape(leaf.shape, verticesAt(keepB.project, time))! : [];
   };
   expect(detectTerminalOverlaps([{ id: asFeatureId('A'), shape: shapeOf('A') }, { id: asFeatureId('B'), shape: shapeOf('B') }])).toHaveLength(0);
-  // Aを残す: 削ったBの角が、選んだ期間の外のAの錨へ一直線上の頂点として増える。
+  // A を残す: 削った B の角が、選んだ期間の外の A の錨へ、一直線上の頂点として追加される。
   const keepA = subtractRepairPeriods(root, [{ inconsistency: rows[0]!.inconsistency, choice: { adjust: asFeatureId('B') } }], CAL);
   expect(keepA.kind).toBe('ok');
   if (keepA.kind !== 'ok') return;
   expect(area(keepA.project, 'B', 1100)).toBeCloseTo(18.8, 1);
-  // 一直線上の頂点が丸めの細片ぶんだけ辺の外にあるので、面積は45から細片ぶんずれる。
+  // 一直線上の頂点が丸めの細片分だけ辺の外にあるので、面積は 45 から細片分ずれる。
   for (const y of [999, 1100, 1200]) expect(area(keepA.project, 'A', y)).toBeCloseTo(45, 6);
   const leafA = featuresAt(keepA.project, timePointYear(950)).find(f => f.id === 'A');
   if (leafA?.kind !== 'leaf') throw new Error('面ではない');

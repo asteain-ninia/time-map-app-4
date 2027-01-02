@@ -35,7 +35,7 @@ interface Square {
 /** 正方形の末端。名前は id と同じ。 */
 const square = (id: string, at: number, size: number, parentId?: string) => squareLeaf(id, id, at, at, size, parentId);
 
-/** 歴史の錨の並びから系列を作る（それぞれ年・地物・頂点・書かれた終わり）。 */
+/** 歴史の錨の並びから系列を作る（それぞれ年・地物・頂点・記載された終わり）。 */
 function seriesOf(
   ownerId: string,
   anchors: readonly { year: number; s: Square; end?: number }[],
@@ -189,7 +189,7 @@ describe('子を持つ末端の修復 — 親と子を同じ年と異なる年�
     const at200 = featuresAt(repaired, Y(200));
     expect(at200.find((f) => f.id === P)?.kind).toBe(FEATURE_KIND.Aggregate);
     expect(at200.filter(isDirectDomainLeaf)).toHaveLength(1);
-    // 300 年からは元の末端の親（同じもの）に戻り、直轄領は居ない（穴があかない）。
+    // 300 年からは元の末端の親（同じもの）に戻り、直轄領はない（穴があかない）。
     const at400 = featuresAt(repaired, Y(400));
     expect(at400.find((f) => f.id === P)).toEqual(p0.feature);
     expect(at400.some(isDirectDomainLeaf)).toBe(false);

@@ -64,7 +64,7 @@ describe('錨だらけの合成データ', () => {
     const project = buildSyntheticAnchorProject(base, 30);
     expect(seriesOf(project, SYNTHETIC_ANCHOR_FEATURE_ID)?.entries).toHaveLength(30);
     expect(seriesOf(project, SYNTHETIC_ANCHOR_PARENT_ID)?.entries).toHaveLength(1);
-    // どの年にも、下位領域とその集約地物の 2 件が居て、下位領域の上位領域は集約地物。
+    // どの年にも、下位領域とその集約地物の 2 件が存在し、下位領域の上位領域は集約地物になる。
     for (const year of [0, 15, 29, 100]) {
       const ids = featuresAt(project, timePointYear(year)).map((f) => String(f.id));
       expect(ids.sort()).toEqual([SYNTHETIC_ANCHOR_PARENT_ID, SYNTHETIC_ANCHOR_FEATURE_ID].sort());

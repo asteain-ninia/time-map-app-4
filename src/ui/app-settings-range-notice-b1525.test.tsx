@@ -1,4 +1,5 @@
-// 時間軸の範囲を変えて表示中の年が範囲の中へ動いたら、動いたことを状態行で知らせる。捨てたものが無くても言う。
+// 時間軸の範囲を変えて表示中の年が範囲の中へ動いたら、動いたことを状態行に表示する。破棄したものが無くても
+// 表示する。
 import { act, fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 

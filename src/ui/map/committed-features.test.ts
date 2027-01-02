@@ -687,7 +687,8 @@ describe('buildCommittedFeatures — FR-113 display filter', () => {
     expect(fills['leaf-1']).not.toBe(leaf.style.selectedColor);
   });
 
-  // 観測フックの正直さ (E2E が空振りしないこと): style.fill ではなく実際に塗られる色を返す.
+  // 観測フックが正しい値を返すこと（E2E が空振りしないようにする）: style.fill ではなく実際に
+  // 塗られる色を返す。
   it('drawnFeatureFills は実描画色 (activeColor) を返す — 選択地物は selectedColor', () => {
     const root = project();
     const drawn = buildCommittedFeatures(root, YEAR, 'leaf-1' as unknown as FeatureId, DISPLAY);

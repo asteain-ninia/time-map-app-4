@@ -214,7 +214,7 @@ describe('孤立した歴史の修復 — 持ち主の居る同じ id の歴史�
     const project = duplicateWithOrphanProject();
     const inc = orphanInc(project);
     const applied = repairAndRecheck(project, inc, REPAIR_OPTION.DropOrphanHistory, CAL);
-    // P は地物として残る（以前は持ち主 id が一致する歴史を全部落としたので P ごと消えた）。
+    // P は地物として残る（以前は持ち主 id が一致する歴史を全部削除したため、P ごと消えた）。
     expect(presentAnywhere(applied.project, 'P')).toBe(true);
     expect(applied.project.histories).toHaveLength(1);
     expect(applied.project.histories[0]!.series.entries[0]!.anchor.id).toBe(
@@ -288,7 +288,7 @@ describe('孤立した歴史の修復 — 一部の年だけ自分の年表を�
     expect(presentAt(applied.project, 'd', 1000)).toBeDefined();
     const c = applied.project.histories.find((h) => h.featureId === fid('c'))!;
     expect(c.series.entries.map((e) => e.start.year)).toEqual([1000, 1200]);
-    // 親だけが違う（居なくなった持ち主を指していた）記録は捨てたうちに数えない。
+    // 親だけが違う（存在しない持ち主を指していた）記録は、捨てた件数に数えない。
     expect(applied.discardedRecords).toBe(0);
     expect(checkConsistency(applied.project, CAL).inconsistencies).toEqual([]);
   });

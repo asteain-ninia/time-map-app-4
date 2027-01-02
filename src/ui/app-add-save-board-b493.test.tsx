@@ -39,7 +39,7 @@ async function mountWithA(): Promise<AppBench> {
   return app;
 }
 
-/** A国に重なる面を描いて名前を打ち、［保存］を押す（進み具合が出た所で止まる）。 */
+/** A国に重なる面を描いて名前を入力し、［保存］を押す（進捗が表示された所で止まる）。 */
 async function drawOverlapAndSave(app: AppBench): Promise<void> {
   await app.click('tool-add.area');
   for (const [x, y] of [[-20, 5], [40, 5], [40, 15], [-20, 15]] as const) await app.tap('add-input-layer', x, y);
@@ -93,7 +93,8 @@ describe('B493: 保存が重なりで止まったら、待っていた「描き�
     await drainQueue(app, harness.queued);
     expect(app.has('conflict-dialog')).toBe(true);
     expect(app.has('add-draft-discard-confirm')).toBe(false);
-    // 止まっている確定はそのまま（板を畳んでも、頼まれていた持ち替え・年の移動・鍵は行わない）。
+    // 止まっている確定処理はそのままにする（ボードを閉じても、要求されていた道具の切り替え・年の
+    // 移動・ロックの切り替えは行わない）。
     expect(app.store.getState().activeTool).toBe('add.area');
     expect(app.store.getState().currentTime.year).toBe(1200);
     expect(app.store.getState().mode).toBe('add');

@@ -215,7 +215,7 @@ describe('B1160: 穴と飛び地の確定の計算を区切って進める', () 
     const save = vi.spyOn(app.api.api, 'save');
     const saveAs = vi.spyOn(app.api.api, 'saveAs');
     await app.moveTo(1200);
-    // 描いた輪を捨てるかを聞かない。聞くと、捨てた輪を、後から届いた結果が記録する。
+    // 描いた輪を破棄するか確認しない。確認すると、破棄した輪が後から届いた結果で記録されてしまう。
     expect(app.has('ring-edit-draft-discard-confirm')).toBe(false);
     await app.key('s', { ctrlKey: true, code: 'KeyS' });
     await app.tap(LAYER, 30, 30);

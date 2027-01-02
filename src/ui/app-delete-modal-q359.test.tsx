@@ -1,4 +1,4 @@
-// 削除の確認を待つ間、別の操作が背後へ抜けないことを App の実際の配線で確かめる。
+// 削除の確認を待つ間、別の操作が背後の画面へすり抜けないことを、App の実際の接続で確認する。
 import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fid, history, leafTile } from '../domain/deletion/fixtures';
@@ -76,7 +76,8 @@ describe('削除確認中の操作', () => {
     await app.flush();
     expect(opens).toBe(0);
     unchanged();
-    // 背面の選択へ Tab が抜けない。jsdom は座標の覆いの判定を行わないので、クリック先は覆いそのもの。
+    // 背面の選択へ Tab が抜けない。jsdom は座標による重なり判定を行わないので、クリック先は
+    // オーバーレイそのものになる。
     for (let i = 0; i < 4; i++) {
       await app.key('Tab', { shiftKey: i % 2 === 0 });
       expect(dialog).toContainElement(document.activeElement as HTMLElement);

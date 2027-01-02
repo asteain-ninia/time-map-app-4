@@ -68,7 +68,10 @@ function parentAbsent(): DomainProject {
   ] };
 }
 
-/** c が 1400 年に、b と共有する頂点を動かす。b の終わりを 1400 年より後へ延ばすと位置が食い違い、断られる。 */
+/**
+ * c が 1400 年に、b と共有する頂点を動かす。b の終了年を 1400 年より新しい年へ延ばすと位置が食い違い、
+ * 拒否される。
+ */
 function diverging(): DomainProject {
   const root = twoAnchors();
   const c = leafTile('c', 20, 0, 10, 10, undefined, [B]);
@@ -171,7 +174,7 @@ const COMMITS: readonly (readonly [string, Case])[] = [
 
 const REFUSALS: readonly (readonly [string, Case])[] = [
   ['［保存］: 存続期間だけ', { world: diverging, input: (app) => typeEnd(app, 'anchor-b-1', '1500'), run: save }],
-  // 名前とは一緒に保存できない形なので、存続期間だけの計算を始め、その断りを言う。
+  // 名前とは一緒に保存できない形なので、存続期間だけの計算を始め、その拒否内容を表示する。
   ['［保存］: 名前と一緒にはできず、存続期間だけでも断られる', {
     world: diverging,
     input: async (app) => {

@@ -56,7 +56,7 @@ export function randomSeamHistories(seed: number, large = false): FeatureHistory
     if (next() < 0.1) histories.push(history(id, specs.slice(0, 1)));
   }
 
-  // 升目 4096 個より広く掛かる辺を持つ四角（緯度が世界を外れた古い記録の形）。
+  // 升目 4096 個分より広い範囲にまたがる辺を持つ四角（緯度が世界を外れた古い記録の形）。
   if (next() < 0.2) {
     const tall = leafTile('tall', base + 2, -10_000_000, 2, 20_000_000);
     histories.push(history('tall', [{ year: int(12), features: [tall.feature], vertices: tall.vertices }]));

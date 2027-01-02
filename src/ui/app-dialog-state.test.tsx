@@ -1,5 +1,5 @@
-// 道具・ダイアログの途中にほかの操作が割り込んだときの画面の状態。
-// App の配線を確かめるため丸ごと描画する。
+// 道具やダイアログの操作途中にほかの操作が割り込んだときの画面の状態。App の接続を確かめるため
+// 全体を描画する。
 
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -160,7 +160,7 @@ describe('B420: 線情報の頂点を引く', () => {
 
     await app.drag([0, 0], [6, -4]);
     const after = app.store.getState().domain;
-    // 動かした頂点は新しい番号になる（頂点不変化）ので、番号ではなく線の位置で引く。
+    // 動かした頂点は新しい番号になる（頂点不変化）ので、番号ではなく線の位置で特定する。
     const movedLine = featureByIdAt(after, currentTime, fid('line'));
     if (movedLine?.kind !== 'line') throw Error('線がない');
     expect(verticesAt(after, currentTime).byId.get(movedLine.vertexIds[0]!)?.coordinate).toEqual({ lon: 6, lat: -4 });
@@ -382,7 +382,8 @@ describe('右サイドバーの入力を捨てる前の確認は画面全体を�
     expect(app.store.getState().domain).toBe(before.domain);
     expect(app.store.getState().activeFeature).toBe(fid('g'));
     expect(app.has('draft-discard-confirm')).toBe(true);
-    // 押したままの Esc の繰り返しは答えにしない。押し直した Esc は［元の場所に戻る］。
+    // Esc キーの長押しによるリピート入力は回答として扱わない。押し直した Esc キーは［元の場所に
+    // 戻る］として扱う。
     await app.key('Escape', { repeat: true });
     expect(app.has('draft-discard-confirm')).toBe(true);
     await app.key('Escape');
@@ -517,7 +518,7 @@ describe('B464・B465: 地図の角選択・履歴・共有解除の配線', () 
 describe('B478: 共有解除後の吸着の抑えを履歴と一緒に戻す', () => {
   async function setup(singleSharedCorner = false, autoColor = true) {
     const a = leafTile('a', -20, -12, 20, 24);
-    // 一つの角だけを共有する場合、その解除で隣接関係が消えて自動配色が走る。
+    // 一つの角だけを共有する場合、共有を解除すると隣接関係が消えて自動配色が実行される。
     const b = leafTile('b', 0, singleSharedCorner ? 12 : -12, 20, 24, undefined, [a]);
     const c = leafTile('c', 40, 30, 20, 24);
     const app = await mount({ ...buildEmptyProject(), histories: [a, b, c].map((tile) =>
@@ -660,7 +661,8 @@ describe('B478: 共有解除後の吸着の抑えを履歴と一緒に戻す', (
       featureByIdAt(root, timePointYear(1150), fid(id))!.color);
     const beforeColors = colors(h.beforeUnshare);
     const detachedColors = colors(h.detached);
-    // 色の変わらない材料ではこの不具合を踏めない。自動配色だけ切った対照も置く。
+    // 色の変わらないテストデータではこの不具合を再現できない。自動配色だけを無効にした対照も
+    // 用意する。
     if (auto) expect(detachedColors).not.toEqual(beforeColors);
     else expect(detachedColors).toEqual(beforeColors);
     await h.undo();
@@ -734,7 +736,7 @@ describe('B483: 相手の同じ輪の角へ共有角を引く', () => {
     expect(checkConsistency(before, CAL).inconsistencies).toEqual([]);
     await app.drag([0, 12], [4, 12]);
     const after = app.store.getState().domain;
-    // 引かずに終わる空振りでなく、隣の輪に長さ0の辺が生じるため断っている。
+    // 何もせず終わる空振りではなく、隣の輪に長さ 0 の辺が生じるため拒否している。
     expect(after).toBe(before);
     expect(app.text('statusbar-result')).toContain(RING_BREAK_PHRASE_TEXT.zeroLengthEdge);
     expect(app.text('statusbar-result')).toContain('leaf-b');
@@ -977,7 +979,7 @@ describe('B392: 存続期間の変更を元に戻す枠', () => {
       fireEvent.change(screen.getByTestId(`${entry}-year`), { target: { value: '1700' } });
     });
     await app.click('save-button');
-    // 終わる年が替わるので、下位領域を残すか、同じ年に終わらせるかを聞く。
+    // 終了年が変わるので、下位領域を残すか、同じ年に終わらせるかを確認する。
     await app.click('interval-save-impact-confirm');
     const after = app.store.getState().domain;
     expect(after).not.toBe(before);
@@ -2078,7 +2080,7 @@ describe('B374: 終了で実効の存続期間をすべて消さない', () => {
       const intent = buildEndHereIntent(fid('p'), target.anchor.id, target.start);
       const refused = { ok: false, reason: { code: mode === 'empty-prefix' ? 'endHereNoSurvivingPeriod' : 'endNotAfterStart' } };
       expect(previewAnchorIntervalForRoot(before, intent)).toEqual(refused);
-      // 押せない項目をすり抜けて確定の命令まで届いても、同じ理由で断る。
+      // 押せない項目をすり抜けて確定の命令まで届いても、同じ理由で拒否する。
       const begun = createLiveIntervalBinding({
         getRoot: () => before,
         nextVertexId: () => { throw new Error('断る操作は頂点を作らない'); },
@@ -2703,7 +2705,7 @@ describe('B35: 文書の入れ替えと分断線', () => {
       expect(app.store.getState().domain).not.toBe(before);
       expect(screen.queryByDisplayValue(ledgerDraftText)).not.toBeInTheDocument();
       expect(JSON.stringify(serialize(app.store.getState().domain))).not.toContain(ledgerDraftText);
-      // 自分で捨てると答えた直後なので、年・鍵・道具が変わって捨てたときの理由文は出さない。
+      // 自分で破棄すると選んだ直後なので、年・鍵・道具が変わって破棄したときの理由文は表示しない。
       expect(app.text('statusbar-result')).not.toContain(LEDGER_STRINGS.editDiscardedContextChanged);
     },
   );
@@ -3064,8 +3066,8 @@ it('B430: 道具に捨てると答えた描きかけは右の欄の確認が終�
   expect(app.text('knife-point-count')).toBe('0');
 });
 
-// 影響確認の画面は全画面で地図への入力を止めるため、通常の画面操作ではこの描き足しに
-// 到達できない。fireEvent で越えて呼び出し、到達できないケースへの備えとして固定する。
+// 影響確認の画面は全画面で地図への入力を止めるため、通常の画面操作ではこの描き足しに到達できない。
+// fireEvent で画面の制御を越えて呼び出し、到達できないケースへの備えとしてテストに固定する。
 it('B430の残り: 影響の確認の間に描き足した分も、承認後の道具の確認で聞く', async () => {
   const e = leafTile('e', 0, 30, 10, 10, 'p');
   const world: DomainProject = {
@@ -3158,9 +3160,9 @@ it('B385: 影響の確認が道具・右の欄より先で、取り消せば全�
   expect(featureByIdAt(app.store.getState().domain, at, fid('e'))).toBeUndefined();
 });
 
-// 影響を数えたあと確認を待つ間に記録が変わったら、数えた影響と食い違う確定をせず断る。
-// 記録の差し替えでは確認自体が閉じる（App.tsx の外部差し替え監視）ため、
-// ここでは確認中に実行できる取り消しで記録を変える。
+// 影響を算出したあと確認を待つ間に記録が変わった場合は、算出した影響と食い違う確定は行わず
+// 拒否する。記録の差し替えでは確認自体が閉じる（App.tsx の外部差し替え監視）ため、ここでは確認中に
+// 実行できる取り消しで記録を変える。
 function pBundlesOnlyEWorld(): DomainProject {
   const e = leafTile('e', 0, 30, 10, 10, 'p');
   return {
@@ -4079,8 +4081,8 @@ describe('B58: 解けた時点の除外を後の重複へ当てない', () => {
     await app.flush();
     await app.click('repair-apply');
 
-      // より新しい年の行の既定「最上位」は重複自体を直さないので再確認になる。
-      // より古い年の「除外」が誤って当たると州が全部の時点から消える。
+      // より新しい年の行の既定「最上位」は重複自体を直さないので再確認になる。より古い年の「除外」
+      // が誤って適用されると州が全部の時点から消える。
     expect(app.has('repair-unresolved')).toBe(true);
     expect(app.store.getState().domain).toBe(old);
     expect(screen.getByTestId('repair-list')).toHaveTextContent(precision === 'year' ? '200年' : '100年1月9日');
@@ -4905,7 +4907,7 @@ it.each(['exact', 'pinned', 'unpinned', 'non-color', 'clean', 'stale'] as const)
     expect(nameInput()).toHaveValue(mode === 'non-color' || mode === 'exact' ? '編集中' : 'ジー');
     expect(app.has('draft-discard-confirm')).toBe(false);
     if (mode === 'exact') {
-      // 触っていない色は新しい値に合い、続けて保存しても古い色へ戻らない。
+      // 変更していない色は新しい値に合い、続けて保存しても古い色へ戻らない。
       const { STYLE_STRINGS } = await import('./property/style-section');
       expect(screen.getByLabelText(STYLE_STRINGS.fillColorLabel)).toHaveValue('#000000');
       await app.click('save-button');
@@ -5113,7 +5115,7 @@ it.each(['sidebar', 'timeline'] as const)(
   },
 );
 
-// 地図のメニューは確認を重ねず、プロパティ編集の選択はツールの側から聞く。
+// 地図のメニューは確認を重ねず、プロパティ編集の選択はツール側から確認する。
 describe('B385: 右クリックのプロパティ編集', () => {
   const openRowProperties = async (app: AppBench, id: string): Promise<void> => {
     await openLedgerRowMenu(app, id);

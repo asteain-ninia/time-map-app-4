@@ -167,7 +167,7 @@ describe('初期表示に何を出すか（裁定 §N-5 の (A)）', () => {
     renderForm();
 
     const advanced = screen.getByTestId('basic-info-advanced') as HTMLDetailsElement;
-    // 畳める入れ物そのものであること（見出しだけ別に作って中身は出しっぱなし、を防ぐ）。
+    // 折りたたみできる要素そのものであること（見出しだけ別に作って中身を常に表示する実装を防ぐ）。
     expect(advanced.tagName).toBe('DETAILS');
     expect(advanced.open).toBe(false);
 

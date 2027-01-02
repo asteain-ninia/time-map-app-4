@@ -38,7 +38,7 @@ interface Face {
   readonly vertices: readonly Vertex[];
 }
 
-/** 頂点の id を指定した面（吸着した角は既存の頂点の id をそのまま持つ）。存在期間は［from, 9999］。 */
+/** 頂点の id を指定した面（吸着した角は既存の頂点の id をそのまま持つ）。存続期間は［from, 9999］。 */
 function face(id: string, corners: readonly Corner[], from: number): Face {
   const vertices = corners.map(([vid, lon, lat]) => createVertex(asVertexId(vid), { lon, lat }));
   const feature = createLeafFeature(

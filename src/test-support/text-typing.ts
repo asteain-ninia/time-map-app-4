@@ -1,9 +1,10 @@
-// 文字と数値の欄への打鍵を、ブラウザと同じ順のイベントで真似る（文字の Ctrl+Z の検査用）。
+// テキスト欄と数値欄へのキー入力を、ブラウザと同じ順のイベントで再現する（テキストの Ctrl+Z の
+// テスト用）。
 import { fireEvent } from '@testing-library/react';
 
 export type TextField = HTMLInputElement | HTMLTextAreaElement;
 
-/** 要素自身の書き込み口を通さずに値を書く（ブラウザの打鍵と同じく、React に変更と見せる）。 */
+/** 要素自身のセッターを通さずに値を書き込む（ブラウザのキー入力と同様に、React に変更として認識させる）。 */
 function write(field: TextField, value: string): void {
   const prototype = field instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
   Object.getOwnPropertyDescriptor(prototype, 'value')!.set!.call(field, value);
@@ -19,7 +20,7 @@ export function spinInto(field: TextField, value: string): void {
   write(field, value);
   fireEvent(field, new Event('input', { bubbles: true }));
 }
-/** 打鍵を送る。止まらなければ、ブラウザと同じく文字の取り消しの合図を出す。 */
+/** キー入力を送る。キャンセルされなければ、ブラウザと同様にテキストの取り消しイベントを発火する。 */
 export function pressHistoryKey(key: 'z' | 'y', on: HTMLElement, init: KeyboardEventInit = {}): { readonly browserUndo: boolean } {
   const down = new KeyboardEvent('keydown', { key, ctrlKey: true, bubbles: true, cancelable: true, ...init });
   fireEvent(on, down);

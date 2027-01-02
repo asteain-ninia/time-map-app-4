@@ -206,9 +206,8 @@ describe('close ブリッジ: 未保存確認が許可するまで閉じない (
 
 describe('所見1（最終レビュー）: ACK タイムアウト ≠ 購読者不在 — 自動では閉じずダイアログで確認', () => {
   it('ACK が来なくても自動では閉じない: ネイティブ確認ダイアログを 1 枚だけ提示する', () => {
-    // ackTimeout で購読者不在とみなして確認を省略して閉じると、稼働中だが JS が
-    // ブロックされてフリーズした未保存のレンダラを確認なしに閉じてしまい、
-    // fail-closed の契約に反する。
+    // ackTimeout で購読者不在とみなして閉じると、稼働中だが JS がブロックされてフリーズした未保存の
+    // レンダラを確認なしに閉じてしまう。これは fail-closed の契約に反する。
     const { h, guard } = wired();
     guard.onCloseAttempt();
     expect(h.closeWindow).not.toHaveBeenCalled();

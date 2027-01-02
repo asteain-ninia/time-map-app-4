@@ -1,5 +1,5 @@
-// 確定前の検査: 世界を 1 周ずらした自分の写しと土地が重なる面を作らない（B664）。
-// 平らな輪としては辺が交わらないので、輪の傷の数え方（`domain/geometry/ring-flaws.ts`）が写しとも比べる。
+// 確定前の検査: 世界を 1 周ずらした自分の写しと土地が重なる面を作らない（B664）。平らな輪としては辺が
+// 交わらないので、輪の不備を数える処理（`domain/geometry/ring-flaws.ts`）で写しとも比較する。
 
 import { act, renderHook } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';

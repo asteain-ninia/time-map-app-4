@@ -1,4 +1,4 @@
-// B69: 切る計算は一度。接辺して一つになった外周は選択せず、離れた島だけを選択する。
+// B69: 切る計算は 1 回だけ。辺で接して 1 つになった外周は選択せず、離れた島だけを選択する。
 import { expect, it } from 'vitest';
 import { prepareSplit, SPLIT_CHECK_STATUS } from '../../domain/knife';
 import { QUANTIZE_SCALE, toCell } from '../../domain/geometry/quantize';

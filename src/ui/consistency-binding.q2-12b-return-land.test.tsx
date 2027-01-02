@@ -78,7 +78,7 @@ function anchorYears(root: DomainRoot, id: string | FeatureId): number[] {
   return (root.histories.find((h) => h.featureId === fid(String(id)))?.series.entries ?? []).map((e) => e.start.year);
 }
 
-/** すぐ前と同じ中身の歴史の錨を全部まとめた記録（年ごとの中身だけを比べる）。 */
+/** 直前と同じ内容の歴史の錨をすべてまとめた記録（年ごとの内容だけを比べる）。 */
 function withoutRepeats(root: DomainRoot): DomainRoot {
   return {
     ...root,
@@ -108,7 +108,7 @@ describe('問 2 の段 Q2-12b: 州が居なくなった前の側の年の土地�
     const forward = startAt(drawn, 'C', 1200, 1100);
     expect(lookAt(forward, 'P', 1150).kind).toBe(FEATURE_KIND.Aggregate);
     const back = startAt(forward, 'C', 1100, 1200);
-    // 1 手目が国に作った 1100 年の歴史の錨は、1000 年と同じ 1 枚の面に戻るので消える。
+    // 最初の操作が国に作った 1100 年の歴史の錨は、1000 年と同じ 1 枚の面に戻るので消える。
     expect(anchorYears(back, 'P')).toEqual([1000, 1200]);
     expect(contentOf(back)).toEqual(contentOf(drawn));
     expect(complaints(back)).toEqual([]);
@@ -233,7 +233,8 @@ describe('問 2 の段 Q2-12b: 州が居なくなった前の側の年の土地�
     expect(lookAt(forward, 'B', 1200).kind).toBe(FEATURE_KIND.Aggregate);
     const back = startAt(forward, 'A', 1000, 1500);
     expect(contentOf(back)).toEqual(contentOf(moved));
-    // 所属変更の年を後ろへ動かしても、国 B の土地に州 A の土地は入らない（A は最上位のまま居る）。
+    // 所属変更の年をより新しい年へ動かしても、国 B の土地に州 A の土地は入らない（A は最上位のまま
+    // 残る）。
     const later = startAt(moved, 'A', 1500, 1700);
     expect(lookAt(later, 'B', 1600).kind).toBe(FEATURE_KIND.Leaf);
     expect(areaAt(later, 'B', 1600)).toBe(100);
@@ -350,7 +351,8 @@ describe('問 2 の段 Q2-12b: 州が居なくなった前の側の年の土地�
 
   it('同じ中身の歴史の錨が続く国で、その 1 本目の削除は、記録が変わらないので「消しても変わらない」で断る', () => {
     const moved = reparent(tiles(['A', 'B', 'C']), 'A', 'B', 1500);
-    // B の 1500 年の集約地物の歴史の錨を 1700 年で割った、同じ中身の 2 本を持つ記録（前の操作が残した形）。
+    // B の 1500 年の集約地物の歴史の錨を 1700 年で分割した、同じ内容の 2 つを持つ記録（前の操作が残した
+    // 形）。
     const root: DomainRoot = {
       ...moved,
       histories: moved.histories.map((h) => (h.featureId === fid('B') ? { featureId: h.featureId, series: splitSeriesAt(h.series, h.featureId, Y(1700), calendar, 'userEdit') } : h)),
@@ -725,7 +727,8 @@ describe('すぐ前と中身が同じになった歴史の錨を消す（所有�
   });
 
   it('編集の影響を受けていない年の、前から同じ中身だった歴史の錨は残る', () => {
-    // 1050 年は州を描く前、1400 年は動かした州がどちらの記録でも居る年。どちらも中身が変わらない。
+    // 1050 年は州を描く前、1400 年は動かした州がどちらの記録でも存在する年。どちらも中身が
+    // 変わらない。
     const root = createAnchorHere(createAnchorHere(addPoly(country(), 'C', square(10, 10, 10), 1200, 'P'), 'P', 1050), 'P', 1400);
     const after = startAt(root, 'C', 1200, 1300);
     expect(anchorYears(after, 'P')).toEqual([1000, 1050, 1300, 1400]);

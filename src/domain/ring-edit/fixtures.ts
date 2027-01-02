@@ -15,7 +15,7 @@ export const vid = (s: string): VertexId => asVertexId(s);
 export const rid = (s: string): RingId => asRingId(s);
 export const coord = (lon: number, lat: number): WorldCoordinate => createCoordinate(lon, lat);
 
-/** 点を順に打った下書きの列（道具と同じく、直前の点から短いほうに置く）。 */
+/** 点を順に打った下書きの列（ツールと同じく、直前の点から短いほうに置く）。 */
 export function drawn(points: readonly (readonly [number, number])[]): readonly WorldCoordinate[] {
   const out: WorldCoordinate[] = [];
   for (const [lon, lat] of points) out.push(placedShortWay(out.at(-1), coord(lon, lat)));

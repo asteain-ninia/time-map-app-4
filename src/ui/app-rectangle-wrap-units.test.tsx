@@ -34,7 +34,7 @@ it.each([
   expect(Number(layer.dataset.panX)).toBe(0);
   const expected = tile.vertices.map(v => String(v.id)).sort();
   const selected = () => [...app.store.getState().selection.vertexIds].map(String).sort();
-  // まず画面内の通常の矩形で、同じ入口が実際に四隅を選べることを確かめる。
+  // まず画面内の通常の矩形で、同じ操作で実際に四隅を選べることを確かめる。
   await app.drag([start, -10], [shortFinish, 10]);
   expect(selected()).toEqual(expected);
   expect(app.store.getState().selection.vertexOwner).toBe('face');

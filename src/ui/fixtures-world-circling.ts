@@ -74,7 +74,7 @@ export function bandWithMiddles(east: readonly number[], west: readonly number[]
 export const slantedBand = (): Face => bandOf([
   'tw -180 -64', 't1 -90 -64', 't2 0 -61', 't3 90 -64', 'te -180 -64', 'be -180 -84', 'b3 90 -84', 'b2 0 -84', 'b1 -90 -84', 'bw -180 -84',
 ]);
-/** 斜めの海岸線をまたぐ範囲。切り口の緯度は目盛りに乗らず、海岸線の辺の両側へ丸まる。 */
+/** 斜めの海岸線をまたぐ範囲。切り口の緯度は目盛り上に乗らず、海岸線の辺の両側へ丸められる。 */
 export const ACROSS_SLANT: readonly (readonly [string, readonly LonLat[]])[] = [
   ['四角', [[-40, -70], [-20, -70], [-20, -55], [-40, -55]]],
   ['細い三角', [[-80, -70], [-70, -70], [-30, -55]]],

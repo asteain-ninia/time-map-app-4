@@ -91,14 +91,14 @@ export function reopen(root: DomainProject): DomainProject {
   return manifestToProject(parsed.manifest) as DomainProject;
 }
 
-/** その年の記録に載っている地物。上位領域や下位領域が居ないために存在しない地物も入る。 */
+/** その年の記録に載っている地物。上位領域や下位領域がないために存在しない地物も含まれる。 */
 export const recordedFeaturesAt = (root: DomainProject, year: number): Feature[] =>
   root.histories.flatMap((h) => {
     const r = resolveAt(h.series, timePointYear(year), calendar);
     return r.kind === 'present' ? r.entry.anchor.snapshot.features : [];
   });
 
-/** その年の記録に載っている頂点。同じ頂点を引く歴史ごとに 1 つずつ並ぶ。 */
+/** その年の記録に載っている頂点。同じ頂点を参照する歴史ごとに 1 つずつ並ぶ。 */
 export const recordedVerticesAt = (root: DomainProject, year: number): Vertex[] =>
   root.histories.flatMap((h) => {
     const r = resolveAt(h.series, timePointYear(year), calendar);

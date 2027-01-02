@@ -25,7 +25,7 @@ vi.mock('../geo/index', async (importOriginal) => {
 
 describe('複製が効かないとき', () => {
   it('引き残しを検算が断る', () => {
-    // 面の 2 つ目の片は基準 0 の窓の外へ出ていて、子は窓の反対側に置かれる。
+    // 面の 2 つ目の部分は基準 0 の窓の外へ出ていて、子は窓の反対側に置かれる。
     const r = subtractAcrossSeam(
       [[box(-10, -10, 10, 10)], [box(170, -10, 190, 10)]],
       [[box(181, -1, 183, 1)]],
@@ -57,7 +57,8 @@ describe('複製が効かないとき', () => {
       },
     );
     if (r.status === 'proposal') throw new Error('確定してしまった');
-    // 内部の断りの文にしない。合わないのは残りの面積で、利用者に取れる手がある（B110）。
+    // 内部向けの拒否メッセージにしない。合わないのは残りの面積で、利用者に取れる対処がある
+    // （B110）。
     expect(r.kind).toBe('remainder-mismatch');
     expect(r.message).toBe(MSG_AFFILIATION_REMAINDER_MISMATCH);
   });

@@ -34,7 +34,7 @@ import { buildEmptyProject } from './save-context';
 
 const GEODESY_KEYS: ReadonlySet<string> = new Set(['geo', 'equatorKm', 'equatorLengthKm', 'flattening']);
 
-/** 生のマニフェストの中で測地の値を持つ鍵を、場所 → 値の表にして全部挙げる。 */
+/** 生のマニフェストの中で測地の値を持つキーを、場所 → 値の表にしてすべて列挙する。 */
 function geodesyValues(value: unknown, path = ''): Record<string, unknown> {
   if (value === null || typeof value !== 'object') return {};
   const out: Record<string, unknown> = {};

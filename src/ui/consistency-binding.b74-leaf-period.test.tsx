@@ -239,7 +239,7 @@ describe('末端地物にした区間へ集約地物の歴史の錨を広げる�
     expect(intervalRejectionMessage(second.reason)).toBe(
       `${PROPERTY_STRINGS.intervalEditFailedPrefix}${PROPERTY_STRINGS.intervalAggregateWithoutChildren(formatTimePoint(Y(-50)), 'その年')}`,
     );
-    // 最初の一手の後の記録は、保存の前の確認も開き直しの検査も何も言わないまま。
+    // 最初の操作の後の記録は、保存前の確認でも開き直しの検査でも何も検出されないまま。
     expect(checkBeforeSave(after1, calendar)).toEqual([]);
     expect(loadIssues(reopen(after1))).toEqual([]);
   });

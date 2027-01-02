@@ -106,7 +106,7 @@ describe('地物一覧のチェックの範囲', () => {
     await app.click('list-mode-history');
     expect(app.has('ledger-marks-all')).toBe(false);
     expect(app.has('ledger-marks-none')).toBe(false);
-    // 件数と［チェックをすべて外す］は、どちらの一覧でも同じ相手を指すので残す。
+    // 件数と［チェックをすべて外す］は、どちらの一覧でも同じ対象を指すので残す。
     expect(app.has('ledger-marked-count')).toBe(true);
     await app.click('ledger-marks-clear');
     expect(marks()).toEqual([]);

@@ -51,7 +51,7 @@ const writeEnd = (root: DomainProject, id: string, anchorYear: number, end: numb
 const yearsOf = (root: DomainProject, id: string) =>
   existenceIntervals(existenceIndexOf(root.histories, calendar), fid(id)).map((iv) => [iv.start.year, iv.end?.year ?? null]);
 const nameAt = (root: DomainProject, id: string, year: number) => featureByIdAt(root, Y(year), fid(id))?.attributes.name;
-/** その年の上位領域。指す地物がその年に存在しなければ最上位と読む（undefined）。 */
+/** その年の上位領域。参照先の地物がその年に存在しなければ、最上位とみなす（undefined）。 */
 const parentAt = (root: DomainProject, id: string, year: number) => {
   const present = featuresAt(root, Y(year));
   const feature = present.find((f) => f.id === fid(id));
@@ -131,7 +131,7 @@ describe('［1100年で終了する］', () => {
       expect([1099, 1100, 1199, 1200].map((year) => parentAt(after, id, year)), id).toEqual([fid('N'), undefined, undefined, fid('N')]);
       expect(yearsOf(after, id), id).toEqual([[1000, null]]);
     }
-    // 州の記録は国を指したままで、国が存在しない年だけ最上位と読む（B191 段階 4）。
+    // 州の記録は国を参照したままにし、国が存在しない年だけ最上位とみなす（B191 段階 4）。
     for (const id of ['a', 'b']) expect(featureByIdAt(after, Y(1150), fid(id))?.parentId, id).toBe(fid('N'));
   });
 

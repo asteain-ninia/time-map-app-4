@@ -128,9 +128,9 @@ describe('assembleSplitProposal (FR-44 / FR-93 / FR-94)', () => {
 
   it('座標の変わらない元の頂点は id と体をそのまま使い、旧→新の対応には入れない（FR-95 / B136）', () => {
     const { feature, store, proposal } = setup();
-    // 正方形の 4 角は分割しても残る。すべてを新しい id に作り直して remap で隣を付け替えると、
-    // 形の変わらない隣に「頂点の id だけ違う錨」が立つ（B136）。残る角は元の
-    // id のまま断片が引き継ぎ、remap は空（自分自身への対応も入れない）。
+    // 正方形の 4 角は分割しても残る。すべてを新しい id に作り直して remap で隣を付け替えると、形の
+    // 変わらない隣に「頂点の id だけ違う錨」が立つ（B136）。残る角は元の id のまま分割片が引き
+    // 継ぎ、remap は空（自分自身への対応も入れない）。
     const originalIds = feature.shape.rings.flatMap((r) => r.vertexIds);
     const cited = new Set([
       ...proposal.inheritorShape.rings.flatMap((r) => r.vertexIds),
@@ -141,7 +141,8 @@ describe('assembleSplitProposal (FR-44 / FR-93 / FR-94)', () => {
       expect(proposal.vertexRemap.has(id)).toBe(false);
     }
     expect(proposal.vertexRemap.size).toBe(0);
-    // 束ねた頂点は元の体そのもの（座標を量子化し直さない。隣の錨が持つ体と同じ座標を保つ）。
+    // 束ねた頂点は元のオブジェクトそのものとする（座標を量子化し直さず、隣の錨が持つオブジェクトと
+    // 同じ座標を保つ）。
     for (const id of originalIds) {
       const bundled = proposal.vertices.find((v) => v.id === id);
       expect(bundled).toBe(store.byId.get(id));

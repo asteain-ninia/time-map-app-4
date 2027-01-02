@@ -78,7 +78,7 @@ describe('introducedLongEdgeStartIndexes: 頂点の移動', () => {
   });
 
   it('動いた頂点の両側の辺がどちらも 180 度以上になる形も、両方返す', () => {
-    // p(0)・q(10) の間の x を 30 度から 200 度へ動かす。保存の座標では x は -160 度で、どちらの辺も短く見える。
+    // p(0)・q(10) の間の x を 30 度から 200 度へ動かす。保存座標では x は -160 度で、どちらの辺も短く見える。
     const b = run(['p', 0, 0], ['x', 30, 20], ['q', 10, 40]);
     const a = run(['p', 0, 0], ['n', 200, 20], ['q', 10, 40]);
     expect(introducedLongEdgeStartIndexes(b, a, true, { previousIdOf: new Map([['n', 'x']]) })).toEqual([0, 1]);

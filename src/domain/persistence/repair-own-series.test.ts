@@ -224,7 +224,8 @@ describe('自分の系列の錨に、ほかの地物が載っている形（記�
     const inc = checkConsistency(project, CAL).inconsistencies.find((i) => i.kind === INCONSISTENCY.OrphanHistory)!;
     expect(inc).toBeDefined();
     const done = applyRepairWithReport(project, inc, REPAIR_OPTION.MaterializeOrphanHistory, CAL);
-    // g は消えない（以前と同じ）。c は 150〜300 年を自分の系列へ足し、300 年からの分は捨てたと数える。
+    // g は消えない（以前と同じ）。c は 150〜300 年を自分の系列へ追加し、300 年以降の分は捨てた件数に
+    // 数える。
     expect(presentAt(done.project, 'g', 350)).toBeDefined();
     expect(presentAt(done.project, 'c', 175)).toBeDefined();
     expect(presentAt(done.project, 'c', 350)).toBeUndefined();
@@ -232,7 +233,7 @@ describe('自分の系列の錨に、ほかの地物が載っている形（記�
   });
 });
 
-/** 持ち主の居ない歴史 O の錨に、自分の系列を持たない a が載っている（孤立した歴史の行の担当）。 */
+/** 持ち主のない歴史 O の錨に、自分の系列を持たない a が載っている（孤立した歴史の行の担当）。 */
 function orphanCarrierProject(alsoInP: boolean): DomainProject {
   const a = leafTile('a', 0, 0, 10, 10, 'P');
   const b = leafTile('b', 20, 0, 10, 10, 'P');
@@ -345,7 +346,7 @@ describe('開くときに確かめずに当てる修復（autoRepairOnLoad）', 
   });
 
   it('自分の系列を持たない地物が持ち主の居ない歴史にも載っていて、それが変わるなら当てない', () => {
-    // a は P の錨と、持ち主の居ない O の錨の両方に載っている。起こすと O の記録も移り、O が消える。
+    // a は P の錨と、持ち主のない O の錨の両方に載っている。起こすと O の記録も移り、O が消える。
     const project = orphanCarrierProject(true);
     const done = autoRepairOnLoad(project, CAL);
     expect(done.project).toBe(project);

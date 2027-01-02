@@ -11,7 +11,8 @@ import '@testing-library/jest-dom/vitest';
 import { cleanup } from '@testing-library/react';
 import { afterEach } from 'vitest';
 
-// jsdom には ResizeObserver が無い。大きさの変化を見張る部品を描けるように、何もしない代わりを置く。
+// jsdom には ResizeObserver が無い。サイズ変化を監視する部品を描画できるように、何もしない代替実装を
+// 置く。
 if (typeof (globalThis as { ResizeObserver?: unknown }).ResizeObserver === 'undefined') {
   class ResizeObserverStub {
     observe(): void {}

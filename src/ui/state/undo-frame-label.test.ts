@@ -169,13 +169,13 @@ describe('対象の名前を引く', () => {
     };
     const before = { ...current, histories: [...current.histories, unchanged] };
     const after = { ...current, histories: [...project(['a', '北ケナ州']).histories, unchanged] };
-    // 年の断面を先に用意し、ここでは名前を選ぶ判定の走査だけを数える。
+    // その年の状態を先に用意し、ここでは名前を選ぶ判定の走査だけを数える。
     featureByIdAt(before, Y0, A);
     featureByIdAt(after, Y0, A);
     reads = 0;
     expect(soleTouchedFeatureName(new Set([A, asVertexId('a-0')]), before, after, Y0)).toBe('北ケナ州');
     expect(reads).toBe(1);
-    // 次の確定でも、変わっていない系列の錨は見直さない（地物 id の覚えを使う）。
+    // 次の確定でも、変わっていない系列の錨は見直さない（記録しておいた地物 id を使う）。
     expect(soleTouchedFeatureName(new Set([A, asVertexId('a-0')]), before, after, Y0)).toBe('北ケナ州');
     expect(reads).toBe(1);
   });
@@ -191,7 +191,7 @@ describe('対象の名前を引く', () => {
     } } };
     const before = { ...current, histories: [...current.histories, { ...owner, series: { entries: [entry] } }] };
     const after = { ...current, histories: [...current.histories, { ...owner, series: { entries: [replacement] } }] };
-    // 頂点として届いた文字列も、別の年に実際の地物 id としてあれば除外しない。
+    // 頂点として渡された文字列も、別の年に実際の地物 id として存在する場合は除外しない。
     const touched = new Set([A, asVertexId('embedded')]);
     expect(soleTouchedFeatureName(touched, before, before, Y0)).toBe('南ケナ州');
     expect(soleTouchedFeatureName(touched, before, after, Y0)).toBeNull();

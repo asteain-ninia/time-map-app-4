@@ -1,5 +1,5 @@
-// B1069: 所属変更が重なりの解決で止まるときも、残す地物の選び方で変わらない終わる年は、確認の画面に表示する。実際の App で
-// 予告を読み、どちらの地物を残しても、確定した記録と合うことを確かめる。
+// B1069: 所属変更が重なりの解決で止まるときも、残す地物の選び方で変わらない終了年は、確認画面に表示する。実際の App
+// で予告を読み、どちらの地物を残しても確定した記録と合うことを確かめる。
 
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -77,7 +77,7 @@ async function preview(histories: readonly History[], marks: readonly string[]):
   return { app, lines: Array.from(screen.getByTestId('reparent-preview').querySelectorAll('li'), (e) => e.textContent ?? '') };
 }
 
-/** 重なりの解決で `keep` を残して確定し、地物の存在する期間（年）を引く関数を返す。 */
+/** 重なりの解決で `keep` を残して確定し、地物の存在する期間（年）を取得する関数を返す。 */
 async function resolveKeeping(app: AppBench, keep: string): Promise<(id: string) => (readonly [number, number | null])[]> {
   await app.click('reparent-options-confirm');
   await waitFor(() => expect(app.has('conflict-dialog')).toBe(true));
@@ -103,7 +103,7 @@ describe('B1069: 重なりの解決に進む所属変更の確認に、終わる
       const { app, lines } = await preview([...BASE, ...others], ['k']);
       expect(lines).toContain(REPARENT_STRINGS.previewRecordsNeedOverlapResolution);
       expect(endLines(lines)).toEqual([GOES_ON, ENDS]);
-      // 国の終わりは同じでも、その下の甲州だけが終わる年は変わり得る（第322）。
+      // 国の終了年は同じでも、その下の甲州だけの終了年は変わり得る（第322）。
       expectMayChange(lines, childMayEnd);
       const periods = await resolveKeeping(app, keep);
       expect(periods('k')).toEqual([[1000, 2000]]);
@@ -188,7 +188,7 @@ describe('B1069: 重なりの解決に進む所属変更の確認に、終わる
     }
   });
 
-  // 1600 年に甲州が消えていて、そこへ丁が移動する。所属変更で甲州が復活するまでは重ならない材料。
+  // 1600 年に甲州が消えていて、そこへ丁が移動する。所属変更で甲州が復活するまでは重ならないデータ。
   const laterOverlap = leaf('丁', undefined, [[1000, leafTile('d', 20, 0, 10, 10)], [1600, leafTile('d', 0, 0, 10, 10)]]);
 
   it('もともと終わる年を持たない末端地物を移すと、その終わりが保証できない場合にも知らせる', async () => {

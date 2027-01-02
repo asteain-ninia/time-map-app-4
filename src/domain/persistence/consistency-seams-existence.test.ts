@@ -47,7 +47,7 @@ import {firstOwnerHistories} from '../hierarchy/existence';
 import {randomSeamHistories} from './fixtures-unshared-seams';
 import {FEATURE_KIND, withoutDirectDomainMark} from '../feature';
 import {compare} from '../time/normalized';
-/** 各年の地図が実際に読む断面から、境検査専用の単年材料を独立に作る。 */
+/** 各年の地図が実際に読むデータから、境界検査専用の単年データを独立に作る。 */
 function oracle(histories: readonly FeatureHistory[]) {
   const collected=new Map<string,ReturnType<typeof detectUnsharedSeams>[number]>();
   for(const time of distinctAnchorTimes(histories,calendar)){

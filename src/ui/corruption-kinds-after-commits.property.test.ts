@@ -321,14 +321,14 @@ function world(): DomainRoot {
 }
 
 /**
- * 開くときの検査のうち、見る 6 つだけを「種類/詳細:地物@年」で返す。
- * 開くときに使うのは checkRepairConsistency である（consistency.ts の説明）。
- * checkConsistency との違いは、知らせるだけの行（unshared-seam・broken-territory-ring・
- * world-circling-ring・line-zero-length-edge）を足すかどうかだけで、inconsistencies は
- * 同じ runConsistency が作る。6 つはどれも知らせるだけの行ではないので、どちらの呼び方でも
- * 同じ行が出る。duplicate-id / cycle は HIERARCHY_VIOLATION の定数を参照する。
- * leaf-empty-shape には定数が無く、consistency.ts の detail リテラルをそのまま書く。
- * フィルタが空回りしないことは、下の陽性確認の検査で 6 つとも拾えることを見る。
+ * 開くときの検査のうち、調べる 6 つだけを「種類/詳細:地物@年」で返す。開くときに使うのは
+ * checkRepairConsistency である（consistency.ts の説明）。checkConsistency との違いは、
+ * 知らせるだけの行（unshared-seam・broken-territory-ring・world-circling-ring・
+ * line-zero-length-edge）を加えるかどうかだけで、inconsistencies は同じ runConsistency が作る。6
+ * つはどれも知らせるだけの行ではないので、どちらを呼び出しても同じ行が出る。duplicate-id / cycle は
+ * HIERARCHY_VIOLATION の定数を参照する。leaf-empty-shape には定数が無く、consistency.ts の detail
+ * リテラルをそのまま書く。フィルタが空回りしないことは、下の陽性確認の検査で 6 つとも
+ * 検出できることを確認する。
  */
 function sixKinds(root: DomainRoot): string[] {
   return checkRepairConsistency(root, calendar).inconsistencies
@@ -400,8 +400,8 @@ function boxOf(leaf: LeafFeature, root: DomainRoot, at: TimePoint) {
 }
 
 /**
- * `id` とその下位領域。所属変更の行き先の候補から生成の側で外す分である。
- * 画面では、候補の木の行としては出るが選べない（下の検査で確かめる）。
+ * `id` とその下位領域。所属変更の行き先候補から、生成時に除外する対象である。画面では候補の木の
+ * 行として表示されるが、選べない（下の検査で確かめる）。
  */
 function selfAndDescendants(features: readonly Feature[], id: FeatureId): Set<FeatureId> {
   const out = new Set<FeatureId>([id]);
@@ -419,8 +419,8 @@ function selfAndDescendants(features: readonly Feature[], id: FeatureId): Set<Fe
 }
 
 /**
- * 1 手の確定結果。`branches` は操作内の分岐（確定して記録が変わった手だけ数える）、
- * `asked` は重なりの確認が出て settle で解いた件数。
+ * 1 回の操作の確定結果。`branches` は操作内の分岐（確定して記録が変わった操作だけ数える）、`asked`
+ * は重なりの確認が出て settle で解決した件数。
  */
 interface Applied {
   readonly state: DomainRoot;
@@ -505,9 +505,9 @@ function applyOp(root: DomainRoot, op: Op, step: number): Applied | undefined {
       if (history === undefined) return undefined;
       const index = op.b % history.series.entries.length;
       const entry = history.series.entries[index]!;
-      // 画面では、値が違う項目だけ写す元を選べる（AnchorEditDialog）。項目ごとに、
-      // そのまま・古い錨から・新しい錨からを乱数で選ぶ。真ん中の錨では、古い側と
-      // 新しい側を同じ回に混ぜる形も出る。
+      // 画面では、値が異なる項目だけコピー元を選べる（AnchorEditDialog）。項目ごとに、そのまま・
+      // 古い錨から・新しい錨からのいずれかを乱数で選ぶ。真ん中の錨では、古い側と新しい側を同じ回に
+      // 混ぜる場合もある。
       const table = anchorEditTable(history.series, history.featureId, entry.anchor.id, {
         histories: root.histories,
         calendar,
@@ -667,11 +667,11 @@ function applyOp(root: DomainRoot, op: Op, step: number): Applied | undefined {
       ];
       const vertices = coords.map((c) => createVertex(ids.nextVertexId(), c));
       const featureId = ids.nextFeatureId();
-      // 画面で面の中に描いたときの上位領域の既定は、描いた点をすべて含む面のうち選べる
-      // いちばん内側のもの（useAddTool の defaultParentId）。候補には末端地物も入るが
-      // 直轄領は入らない（domain/add/parent-candidates.ts）ので、直轄領の中に描いた面は
-      // その上位領域の下に並ぶ。ここも同じにする。吸着で頂点を共有する形は作らないので
-      // sharedCandidateIds は空で、画面で吸着せずに描いた場合に当たる。
+      // 画面で面の中に描いたときの既定の上位領域は、描いた点をすべて含む面のうち選択できる最も
+      // 内側のもの（useAddTool の defaultParentId）。候補には末端地物も入るが直轄領は入らない
+      // （domain/add/parent-candidates.ts）ので、直轄領の中に描いた面はその上位領域の下に並ぶ。
+      // ここでも同じにする。吸着で頂点を共有する形は作らないので sharedCandidateIds は空で、画面で
+      // 吸着せずに描いた場合に当たる。
       const parentId = inside && !isDirectDomainLeaf(host) ? host.id : host.parentId;
       const feature = createLeafFeature(
         featureId,
@@ -898,12 +898,11 @@ function applyOp(root: DomainRoot, op: Op, step: number): Applied | undefined {
   }
 }
 
-// 分岐・mixed の種類ごとの確定回数の下限（expect は「下限より大きい」）。
-// 下限の決め方はここだけに書く。FC_SEED_OFFSET +0〜+20 の実測の最少が 20 回未満の
-// 項目は 0（1 回は走ったことだけを見る）、20 回以上の項目は最少の半分（切り捨て）に
-// 置く。操作ごとの下限・mixed の確定回数・settle で解いた回数・mixedAttempts の
-// 下限も同じ決め方である。
-// group・deleteHole・deleteVertex は確定 0 回の offset があるため入れない（下の注記）。
+// 分岐・mixed の種類ごとの確定回数の下限（expect は「下限より大きい」）。下限の決め方はここだけに
+// 書く。FC_SEED_OFFSET +0〜+20 の実測の最少が 20 回未満の項目は 0（1 回は実行されたことだけを
+// 確認する）、20 回以上の項目は最少の半分（切り捨て）とする。操作ごとの下限・mixed の確定回数・
+// settle で解決した回数・mixedAttempts の下限も同じ決め方である。group・deleteHole・deleteVertex は
+// 確定 0 回の offset があるため入れない（下の注記）。
 const BRANCH_FLOORS: ReadonlyArray<readonly [string, number]> = [
   ['setEnd:null', 0],
   ['setEnd:year', 18],
@@ -1049,8 +1048,8 @@ describe('確定の直後に、開くときの壊れ方 6 つが無い（性質�
 
   it('所属変更の候補では、自分と自分の下位領域は選べない', () => {
     // 画面（ReparentToolController）は、その年に存在する地物と存在しない集約地物を
-    // destinationCandidateFeatures で並べ、行ごとに isLegalNewParent で選べるかを決める。
-    // 候補の木の行としては出るが、選べる形では出ないことを、候補を作る関数で確かめる。
+    // destinationCandidateFeatures で並べ、行ごとに isLegalNewParent で選べるかを決める。候補の木の
+    // 行としては表示されるが、選択できる状態では表示されないことを、候補を生成する関数で確かめる。
     const root = world();
     for (const at of [y(1000), timePointYearMonthDay(1010, 3, 10), y(1020)]) {
       const existing = existingFeaturesAt(root, at);
@@ -1065,7 +1064,7 @@ describe('確定の直後に、開くときの壊れ方 6 つが無い（性質�
           const verdict = isLegalNewParent(forest, target.id, descendant);
           expect(verdict.ok, `${String(target.id)} の下位 ${String(descendant)}`).toBe(false);
           if (!verdict.ok) {
-            // 点・線は種別の理由で先に断られる。面の下位領域は循環の理由で断られる。
+            // 点・線は種別を理由に先に拒否される。面の下位領域は循環を理由に拒否される。
             expect([AFFILIATION_REJECT.Cycle, AFFILIATION_REJECT.ParentKind]).toContain(verdict.reason);
           }
         }
@@ -1094,8 +1093,8 @@ describe('確定の直後に、開くときの壊れ方 6 つが無い（性質�
           try {
             done = applyOp(root, op, step);
           } catch (error) {
-            // 例外は数えて下で上限を置く。画面の束ねが断りに変える形も、入力の組み立てや
-            // settle の呼び出しの誤りも、ここでは区別できないため、黙って捨てない。
+            // 例外は数えて下で上限を設ける。画面の束ねが拒否に変える場合も、入力の組み立てや settle
+            // の呼び出しの誤りも、ここでは区別できないため、黙って無視しない。
             bump(exceptions, op.kind);
             if (!exceptionMessages.has(op.kind)) {
               exceptionMessages.set(op.kind, error instanceof Error ? error.message : String(error));
@@ -1125,8 +1124,8 @@ describe('確定の直後に、開くときの壊れ方 6 つが無い（性質�
         const parsed = parseManifest(JSON.parse(JSON.stringify(serialize(root))) as unknown);
         if (parsed.outcome !== PARSE_OUTCOME.Ok) throw new Error(`開けない: ${JSON.stringify(parsed)}`);
         expect(sixKinds(manifestToProject(parsed.manifest))).toEqual([]);
-        // 確定した命令を全部元に戻してからやり直す。途中のどの状態でも 6 つが出ないことと、
-        // 両端の記録が元と一致することを見る。
+        // 確定した命令をすべて元に戻してからやり直す。途中のどの状態でも 6 つが出ないことと、両端の
+        // 記録が元と一致することを確認する。
         const final = root;
         for (let i = history.length - 1; i >= 0; i -= 1) {
           root = history[i]!.command.undo(root).state;
@@ -1164,11 +1163,10 @@ describe('確定の直後に、開くときの壊れ方 6 つが無い（性質�
       expect(branches.get(branch) ?? 0, branch).toBeGreaterThan(floor);
     }
     expect(askedCommits, 'settle で重なりを解いて確定した回数').toBeGreaterThan(ASKED_FLOOR);
-    // mixed の各種類は引かれた回数にも下限を置く。group（親の無い面が 2 つ要る）と
-    // deleteHole（穴を持つ面がその年に要る）と deleteVertex（頂点が 5 つ以上の面が要る）は
-    // 確定が 0 回の offset があるので、確定の
-    // 下限は置かず、引かれた回数だけを見る。allKinds 全種が記録を変えることは
-    // edit-roundtrip が見る。
+    // mixed の各種類は抽選された回数にも下限を設ける。group（親の無い面が 2 つ必要）と deleteHole
+    // （穴を持つ面がその年に必要）と deleteVertex（頂点が 5 つ以上の面が必要）は確定が 0 回の
+    // offset があるため、確定回数の下限は設けず、抽選された回数だけを確認する。allKinds の全種が
+    // 記録を変えることは edit-roundtrip で確認する。
     for (const kind of allKinds) expect(mixedAttempts.get(kind) ?? 0, `mixedAttempts:${kind}`).toBeGreaterThan(0);
     // 例外が増えたら落ちる。
     const exceptionTotal = [...exceptions.values()].reduce((sum, n) => sum + n, 0);

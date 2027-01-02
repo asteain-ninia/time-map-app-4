@@ -58,9 +58,9 @@ describe('edit-intent (教訓 5.24 / 5.15)', () => {
     expect(valuesFromFeature(area).autoColorEnabled).toBe(true);
     expect(v).toEqual({
       name: '織田領',
-      // 種別ラベル・参照名・作業メモも **保存の対象** である（設計書 §C.6 /
-      // FR-98）。付いていない状態は **空文字** で表す（ドメイン側では absent）。
-      // 唯一の空の形にしておかないと、no-op 判定が undefined と '' で食い違う。
+      // 種別ラベル・参照名・作業メモも **保存の対象** である（設計書 §C.6 /FR-98）。付いていない
+      // 状態は **空文字** で表す（ドメイン側では absent）。空の表現を統一しておかないと、no-op
+      // 判定が undefined と '' で食い違う。
       kindLabel: '',
       referenceName: '',
       detailDocument: '',
@@ -91,7 +91,7 @@ describe('edit-intent (教訓 5.24 / 5.15)', () => {
   });
 
   it('isNoOpEdit: 空白だけ・前後の空白は種別と参照名の正規化を通して比べる（幽霊の取り消しを作らない）', () => {
-    // 付いていない種別・参照名に空白だけを打っても、保存すると同じ地物になる。
+    // 付いていない種別・参照名に空白だけを入力しても、保存すると同じ地物になる。
     expect(isNoOpEdit(feature, { ...valuesFromFeature(feature), kindLabel: '   ' })).toBe(true);
     expect(isNoOpEdit(feature, { ...valuesFromFeature(feature), referenceName: '  ' })).toBe(true);
     const labelled = withReferenceName(withKindLabel(feature, '州'), '出界百科: 織田領');

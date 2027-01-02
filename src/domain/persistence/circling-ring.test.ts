@@ -1,4 +1,4 @@
-// 世界を一周する輪郭（技術方針 §6.27）の種類と極の側が、保存・読み込み・比べ・検査を通ること。
+// 世界を一周する輪郭（技術方針 §6.27）の種類と極の側が、保存・読み込み・比較・検査を通ること。
 import { describe, expect, it } from 'vitest';
 
 import { anchorRecordKey } from '../affiliation/absorb-repeated-anchors';
@@ -241,13 +241,13 @@ describe('検査', () => {
         .filter((row) => row.kind === 'broken-territory-ring').map((row) => String(row.ringId));
     const notCircling = { points: box(0, 20, 10, 30), side: 'north' } as const;
     const [outer, sea] = NESTED as [Spec, Spec];
-    // 領土の輪は壊れた輪として知らせるので、親とも、中の穴とも、兄弟とも比べない。
+    // 領土の輪は壊れた輪として通知するため、親とも、中の穴とも、兄弟とも比較しない。
     const island: Spec = { id: 'x', ...notCircling, inHole: 'hole' };
     expect([violations(outer, sea, island), noticed(outer, sea, island)]).toEqual([[], ['x']]);
     const lake: Spec = { id: 'h', points: box(50, 50, 60, 60), holeOf: 'x' };
     const base: Spec = { id: 'x', ...notCircling };
     expect([violations(base, lake), noticed(base, lake)]).toEqual([[], ['x']]);
-    // 穴は壊れた輪の知らせに入らないので、親に収まらない穴としてだけ言う。
+    // 穴は壊れた輪の通知に含まれないため、親に収まらない穴としてだけ報告する。
     const hole: Spec = { id: 'h', ...notCircling, holeOf: 'outer' };
     const sibling: Spec = { id: 'lake', points: box(5, 25, 15, 35), holeOf: 'outer' };
     const inner: Spec = { id: 'inner', points: box(50, 50, 60, 60), inHole: 'h' };

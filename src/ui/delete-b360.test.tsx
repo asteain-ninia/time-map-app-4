@@ -1,4 +1,4 @@
-// B360: 全部の年から削除の後、下位領域の居ない年の集約地物の記録は残し、食い違いを作らない。
+// B360: すべての年から削除した後、下位領域が無い年の集約地物の記録は残し、食い違いを作らない。
 import { describe, expect, it } from 'vitest';
 
 import { aggregate, history, leafTile, fid } from '../domain/deletion/fixtures';

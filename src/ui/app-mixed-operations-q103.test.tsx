@@ -332,10 +332,11 @@ async function operation(app: AppBench,op: Op,index:number): Promise<Outcome> {
 }
 
 /**
- * FR-119 の選択項目と、FR-58 の月日を含む隣の歴史の錨との境界。ここでは C の所属・形は歴史の錨間で
- * 同じで、前後の名前は異なる。移動する日は他の歴史の錨や所属の境界をまたがない。名前だけの写しと
- * 日だけの移動では、変更した項目と FR-58 の直前の終了だけを除いて同じ区域も照合する。形・所属・削除・
- * U13 では、頂点追加や所属の繰り越しが許されるため（FR-55 の例外と、B1520 の前の動き）、断定しない。
+ * FR-119 の選択項目と、FR-58 の月日を含む隣の歴史の錨との境界を確認する。ここでは C の所属・形は
+ * 歴史の錨間で同じで、前後の名前は異なる。移動する日は他の歴史の錨や所属の境界をまたがない。
+ * 名前だけの写しと日だけの移動では、変更した項目と FR-58 の直前の終了を除いて、同じ区域も照合する。
+ * 形・所属・削除・U13 では、頂点追加や所属の繰り越しが許されるため（FR-55 の例外と B1520 の前の
+ * 動作）、一致を断定しない。
  */
 function verifyAnchorScope(before: Manifest,after: Manifest,p: Proof): number {
   const original=entry(before,p.id,p.anchor), next=entry(after,p.id,p.anchor);
@@ -357,7 +358,7 @@ function verifyAnchorScope(before: Manifest,after: Manifest,p: Proof): number {
       const actual=entry(after,h.featureId,e.anchor.id);
       const allowed=structuredClone(e);
       if(p.kind==='day'&&h.featureId===p.id&&e===own.entries[i-1]&&e.end!==null){
-        // FR-58: 既存の終了が移動先より後なら、直前の錨の終了を新しい開始に縮める。
+        // FR-58: 既存の終了が移動先より後なら、直前の歴史の錨の終了を新しい開始に縮める。
         if(compare(e.end,original!.start,cal)===0||compare(e.end,expected.start,cal)>0){
           expect(actual?.end===null||actual?.end!==undefined&&compare(actual.end,expected.start,cal)===0, '直前の有効終わり').toBe(true);
           allowed.end=actual!.end;

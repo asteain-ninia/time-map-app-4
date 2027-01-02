@@ -296,7 +296,7 @@ function cssRules(css: string): readonly { selector: string; body: string }[] {
 describe('HB4-1 — プレビュー SVG に CSS 由来の反転が掛からない', () => {
   it('.knife-preview 系のルールが存在し、transform を一切持たない', () => {
     const rules = cssRules(knifeCss);
-    // ルール抽出が壊れていない(= 空振りで緑になっていない)ことの自己検証。
+    // ルール抽出が壊れていない(= 何も抽出されずにテストが成功していない)ことの自己検証。
     expect(rules.some((r) => /(^|,|\s)\.knife-preview\s*$/.test(r.selector))).toBe(true);
 
     const previewRules = rules.filter((r) => /\.knife-preview\b/.test(r.selector));

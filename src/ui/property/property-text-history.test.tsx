@@ -93,7 +93,7 @@ function mount(series: AnchorSeries | null = null) {
   };
 }
 const name = (): HTMLInputElement => screen.getByLabelText<HTMLInputElement>(PROPERTY_STRINGS.nameLabel);
-/** 打って消し、確定済みの名前へ戻す（未確定の変更は無く、文字の履歴だけが残る）。 */
+/** 入力して削除し、確定済みの名前へ戻す（未確定の変更はなく、文字の履歴だけが残る）。 */
 function typeAndErase(): void {
   typeInto(name(), '国x');
   typeInto(name(), '国', 'deleteContentBackward');

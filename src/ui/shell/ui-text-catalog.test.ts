@@ -59,7 +59,7 @@ const FILES: readonly SourceFile[] = [
     path: 'src/ui/baz/Use.tsx',
     text: "import { BAR } from '../bar/index';\nexport const all = Object.values(BAR);",
   },
-  // 中核の表は、中核からしか引かれなければ表の置き場から画面を推定する
+  // 中核の表は、中核からしか参照されなければ配置場所から画面を推定する
   { path: 'src/domain/knife/messages.ts', text: "export const MSG_KNIFE = '切れません。';" },
   { path: 'src/domain/knife/run.ts', text: "import { MSG_KNIFE } from './messages';\nexport const m = MSG_KNIFE;" },
   // 検査からの参照は別に数える

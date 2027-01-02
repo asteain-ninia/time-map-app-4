@@ -153,7 +153,7 @@ describe('無効の見え方（土台の 1 か所）', () => {
 });
 
 describe('押された状態の色の組（教訓 5.104）', () => {
-  /** 地が薄い色で、文字は部品の暗い色のままでよい規則（コントラストは E2E が測る）。 */
+  /** 背景が薄い色で、文字は部品の暗い色のままでよい規則（コントラストは E2E で測る）。 */
   const LIGHT_BACKGROUND = new Set([
     "html button[aria-pressed='true']:disabled",
     ".parent-tree__pick[aria-selected='true']",
@@ -225,7 +225,8 @@ describe('B474: 所属変更の長い名前が板の幅を広げない', () => {
   const css = cssIn('reparent.css');
 
   it('板の外寸を制限し、空白のない長い文も折り返す', () => {
-    // 幅と折り返しは、確認やダイアログに共通の規則（`shell.css` の `--dialog-w`）が持つ。ここで別の幅を書かない。
+    // 幅と折り返しは、確認やダイアログに共通の規則（`shell.css` の `--dialog-w`）で定める。ここで別の幅を
+    // 書かない。
     expect(decl(ruleBody('.reparent-options-dialog', css), 'width')).toBeUndefined();
     const shared = styleRules(shellCss).find((rule) => decl([rule.style], 'width') === 'var(--dialog-w)');
     expect(shared?.selectorText).toContain('.reparent-options-dialog');
@@ -268,7 +269,7 @@ describe('灰色の直値（B103）', () => {
 });
 
 describe('板の器（N-19 / N-20）', () => {
-  /** 変数の定義そのものと、板でない小さな吹き出し（検索して移動の候補）は外す。 */
+  /** 変数の定義そのものと、パネルではない小さな吹き出し（検索して移動の候補）は除外する。 */
   const isBoard = (selector: string): boolean => /-dialog$/.test(selector) || selector === '.draggable-panel';
 
   it('板の角丸と影は変数から引く（角丸 8px の板と 12px の板を作らない）', () => {

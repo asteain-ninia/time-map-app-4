@@ -183,8 +183,8 @@ describe('createAddSnapPorts — 吸着（FR-31）', () => {
     // 下書きへ入れる座標は **押した位置と同じ周回**（187）。ここを元の値のままにすると、隣の
     // 頂点との経度差が 360 度近くになり、N-51 が誤動作する。
     expect(hit?.coordinate.lon).toBeCloseTo(187, 6);
-    // 保存する体は **元の値**（-173）。共有頂点は同じ id を 2 つの地物が指すので、
-    // 体が食い違ってはいけない。
+    // 保存する座標の本体は **元の値**（-173）。共有頂点は同じ id を 2 つの地物が参照するため、
+    // 座標の本体が食い違ってはいけない。
     expect(hit?.bodyCoordinate.lon).toBeCloseTo(-173, 6);
     // 2 つはちょうど 1 周回ぶん違う。
     expect(hit!.coordinate.lon - hit!.bodyCoordinate.lon).toBeCloseTo(360, 6);
@@ -364,7 +364,8 @@ describe('createAddSnapPorts — FR-29 の末端判定', () => {
   });
 
   it('境界の上は「内側」ではなく「線の上」として返る', () => {
-    // 境界の上も入れ子の見分けに要る。返さないと、親の角へ吸着した点が、入れ子と認められなくなる。
+    // 境界上の点も入れ子の判定に必要。これを返さないと、親の角へ吸着した点が入れ子と
+    // 認められなくなる。
     const root = withAdded(project([]), squareLeaf('f-a', 'v-a', 0, 0, 4), time.year);
     const ports = portsFor(root, { centerLon: 2, centerLat: 2, zoom: 10 });
     const [hit] = ports.terminalsAt({ lon: 0, lat: 0 });

@@ -1,4 +1,4 @@
-// 整合性の検査に渡す材料。全部の地物が自分の歴史の錨を持つ形で書く。
+// 整合性の検査に渡すテストデータ。すべての地物が自分の歴史の錨を持つ形で書く。
 
 import { createAnchor } from '../anchor';
 import { createAnchorEntry } from '../anchor-series';

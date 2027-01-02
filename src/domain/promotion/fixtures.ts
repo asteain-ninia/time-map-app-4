@@ -1,4 +1,4 @@
-// 直轄領の単体テストで共通に使う、面・記録・採番と、本体に頼らない面積の計算。
+// 直轄領の単体テストで共通に使う面・記録・採番と、本体に依存しない面積計算。
 
 import { createBasicAttributes, createColorInfo } from '../attributes';
 import { createCoordinate } from '../coordinate';
@@ -19,8 +19,8 @@ export interface BuiltLeaf {
 }
 
 /**
- * 連続の座標で書いた外周 1 本の末端。頂点の番号は `<id>-<firstIndex>` から並べる。経度は畳んで
- * 保存する（`keepPlus180` なら 180 はそのまま）。
+ * 連続座標で書いた外周 1 本の末端地物。頂点の番号は `<id>-<firstIndex>` から並べる。経度は範囲内に
+ * 収めて保存する（`keepPlus180` なら 180 はそのまま）。
  */
 export function outerRingLeaf(
   id: string,
@@ -45,7 +45,7 @@ export function outerRingLeaf(
   };
 }
 
-/** 輪ごとに 1 つの外周を持つ、最上位の末端（離れた土地）。経度は畳んで保存する。 */
+/** 輪ごとに 1 つの外周を持つ、最上位の末端地物（離れた土地）。経度は範囲内に収めて保存する。 */
 export function leafOfOuterRings(id: string, rings: readonly GeoRing[]): BuiltLeaf {
   const outers = rings.map((ring, r) => outerRingLeaf(`${id}-${String(r)}`, ring));
   return {

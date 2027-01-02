@@ -90,7 +90,7 @@ export function repairAndRecheck(
   return { project: repaired, resolved, remaining };
 }
 
-/** その年に効いている歴史の錨に載っている `id` の地物（全部の系列から引く）。居なければ undefined。 */
+/** その年に有効な歴史の錨に含まれる `id` の地物（すべての系列から検索する）。存在しなければ undefined。 */
 export function presentAt(project: DomainProject, id: string, year: number): Feature | undefined {
   for (const h of project.histories) {
     const r = resolveAt(h.series, timePointYear(year), getCalendar('gregorian'));

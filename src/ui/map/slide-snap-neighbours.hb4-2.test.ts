@@ -376,8 +376,8 @@ describe('HB4-2 fix-forward (敵対レビュー #1/#2/#3): 連動地物は内外
   // constrainSlide は「start は候補の外側」を前提に最終フォールバック `pos = start` を置いている（slide.ts の
   // constrainSlide 後段の最終フォールバック注記）。呼び出し側が渡す candidates がその前提を破ると、ドラッグ全体が
   // 押下点で固定されて動かなくなる。`session.start` は updateDrag で更新されない（押下点に固定）ため、1
-  // フレームだけの乱れではなく操作終了までの固着になる。⇒ 近傍クエリの不変条件として「どの候補ポリゴンも start を
-  // 厳密に内部（strictly inside）に含まない」ことを保証する。
+  // フレームだけの乱れではなく操作終了までの固着になる。そのため近傍クエリの不変条件として「どの候補ポリゴンも
+  // start を厳密に内部（strictly inside）に含まない」ことを保証する。
   it('候補ポリゴンは decidedly 静止幾何のみ — ドラッグ開始点を内部に含む候補を返さない', () => {
     const root = sharedEdgeProject();
     const session = sharedVertexDrag();

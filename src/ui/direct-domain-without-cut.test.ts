@@ -1,4 +1,4 @@
-// 世界の全部を 1 枚の普通の輪で記録した国に州を入れたとき、描き始めた経線の切り口が、直轄領の輪郭に残らない。
+// 世界全体を 1 枚の通常の輪で記録した国に州を入れたとき、描き始めた経線の切り口が直轄領の輪郭に残らない。
 import { describe, expect, it } from 'vitest';
 
 import { createEditProposal, PROCESS_STATUS, type ProcessResult } from '../domain/consistency/index';
@@ -30,7 +30,7 @@ function committed(result: ProcessResult<DomainRoot>): DomainRoot {
 const folded = (lon: number): number => ((lon + 540) % 360) - 180;
 
 /**
- * 経度 `west` から東へ 1 周、北極から南極までを普通の輪で記録した国 A（開いたファイルの形）。`east`・`westward` は、
+ * 経度 `west` から東へ 1 周、北極から南極までを通常の輪で記録した国 A（開いたファイルの形）。`east`・`westward` は、
  * 両端の途中の点の緯度。
  */
 function world(west: number, east: readonly number[] = [0], westward: readonly number[] = [10]): DomainRoot {

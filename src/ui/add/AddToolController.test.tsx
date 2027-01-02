@@ -498,8 +498,8 @@ describe('U23 bughunt3 (H2): Ctrl+Z does NOT double-fire while drawing', () => {
   });
 });
 
-// 作図中の Escape / Ctrl+Z は大域と同じ focus guard に従う。入力欄に焦点があるときは
-// 文字の編集を優先し、頂点の取り消しや作図の取消にしない。
+// 作図中の Escape / Ctrl+Z はグローバルと同じ focus guard に従う。入力欄にフォーカスがあるときは
+// 文字の編集を優先し、頂点の取り消しや作図の取り消しにしない。
 describe('U23 バグハント第11波 (#3/#6): focus guard on the drawing keydown listener', () => {
   function focusedInput(type = 'text'): HTMLInputElement {
     const input = document.createElement('input');
@@ -1021,8 +1021,8 @@ describe('U23 手直し D1: 打ちかけの下書きを黙って消さない', (
   });
 
   it('自分の Escape で出した板は、もう一度の Escape で「捨てる」（A2）', () => {
-    // 2 回目を「このままにする」に当てると板が開閉するだけで素へ戻れない。
-    // 自分の Escape で出した板なので、2 回目は「捨てる」。
+    // 2 回目を「このままにする」に当てるとダイアログが開閉するだけで元の状態に戻れない。自分の
+    // Escape で出したダイアログなので、2 回目は「捨てる」にする。
     mountApp();
     selectTool('tool-add.area');
     clickMap(0, 0);
@@ -1064,7 +1064,7 @@ describe('U23 手直し: 置く動作は、予約されたカーソル移動よ�
     mountApp();
     selectTool('tool-add.line');
     clickMap(0, 0);
-    // カーソルを動かして 1 フレーム分を予約したまま、緯度の外を押して断らせる。
+    // カーソルを動かして 1 フレーム分を予約したまま、緯度の範囲外を押して拒否させる。
     const layer = screen.getByTestId('add-input-layer');
     act(() => {
       fireEvent.pointerMove(layer, { clientX: 5, clientY: 5 });
@@ -1073,7 +1073,7 @@ describe('U23 手直し: 置く動作は、予約されたカーソル移動よ�
       fireEvent.pointerDown(layer, { clientX: 0, clientY: 200, button: 0 });
     });
     expect(screen.getByTestId('option-bar-next-step')).toHaveTextContent('世界の外');
-    // 予約が残っていれば、ここで走って理由を消してしまう。捨てているので消えない。
+    // 予約が残っていれば、ここで実行されて理由を消してしまう。捨てているので消えない。
     act(() => {
       runFrames();
     });
@@ -1109,8 +1109,8 @@ describe('U23 手直し 2 回目 D1: 年が動いたときの下書き', () => {
   });
 
   it('**板に答えるまで年は動かない**（2026-09-07 の手直し。教訓 5.71）', () => {
-    // 先に年を動かすと、板の後ろに新しい年の地図が見え、「続ける」で訂正する形になる。
-    // だから板に答えるまで年は動かさない。
+    // 先に年を動かすと、確認ダイアログの後ろに新しい年の地図が見え、「続ける」で訂正する形になる。
+    // そのためダイアログに回答するまで年は動かさない。
     const h = mountApp();
     selectTool('tool-add.area');
     clickMap(0, 0);
@@ -1138,7 +1138,7 @@ describe('U23 手直し 2 回目 D1: 年が動いたときの下書き', () => {
       });
       expect(screen.getByTestId('add-draft-discard-confirm').textContent).toContain('表示中の年を変更する');
       act(() => fireEvent.click(screen.getByTestId('add-draft-discard-no')));
-      // 年を戻すことを「新しい年の変化」と読むと確認が開き直し、年が往復する。
+      // 年を戻すことを「新しい年の変化」とみなすと確認が開き直し、年が往復する。
       expect(screen.queryByTestId('add-draft-discard-confirm')).toBeNull();
       expect(h.store.getState().currentTime.year).toBe(1500);
     }
@@ -1183,8 +1183,8 @@ describe('U23 手直し 2 回目 D1: 一覧で別の地物を選んだときの�
   it('「続ける」で選択を戻したとき、板は閉じたままで選択も往復しない', () => {
     const h = mountApp();
     selectTool('tool-add.area');
-    // 道具を構えると選択は外れるので、別の地物は構えた後に選ぶ。null → A では
-    // 「外しただけ」の枝を通り、往復（戻した先も実在する選択）が出ない。
+    // ツールを有効にすると選択は外れるので、別の地物は有効にした後に選ぶ。null → A では
+    // 「外しただけ」の分岐を通り、往復（戻した先も実在する選択）が起きない。
     act(() => {
       h.store.getState().setActiveFeature(asFeatureId('f-first'));
     });
@@ -1196,7 +1196,7 @@ describe('U23 手直し 2 回目 D1: 一覧で別の地物を選んだときの�
     });
     expect(screen.getByTestId('add-draft-discard-confirm')).toBeInTheDocument();
     act(() => fireEvent.click(screen.getByTestId('add-draft-discard-no')));
-    // 年の経路と同じ理由（見張りが自分の後始末を新しい出来事と読まない）。
+    // 年の経路と同じ理由（監視処理が自分の後始末を新しい出来事とみなさない）。
     expect(screen.queryByTestId('add-draft-discard-confirm')).toBeNull();
     expect(h.store.getState().activeFeature).toBe(asFeatureId('f-first'));
     expect(screen.getByTestId('add-vertex-count')).toHaveTextContent('3');
@@ -1289,9 +1289,9 @@ describe('U23 手直し 2 回目 D1: 一覧で別の地物を選んだときの�
   });
 });
 
-// 素性入力でも Escape を道具が受ける。大域は入力欄に焦点があると降りるので、
-// 受けなければ押しても何も起きない。道具の持ち替え・鍵を閉じるでも、確定できる
-// 下書きは 1 度聞き、「このままにする」なら道具（と鍵）を戻す。
+// 属性入力中でも Escape キーはツールが受け取る。グローバルのキー処理は入力欄にフォーカスがあると
+// 動作しないため、受け取らなければ押しても何も起きない。ツールの切り替えや鍵を閉じるときも、
+// 確定できる下書きがあれば一度確認し、「このままにする」を選んだらツール（と鍵）を元に戻す。
 
 function drawCompletableFace(): void {
   selectTool('tool-add.area');
@@ -1306,7 +1306,7 @@ function completeIntoPropertyForm(): void {
   expect(screen.getByTestId('add-property-form')).toBeInTheDocument();
 }
 
-/** いま焦点のある要素から焦点を外す（欄の外で打鍵したい局面を作る）。 */
+/** 現在フォーカスのある要素からフォーカスを外す（入力欄の外でキー入力したい状態を作る）。 */
 function blurActive(): void {
   const el = document.activeElement;
   if (el instanceof HTMLElement) el.blur();
@@ -1314,7 +1314,7 @@ function blurActive(): void {
 
 describe('U23 手直し A2: 素性を入力している局面でも Escape が効く', () => {
   it('欄の外から押した Escape は、その場で「やめる」（板は出ない）', () => {
-    // 空の欄で形の確認をもう一度出すと抜けられなくなる（階段は 1 段ずつ）。
+    // 空の欄で形の確認をもう一度出すと抜けられなくなる（手順は 1 段階ずつ）。
     mountApp();
     drawCompletableFace();
     completeIntoPropertyForm();
@@ -1395,7 +1395,7 @@ describe('U23 手直し A2: 素性を入力している局面でも Escape が�
     expect(screen.queryByTestId('add-property-form')).toBeNull();
     expect(screen.getByTestId('add-vertex-count')).toHaveTextContent('0');
     expect(confirmShown()).toBe(false);
-    // 素性の局面で捨てたものは頂点の数ではなく、形と打った内容で言う。
+    // 属性入力の段階で破棄した内容は、頂点の数ではなく形と入力した内容で表す。
     expect(discarded).not.toHaveBeenCalled();
     expect(lost).toHaveBeenCalledTimes(1);
     expect(lost.mock.calls[0]?.[0]).toBe('作成中の形と入力中の内容を破棄しました');
@@ -1452,7 +1452,7 @@ describe('U23 手直し A2: 素性を入力している局面でも Escape が�
   });
 
   it('年が動いて出た板は、従来どおり Escape ＝「このままにする」（年も戻る）', () => {
-    // 外で起きたことを取り消す Escape なので「捨てる」にしない。自分の Escape の板と
+    // 外で起きた操作を取り消す Escape なので「捨てる」にしない。自身の Escape のダイアログと
     // 同じにすると、片方は戻れず、片方は入力途中の内容が消える。
     const h = mountApp();
     drawCompletableFace();
@@ -1545,8 +1545,8 @@ describe('U23 手直し A3: 道具の持ち替えと鍵でも、黙って捨て�
   });
 
   it('鍵を閉じようとしても、答えるまで「読むだけ」にならない（K-6 の抜け道を塞ぐ）', () => {
-    // 先に鍵を閉じると、下書きが生きている「読むだけ」から確認なしで抜けられるので
-    // 答えるまで閉じない。板は本物のモーダルで、実寸は E2E が見る。
+    // 先に鍵を閉じると、下書きが残っている「読むだけ」の状態から確認なしで抜けられるため、確認に
+    // 答えるまで閉じない。ダイアログは本物のモーダルであり、実際のサイズは E2E テストで確認する。
     const h = mountApp();
     drawCompletableFace();
     act(() => {

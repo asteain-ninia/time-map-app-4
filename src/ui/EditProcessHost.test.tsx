@@ -28,7 +28,7 @@ function project(): DomainProject {
 
 const RESULT: ProcessResult<DomainProject> = { status: PROCESS_STATUS.Rejected, kind: 'constraint-violation', message: '結果' };
 
-/** `stepMs` かかる区切りを 4 つ持つ計算を、時計と描画の予約を手で進める形で走らせる。 */
+/** `stepMs` かかる区切りを 4 つ持つ計算を、タイマーと描画の予約を手動で進める形で実行する。 */
 function setup(stepMs: number, strict = false) {
   const store = createSessionStore<DomainProject>({ initialDomain: project(), calendar: getCalendar('gregorian') });
   const status = new StatusMessageStore();

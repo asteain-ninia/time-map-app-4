@@ -91,8 +91,8 @@ it('国（下位領域の和）の継ぎ目も消え、年替えの頂点の変�
   expect(shapeOf(root,1100,'N')).toHaveLength(1);
 });
 
-// 二周目の土地は一次目の土地と緯度が離れ、地図上で重ならない斜めの帯。
-// 東経180で分けて記録したものをつなぐと540度。西側の穴を別の周へ寄せない。
+// 二周目の土地は一周目の土地と緯度が離れ、地図上で重ならない斜めの帯である。東経 180 度で分けて
+// 記録したものをつなぐと 540 度になる。西側の穴を別の周へ寄せない。
 function ribbon(w:number,e:number):readonly LonLat[] {
   const count=Math.ceil((e-w)/75);
   const xs=Array.from({length:count+1},(_,i)=>w+(e-w)*i/count);

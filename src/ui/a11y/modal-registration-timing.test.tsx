@@ -17,7 +17,8 @@ it('板が画面に出たときと消えたときには、もう伝わってい�
   const onModalChange = vi.fn();
   const atCommit: unknown[] = [];
   function Host({ open }: { readonly open: boolean }) {
-    // 親の処理は、板の部品が描画の確定と同時に行う処理の後、遅れて行う処理の前に走る。
+    // 親の処理は、モーダルのコンポーネントが描画の確定と同時に行う処理の後、遅れて行う処理の前に
+    // 実行される。
     useLayoutEffect(() => {
       atCommit.push(onModalChange.mock.lastCall?.[0]);
     });

@@ -27,7 +27,7 @@ afterEach(() => {
 const doc = new DOMParser().parseFromString(readSourceText('manual/site/pages/world-circling.html'), 'text/html');
 const LAYERS = ['add', 'ring-edit', 'knife', 'merge', 'drill', 'map'].map((l) => `${l}-input-layer`);
 
-/** 国 `faces` のある地図を編集できる状態で開き、見出し `heading` の節を読む人。節の文に無い名前は押せない。 */
+/** 国 `faces` のある地図を編集できる状態で開き、見出し `heading` の節を読み進める。節の文に無い名前は押せない。 */
 async function reader(heading: string, faces: readonly Face[] = []) {
   const app = await mountApp(latestStore, project(faces.map(oneYear)));
   await app.moveTo(1000);

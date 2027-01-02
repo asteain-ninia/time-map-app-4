@@ -1,4 +1,4 @@
-// B1149: 実際の結合の画面で、指定した地物の合体年の作業メモ・参照名だけを引き継ぐ。
+// B1149: 実際の結合画面で、指定した地物の結合年の作業メモ・参照名だけを引き継ぐ。
 import { fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 

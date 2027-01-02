@@ -1,4 +1,4 @@
-// 世界を一周する輪の検査が共有する、点の並び・輪・面・末端の地物の材料。
+// 世界を一周する輪のテストで共有する、点の並び・輪・面・末端地物のデータ。
 
 import { createBasicAttributes, createColorInfo } from '../attributes';
 import { createCoordinate, type WorldCoordinate } from '../coordinate';

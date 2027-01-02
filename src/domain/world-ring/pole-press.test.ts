@@ -7,7 +7,7 @@ describe('pressedPole', () => {
   it.each([
     [96, 0, 90], [90, 0, 90], [89.9, 0, undefined], [89.5, 1, 90], [88.9, 1, undefined],
     [-200, 0, -90], [-89.5, 1, -90], [0, 1, undefined],
-    // 広い範囲を表示しているときも、頂点への吸着と同じ 7.4 度より離れた所は極と読まない。
+    // 広い範囲を表示しているときも、頂点への吸着と同じ 7.4 度より離れた所は極として扱わない。
     [82.65, 40, 90], [82.55, 40, undefined],
   ])('緯度 %d 度、近さ %d 度なら %s', (lat, reach, pole) => {
     expect(pressedPole(C(37, lat), reach)).toEqual(pole === undefined ? undefined : C(37, pole));

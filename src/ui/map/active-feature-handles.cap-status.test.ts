@@ -134,7 +134,7 @@ describe('上限の理由は、描画の上限の判定と食い違わない', (
     expect(canZoomInFurther(FIT, VIEWPORT, range)).toBe(true);
     const atMax: Camera = { ...FIT, zoom: FIT.zoom * 4 };
     expect(canZoomInFurther(atMax, VIEWPORT, range)).toBe(false);
-    // 上限ちょうどまで寄せた［拡大］の結果も「もう寄れない」と答える（2 つの判定が割れない）。
+    // 上限ちょうどまで寄せた［拡大］の結果も「もう寄れない」と返す（2 つの判定が一致する）。
     const stuck = zoomUntilHandlesShow({
       camera: FIT,
       viewport: VIEWPORT,

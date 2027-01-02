@@ -119,7 +119,8 @@ describe.skipIf(!existsSync(canonicalPath))('実データ — 王国を終わら
     expect(at3000.some((f) => effectiveParentId(f, present3000) === king!.id)).toBe(false);
     // 王国の子だった州は 1700 年にも最上位で居る（道連れにならない）。
     expect(at(ended, 1700).features.filter((f) => at(moved, 1700).features.some((g) => g.id === f.id && g.parentId === king!.id)).length).toBeGreaterThanOrEqual(13);
-    // 読み込みの検査も保存前の検査も何も言わない（開き直しで修復を聞かれない）。
+    // 読み込み時の検査でも保存前の検査でも不整合は検出されない（開き直した際に修復の確認が
+    // 出ない）。
     expect(checkConsistency(ended, calendar).inconsistencies).toEqual([]);
     expect(checkBeforeSave(ended, calendar)).toEqual([]);
   }, 120_000);

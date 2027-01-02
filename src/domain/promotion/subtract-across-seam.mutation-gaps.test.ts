@@ -184,7 +184,7 @@ describe('優先面の元頂点を戻す差', () => {
     };
     state.settled = () => ok(SUBJECT);
     const r = subtractAcrossSeam(SUBJECT, CLIP, [], [c(20, 0)], TRIMMING);
-    // 通常の差（面全体）は共通部分と合わせて二重になるので、組み直しでも合わず断る。
+    // 通常の差（面全体）は共通部分と合わせて二重になるので、組み直しでも一致せず拒否する。
     expect(r).toEqual({ kind: 'rejected', stage: 'add-up' });
   });
 });

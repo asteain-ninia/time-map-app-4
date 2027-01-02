@@ -32,7 +32,8 @@ describe('normalizeCoordinate', () => {
   });
 
   it('rejects non-finite longitude rather than producing NaN', () => {
-    // createCoordinate も有限でない値を断るので、素のオブジェクトを渡し、文言でこの関数の検査だと見分ける。
+    // createCoordinate も有限でない値を拒否するので、素のオブジェクトを渡し、文言でこの関数の検査だと
+    // 見分ける。
     expect(() => normalizeCoordinate({ lon: NaN, lat: 0 })).toThrow(/normalizeCoordinate: longitude/);
     expect(() => normalizeCoordinate({ lon: Infinity, lat: 0 })).toThrow(/normalizeCoordinate: longitude/);
   });

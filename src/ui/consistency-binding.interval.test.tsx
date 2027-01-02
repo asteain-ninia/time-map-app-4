@@ -1,5 +1,5 @@
-// 存続期間の編集は形を書き換えないが、存在する年が変わるので、別の面との重なりや
-// 同じ頂点 id の座標の食い違いが生じうる。確定の手続きで、重なりは板で止め、座標の食い違いは断る。
+// 存続期間の編集は形を書き換えないが、存在する年が変わるので、別の面との重なりや同じ頂点 id の
+// 座標の食い違いが生じうる。確定の手続きで、重なりは板で止め、座標の食い違いは拒否する。
 
 import { describe, expect, it } from 'vitest';
 
@@ -65,7 +65,7 @@ const box = (west: number, east: number, south: number, north: number): readonly
   [east, north],
   [west, north],
 ];
-/** 角の並びを頂点の体にする。`ids` を渡すとその id を使う（共有頂点を作るため）。 */
+/** 角の並びを頂点データにする。`ids` を渡すとその id を使う（共有頂点を作るため）。 */
 const bodies = (p: string, corners: readonly Corner[], ids?: readonly string[]): readonly Vertex[] =>
   corners.map(([lon, lat], i) => createVertex(asVertexId(ids?.[i] ?? `${p}${String(i)}`), { lon, lat }));
 const leaf = (id: string, vertexIds: readonly string[], parent?: string): LeafFeature =>
@@ -120,8 +120,8 @@ const deleteLaterRoot = (): DomainRoot =>
   ]);
 const deleteLaterIntent = buildDeleteAnchorIntent(asFeatureId('A'), anchorOf('A', 1500));
 /**
- * B は 1700 年から現れるので、消した歴史の錨の年（1500 年）には重ならず、1700 年で重なる。
- * 1つより古い歴史の錨は各欄が同じまま、有効な区間だけが延びる。
+ * B は 1700 年から現れるので、消した歴史の錨の年（1500 年）には重ならず、1700 年で重なる。1つ古い
+ * 歴史の錨は各欄が同じまま、有効な区間だけが延びる。
  */
 const deleteLaterFarRoot = (): DomainRoot =>
   project([
@@ -825,7 +825,7 @@ describe('同じ値を置き直す編集は 1 手として積まない', () => {
     expect(cleared.result.status).toBe(PROCESS_STATUS.Committed);
   });
 
-  // 1つより新しい歴史の錨まで途切れずに続く歴史の錨では、終わりの書き方を変えても存在する期間は変わらない。
+  // 1つ新しい歴史の錨まで途切れずに続く歴史の錨では、終わりの書き方を変えても存在する期間は変わらない。
   const continued = (end: number | undefined): DomainRoot => {
     const at = (year: number) => ({ year, features: [leaf('A', ids4('a'))], vertices: bodies('a', box(0, 10, 0, 10)) });
     return project([hist('A', [{ ...at(1000), ...(end === undefined ? {} : { end }) }, { ...at(1100), end: 1200 }])]);
@@ -1161,7 +1161,7 @@ describe('存続期間の編集で新しく隣り合う面の自動配色（B634
     const extended = recorded(root, [end('t0', 1000, 1400)]).state;
     expect([starts(extended, 't0'), fill(extended, 't0', 1300)]).toEqual([[1000], RED]);
     expect(fill(extended, 't1', 1300)).toBe(BLUE);
-    // パレットに無い色（前のパレットの色など）でも、ぶつからなければ書き換えない。
+    // パレットに無い色（前のパレットの色など）でも、競合しなければ書き換えない。
     const offPalette = project([spans('t0', [1000, 1200, '#123456']), spans('t1', [1200, null, BLUE])]);
     const kept = recorded(offPalette, [end('t0', 1000, 1400)]).state;
     expect([starts(kept, 't0'), fill(kept, 't0', 1300)]).toEqual([[1000], '#123456']);

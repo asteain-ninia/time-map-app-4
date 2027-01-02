@@ -1,4 +1,4 @@
-// B368: 後の年に共有の角になる頂点の削除は、画面の計画だけでなく確定の口でも断る。
+// B368: より新しい年に共有の角になる頂点の削除は、画面の計画だけでなく確定処理でも拒否する。
 import { describe, expect, it } from 'vitest';
 import { createEditProposal, PROCESS_STATUS, REJECTION_KIND } from '../domain/consistency';
 import { applyEditProposal } from '../domain/editing/apply-proposal';

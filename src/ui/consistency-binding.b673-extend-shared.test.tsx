@@ -168,7 +168,7 @@ class Session {
     if (entry === undefined) throw new Error(`${id} に ${text(Y(start))} からの歴史の錨が無い`);
     return entry.anchor.id;
   }
-  /** 存続期間の確定。重なりの解決が出たら、`keep` の地物を残す（渡さなければ、出たら失敗）。 */
+  /** 存続期間の確定。重なりの解決が出たら、`keep` の地物を残す（`keep` を渡さずに出たら失敗）。 */
   private interval(intent: Parameters<ReturnType<typeof createLiveIntervalBinding>['start']>[0], keep?: string): void {
     const binding = createLiveIntervalBinding(this.access);
     const begun = binding.start(intent);
@@ -193,7 +193,10 @@ class Session {
   start(id: string, from: When, to: When): void {
     this.interval(buildChangeStartIntent(asFeatureId(id), this.anchorAt(id, from), Y(to)));
   }
-  /** 右サイドバー: `id` の `from` からの歴史の錨の終了を `to` にする（null は終了年なし）。重なったら `keep` を残す。 */
+  /**
+   * 右サイドバー: `id` の `from` からの歴史の錨の終了年を `to` にする（null は終了年なし）。重なったら `keep` を
+   * 残す。
+   */
   end(id: string, from: When, to: When | null, keep?: string): void {
     this.interval(buildSetEndIntent(asFeatureId(id), this.anchorAt(id, from), to === null ? null : Y(to)), keep);
   }
@@ -228,7 +231,7 @@ class Session {
       (i) => `${String(i.kind)}:${String(i.detail)}`,
     );
   }
-  /** 記録の全部（地物ごとに、歴史の錨の期間と、輪の頂点の id と座標）と、吸着したことの記録。 */
+  /** 全記録（地物ごとに、歴史の錨の期間と、輪の頂点の id と座標）と、吸着の記録。 */
   records(): string[] {
     const rows = [...this.root.histories]
       .sort((p, q) => String(p.featureId).localeCompare(String(q.featureId)))
@@ -327,7 +330,7 @@ describe('B673: 存続期間を延ばした期間の角を、隣の面情報と�
 
   it('共有する辺に触れない分割でも、延ばした期間の 2 つの角を共有する', () => {
     const s = world(1200);
-    // 西の片がエーを継ぎ、新しくできた東の片が、ビーと共有する 2 つの角を持つ。
+    // 西側の断片がエーを引き継ぎ、新しくできた東側の断片が、ビーと共有する 2 つの角を持つ。
     s.split(1200, 'a', CUT_INSIDE, 1);
     expect(s.idAt(1250, 'a', 10, 10)).toBeUndefined();
     s.start('b', 1200, 1100);
@@ -425,7 +428,8 @@ describe('B673: 存続期間を延ばした期間の角を、隣の面情報と�
     const east = face('b', [['g180_0', 180, 0], ['g-170_0', -170, 0], ['g-170_10', -170, 10], ['g180_10', 180, 10]], 'ビー');
     const s = new Session([history([[1000, west], [1300, box('a', 170, 180, 0, 10, 'エー後')]]), history([[1200, east]])]);
     expect(s.seams()).toEqual([]);
-    // 経度 175.25 で切る（境に触れない）。西の片がエーを継ぎ、新しくできた東の片が角 (180,0)・(180,10) を持つ。
+    // 経度 175.25 で切る（境界に触れない）。西側の断片がエーを引き継ぎ、新しくできた東側の断片が角 (180,0)・
+    // (180,10) を持つ。
     s.split(1200, 'a', [c(175.25, -3), c(175.25, 13)], 1);
     expect(s.idAt(1250, 'a', 180, 10)).toBeUndefined();
     expect(s.seams()).toEqual([]);

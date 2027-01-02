@@ -15,7 +15,8 @@ import { buildRepairRows } from './repair-flow';
 import { subtractRepairPeriods } from './repair-overlap-subtract';
 
 type Corner = readonly [string, number, number];
-// 面 A の角の 1 つから 2 目盛りの所に先を置いた、幅 35 目盛りほどの針の形の面 B が、A の中を通っている。
+// 面 A の角の 1 つから 2 目盛りの位置に先端を置いた、幅 35 目盛りほどの針状の面 B が、A の中を
+// 通っている。
 const A: readonly Corner[] = [
   ['a0', 109.3322534, 10.5288226], ['a1', 108.2307491, 11.6387813], ['a2', 105.4349329, 9.0658407],
   ['a3', 106.973772, 7.8588699], ['a4', 108.374174, 9.0876807],

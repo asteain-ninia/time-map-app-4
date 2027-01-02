@@ -105,7 +105,7 @@ describe('B234: 「終わったことにする」の入口から状態行まで�
     expect(app.store.getState().domain).toBe(before);
 
     await app.click('end-here-impact-confirm');
-    // 板を承認してから、打ちかけを捨てるかどうかを聞かれる。答えるまでは終わらない。
+    // 板を承認してから、入力途中の内容を破棄するかどうかを確認される。回答するまでは終了しない。
     expect(app.has('draft-discard-confirm')).toBe(true);
     expect(app.store.getState().domain).toBe(before);
 
@@ -276,7 +276,8 @@ it('時間軸の歴史の錨の右クリックで 1200 年に終了させても�
   expect(after.histories[0]!.series.entries[1]!.anchor).toEqual(before.histories[0]!.series.entries[2]!.anchor);
 });
 
-// 国 P は終了年 1800 を書いて延ばしてある（1500〜1800 年は 1 枚の面）。過去の州・将来の面の有無を変える。
+// 国 P は終了年 1800 を設定して存続期間を延ばしてある（1500〜1800 年は 1 枚の面）。より古い年の州・より
+// 新しい年の面の有無を変える。
 describe('国の存続期間を延ばした期間の歴史の錨を、終了・削除する（B259・B1054）', () => {
   async function openExtended(width: number, other: 'past-child' | 'none' | 'future-face' = 'past-child'): Promise<AppBench> {
     const a = leafTile('a', 0, 0, 10, 10, 'P');

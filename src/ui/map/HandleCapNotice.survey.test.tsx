@@ -132,7 +132,8 @@ describe('HandleCapNotice × 測る — 測っている間の次の一手は測�
     act(() => store.getState().surveyEnable());
     moveCamera(CLOSER);
     act(() => store.getState().surveyDisable());
-    // 測量で道具は外れている。「選択」と同じで印を描かないので、上限を言う場面ではない（B114）。
+    // 測量では道具が外れている。「選択」と同様に印を描かないので、上限を表示する場面ではない
+    // （B114）。
     expect(store.getState().activeTool).toBeNull();
     expect(optionBar.get().nextStep ?? '').not.toContain('上限（20）');
     act(() => store.getState().setActiveTool(TOOL_ID.EditVertex));

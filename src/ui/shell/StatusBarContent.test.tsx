@@ -124,8 +124,7 @@ describe('直前の結果（設計書 §H.5 / 教訓 5.12）', () => {
     expect(screen.getByTestId('statusbar-result')).toHaveTextContent('測量線を削除しました');
   });
 
-  // フォーカスが状態行に残ると、地図にフォーカスがあるときだけ効くキー操作が
-  // 効かない。
+  // フォーカスがステータスバーに残ると、地図にフォーカスがあるときだけ効くキー操作が効かない。
   it('ボタンを押したら焦点を手放す（本文へ戻る）', () => {
     const { messageStore } = renderStatus();
     act(() => messageStore.set('測量線を削除しました', 'success', { label: '戻す', run: () => undefined }));
@@ -181,7 +180,8 @@ describe('最終保存枠（設計書 §H.6 の表）', () => {
     expect(screen.getByTestId('statusbar-last-saved')).toHaveTextContent('最終保存 14:03');
   });
 
-  // B201: 自動保存が書けなかったことを、同じ枠に失敗の色で出す（「直前の結果」は書き替えない）。
+  // B201: 自動保存が書き込めなかったことを、同じ枠に失敗の色で表示する（「直前の結果」は書き
+  // 替えない）。
   it('自動保存が書けなかったら、同じ枠に断り書きを出し、理由は title に添える', () => {
     renderStatus({ lastSavedAtMs: Date.UTC(2026, 0, 1, 5, 3), autoSaveFailure: '保存できませんでした: 使用中です。' });
     const frame = screen.getByTestId('statusbar-last-saved');

@@ -86,7 +86,7 @@ describe('session store wired with the live existence resolver (App.tsx wiring)'
     // Selected while present.
     expect(store.getState().activeFeature).toBe(a.feature.id);
 
-    // B26（所有者の裁定）: 存在する前の年へ動かしても選択は保つ（外すと選び直しになる）。
+    // B26（所有者の裁定）: 存在するより古い年へ移動しても選択は保たれる（外すと選び直しになる）。
     store.getState().setCurrentTime(timePointYear(500), TIME_CHANGE_SOURCE.NumericJump);
     expect(store.getState().activeFeature).toBe(a.feature.id);
 

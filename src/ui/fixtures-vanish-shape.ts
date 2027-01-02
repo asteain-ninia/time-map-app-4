@@ -83,7 +83,7 @@ export const preSave = (root: DomainRoot): string[] =>
     (p) => `${p.kind}(${isBlockingPreSaveProblem(p) ? '止める' : '聞く'})`,
   );
 
-/** その地物の自分の系列の錨の開始年（終わりがあれば「開始-終わり」）。系列が無ければ null。 */
+/** その地物自身の系列にある歴史の錨の開始年（終了年があれば「開始-終わり」）。系列がなければ null。 */
 export function starts(root: DomainRoot, owner: string): string[] | null {
   const h = root.histories.find((x) => x.featureId === asFeatureId(owner));
   if (h === undefined) return null;
@@ -94,7 +94,7 @@ export function starts(root: DomainRoot, owner: string): string[] | null {
 export const existing = (root: DomainRoot, year: number): string[] =>
   existingSliceAt(root.histories, Y(year), calendar).features.map((f) => String(f.id)).sort();
 
-/** その年に、所属に上位領域 `aggId` を書いている記録の地物（集約地物の記録が無ければ null）。 */
+/** その年に、記録の所属に上位領域 `aggId` が記されている地物（集約地物の記録がなければ null）。 */
 export function childIdsAt(root: DomainRoot, aggId: string, year: number): string[] | null {
   const { features } = recordedSliceAt(root.histories, Y(year), calendar);
   if (!features.some((f) => f.id === asFeatureId(aggId) && f.kind === FEATURE_KIND.Aggregate)) return null;
@@ -176,7 +176,7 @@ export class VanishApp {
     return { status: this.settle(this.vdel.startProcess(p)), plan: plan.kind };
   }
 
-  /** 穴・飛び地の道具で、地物の最後の外周を消す（地物がその年から居なくなる）。 */
+  /** 穴・飛び地のツールで、地物の最後の外周を消す（地物がその年から存在しなくなる）。 */
   deleteLastOuter(id: string, year: number): string {
     const p = createEditProposal(asFeatureId(id), Y(year), snapshotForDeletedFeature(asFeatureId(id)));
     return this.settle(this.ringEdit.startProcess(p));

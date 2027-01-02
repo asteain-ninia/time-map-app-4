@@ -119,7 +119,7 @@ describe('B733: 錨の削除をその操作名で言う', () => {
     expect.soft(text).toContain('重なりを解消しました');
     expect.soft(text).not.toContain('存続期間の変更');
     expect(text.split(DELETE_DONE)).toHaveLength(2);
-    // 解決を通ると V13 に従って取り消し枠は最後に行った「重なりの解消」を言う。
+    // 解決処理を通ると、V13 に従って取り消し枠には最後に行った「重なりの解消」が表示される。
     await checkHistory(app, before, '重なりの解消');
   });
 

@@ -105,7 +105,7 @@ const ringEdges = (ring: Shape['rings'][number]): readonly string[] =>
     })
     .sort();
 
-/** 分断線が打った点どうしをつなぐ辺（試験材料は短いほうで連続する経度）。 */
+/** 分断線が打った点どうしをつなぐ辺（テストデータは短いほうで連続する経度）。 */
 const placedEdges = (points: readonly Point[]): readonly string[] =>
   points.slice(1).map((q, i) => edgeText(points[i]!, q)).sort();
 

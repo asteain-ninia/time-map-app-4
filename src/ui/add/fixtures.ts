@@ -23,7 +23,7 @@ import type { BaseMapInput } from './host-base-map';
 import type { FrameInputs } from './host-frame';
 import type { StartAddProcessWithProgress } from './useAddTool';
 
-/** 追加の保存を、進み具合を挟まずその場で終える関数にする。まだ有効な要求かは、本体と同じく確かめる。 */
+/** 追加の保存を、進捗を挟まずにその場で完了させる関数にする。要求がまだ有効かどうかは、本体と同じく確認する。 */
 export function finishAtOnce<S>(start: (proposal: AddProposal) => ProcessResult<S>): StartAddProcessWithProgress<S> {
   return (proposal, request) => request.onFinished(request.isCurrent() ? start(proposal) : undefined);
 }
@@ -31,7 +31,7 @@ export function finishAtOnce<S>(start: (proposal: AddProposal) => ProcessResult<
 /** `frameInputs` の既定の画面の大きさ。 */
 export const FRAME_VIEWPORT: Viewport = { widthCss: 800, heightCss: 600, devicePixelRatio: 1 };
 
-/** 検査がふつう省く、1 フレームの合成の欄（中身の無い層・既定の画面・ラベル・グリッド）。 */
+/** テストで通常省略する、1 フレーム合成の項目（空の層・既定の画面・ラベル・グリッド）。 */
 type FrameInputDefaults =
   | 'baseImage'
   | 'camera'
@@ -47,8 +47,8 @@ type FrameInputDefaults =
 
 /**
  * 1 フレームの合成（`composeFrameWithCount`）へ渡す値。描画処理は毎フレームすべての項目を渡すので、
- * 検査でもすべてをそろえて渡す。省略した項目は、層は空、背景は画像なしでプリセットの位置、カメラ・画面の大きさ・
- * ラベル・グリッドは既定値、グリッドは表示とする。
+ * テストでもすべてをそろえて渡す。省略した項目は、層は空、背景は画像なしでプリセットの位置、カメラ・画面の
+ * 大きさ・ラベル・グリッドは既定値、グリッドは表示とする。
  */
 export function frameInputs(
   given: Omit<FrameInputs, FrameInputDefaults> & Partial<Pick<FrameInputs, FrameInputDefaults>>,
@@ -96,8 +96,9 @@ export function hostPortsOptions(
 }
 
 /**
- * jsdom に無い 2D の描画の口を、命令を記録する代わりに差し替え、canvas に 800×600 の大きさを与える
- * （カメラが全体表示の zoom 800/360 に決まる）。どの canvas も返り値の 1 つを共有するので、描いた回数を数えられる。
+ * jsdom に無い 2D 描画コンテキストを、描画命令を記録するスタブに差し替え、canvas に 800×600 の大きさを設定する
+ * （これによりカメラの zoom が全体表示の 800/360 に決まる）。すべての canvas が返り値の 1 つのコンテキストを
+ * 共有するため、描画回数を数えられる。
  */
 export function stubCanvas(): FakeContext2D {
   const ctx = new FakeContext2D();

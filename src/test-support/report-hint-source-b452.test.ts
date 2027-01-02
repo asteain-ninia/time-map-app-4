@@ -39,7 +39,7 @@ describe('B452: 開発者へ報告の案内を一つの文言表から読む', (
         const relativePath = relative(root, path).split('\\').join('/');
         if (isUiTextExemptFile(relativePath)) continue;
         const source = readSourceText(path);
-        // 文字列とテンプレートの各部品を見る。コメントに書かれた説明は拾わない。
+        // 文字列とテンプレートの各部分を確認する。コメントに書かれた説明は対象にしない。
         if (!source.includes(hint)) continue;
         const file = ts.createSourceFile(path, source, ts.ScriptTarget.Latest, true);
         const visit = (node: ts.Node): void => {

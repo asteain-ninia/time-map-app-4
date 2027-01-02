@@ -128,7 +128,7 @@ describe('二次錨は、ユーザーがその年にその地物を編集する�
 
   it('中身を変えずにその年の記録を歴史の錨にする確定（この年に歴史の錨を作成と同じ案）は、変更なしとして捨てられない', () => {
     const before = moved();
-    // 画面の［この年に歴史の錨を作成］は、見ている年の姿をそのまま確定する。
+    // 画面の［この年に歴史の錨を作成］は、表示している年の状態をそのまま確定する。
     const { state, undone } = commit(before, 'D', 1200, leafAt(before, 'D', 1200));
     expect(marksOf(state, 'D')).toBe('1000歴 1200歴');
     expect(projectsEqual(state, before)).toBe(false);

@@ -85,7 +85,7 @@ const COMMITTED: Extract<ProcessResult<unknown>,{status: typeof PROCESS_STATUS.C
   command: { label: 'noop', execute: (s: unknown) => ({ state: s, result: undefined }) } as never,
 };
 
-/** 確定まで進んだ試しの結果の状態。重なりの解決で止まる試し・断られる試しは undefined。 */
+/** 確定まで進んだ試行の結果の状態。重なりの解決で止まった試行や却下された試行は undefined になる。 */
 const trialState = (trial: ReturnType<ReturnType<typeof useReparentTool<unknown>>['previewTrialWith']>): unknown =>
   trial === null || isPausedTrial(trial) ? undefined : trial.result.state;
 
@@ -246,7 +246,8 @@ describe('useReparentTool — 最上位化・形の検査・拒否後の選択',
       const NOW = 1_700_000_000_000;
       const clock = vi.spyOn(Date, 'now').mockReturnValue(NOW);
       try {
-        // 新しい採番器がこの時刻で最初に出す id を、別の年にだけ居る地物が持っている。
+        // 新しい採番器がこの時刻で最初に発行する id を、別の年にだけ存在する地物がすでに
+        // 持っている。
         const taken = nextRawId('f', createIdGeneratorState(), () => NOW).value;
         const a = squareLeaf('A', 0, 0);
         const probe = commitProbe(COMMITTED);

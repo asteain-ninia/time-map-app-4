@@ -1,4 +1,4 @@
-// 一覧で編集を始めるとき、文書を読み込んでいる間は登録コマンドと同じ理由で断る。
+// 一覧で編集を始めるとき、文書を読み込んでいる間は登録コマンドと同じ理由で拒否する。
 import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fid, history, leafTile } from '../domain/deletion/fixtures';
@@ -71,7 +71,7 @@ describe('B1318: 読み込み中の一覧編集の開始', () => {
     const app = await setup(); focusList(); const before = app.store.getState(); const pending = await loadPending(app);
     await openLedgerRowMenu(app, 'a');
     expect(app.has('context-menu')).toBe(true);
-    // 一覧の右クリックには、その場改名の項目はない。プロパティ編集の開始を試す。
+    // 一覧の右クリックには、その場での名前変更の項目はない。プロパティ編集の開始を試す。
     await chooseContextMenu(app, CONTEXT_MENU_ITEM_MESSAGES.editProperties);
     expect(app.has('ledger-name-input-a')).toBe(false);
     expect(app.store.getState().domain).toBe(before.domain);

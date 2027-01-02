@@ -1,5 +1,5 @@
-// 存続期間の編集と所属変更・追加・形の編集を、画面と同じ束ねで確定し、年ごとの姿を読む部品。
-// 束ねを読み込むので、記録だけを見る検査は `fixtures-records.ts` を使う。
+// 存続期間の編集と所属変更・追加・形の編集を、画面と同じ束ねで確定し、年ごとの状態を読み取る部品。
+// 束ねを読み込むので、記録だけを確認する検査は `fixtures-records.ts` を使う。
 
 import { expect } from 'vitest';
 
@@ -41,7 +41,7 @@ const calendar = getCalendar('gregorian');
 const Y = timePointYear;
 const COLOR = createColorInfo(true, '#111111', '#222222', '#333333');
 
-/** 0 年から最上位の面 `ids`（一辺 10 の四角を横に並べ、隣と共有頂点でつなぐ）。`ends` は終わりの年。 */
+/** 0 年から最上位の面 `ids`（一辺 10 の四角を横に並べ、隣と共有頂点でつなぐ）。`ends` は終了年。 */
 export function tiles(ids: readonly string[], ends: Readonly<Record<string, number>> = {}): DomainRoot {
   const made: { feature: Feature; vertices: Vertex[] }[] = [];
   const histories: FeatureHistory[] = [];
@@ -64,7 +64,7 @@ export function reparent(root: DomainRoot, target: string, to: string | ParentDe
     reservedIds: collectRawIds(root),
   });
   if (built.status !== 'proposal') throw new Error(`所属変更の提案が断られた: ${JSON.stringify(built)}`);
-  // 年を変えて所属変更を重ねても、新しい番号がぶつからないようにする。
+  // 年を変えて所属変更を重ねても、新しい番号が重複しないようにする。
   const moved = createLiveAffiliationBinding(accessOf(root, `r${String(year)}`)).startProcess(
     toAffiliationEditProposal(built.proposal, t),
   );
