@@ -66,9 +66,6 @@ describe('withOpacity', () => {
   it('folds opacity into an rgba string', () => {
     expect(withOpacity('#888888', 0.5)).toBe('rgba(136, 136, 136, 0.5)');
   });
-  it('passes through a non-hex color', () => {
-    expect(withOpacity('red', 0.5)).toBe('red');
-  });
 });
 
 describe('buildBaseMapPrimitive (FR-03 / 受け入れ基準 2)', () => {

@@ -18,10 +18,10 @@ import { type AdjacencyGraph, neighborsOf } from './adjacency';
 import { deriveSelectedColor, parseHex, rgbToHex } from './color-math';
 import { baseColorCount, colorAtIndex, type Palette } from './palette';
 
-/** 比較用の色文字列に正規化する（大文字・3 桁などをそろえる）。読めない文字列はそのまま返す。 */
+/** 比較用の色文字列に正規化する（大文字を小文字にそろえる）。 */
 export function canonicalColor(color: string): string {
   const rgb = parseHex(color);
-  return rgb === null ? color : rgbToHex(rgb.r, rgb.g, rgb.b);
+  return rgbToHex(rgb.r, rgb.g, rgb.b);
 }
 
 /** 保つ色がパレットの色かを調べるとき、基準色ごとに何段目の派生色まで見るか。 */

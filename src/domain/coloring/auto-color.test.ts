@@ -150,14 +150,11 @@ describe('computeColorPlan — 同色が重なったパレットと表記ゆれ'
     expect(new Set(fills).size).toBe(4);
   });
 
-  it('手で塗った隣の色が大文字・3桁表記でも、同じ色を避ける', () => {
+  it('手で塗った隣の色が大文字表記でも、同じ色を避ける', () => {
     const g = graphOf(2, [[0, 1]]);
-    for (const pinned of ['#4E79A7', '#f00']) {
-      const palette = pinned === '#f00' ? createPalette('t', ['#ff0000', '#00ff00']) : DEFAULT_PALETTE;
-      const plan = computeColorPlan(g, palette, new Set([f(0)]), new Map([[f(1), pinned]]));
-      expect(plan.get(f(0))).toBeDefined();
-      expect(plan.get(f(0))?.fillColor.toLowerCase()).not.toBe(pinned === '#f00' ? '#ff0000' : '#4e79a7');
-    }
+    const plan = computeColorPlan(g, DEFAULT_PALETTE, new Set([f(0)]), new Map([[f(1), '#4E79A7']]));
+    expect(plan.get(f(0))).toBeDefined();
+    expect(plan.get(f(0))?.fillColor.toLowerCase()).not.toBe('#4e79a7');
   });
 });
 

@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 
-import { parseHex } from './color-math';
 import {
   DEFAULT_PALETTE,
   DEFAULT_BASE_COLORS,
@@ -33,7 +32,7 @@ describe('palette: deterministic expansion beyond base colors (FR-101)', () => {
   it('indices >= baseCount produce derived colors', () => {
     const n = baseColorCount(DEFAULT_PALETTE);
     const derived = colorAtIndex(DEFAULT_PALETTE, n);
-    expect(parseHex(derived)).not.toBeNull();
+    expect(derived).toMatch(/^#[0-9a-f]{6}$/);
   });
 
   it('expansion is deterministic (same palette + index -> same color)', () => {

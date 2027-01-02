@@ -25,27 +25,12 @@ function channelToHex(value: number): string {
   return clamped.toString(16).padStart(2, '0');
 }
 
-/** `#rgb` か `#rrggbb` を RGB（0〜255）に直す。読めなければ `null`。 */
-export function parseHex(hex: string): { r: number; g: number; b: number } | null {
-  const m = /^#?([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.exec(hex.trim());
-  if (m === null) return null;
-  const body = m[1];
-  if (body === undefined) return null;
-  if (body.length === 3) {
-    const r = body[0];
-    const g = body[1];
-    const b = body[2];
-    if (r === undefined || g === undefined || b === undefined) return null;
-    return {
-      r: parseInt(r + r, 16),
-      g: parseInt(g + g, 16),
-      b: parseInt(b + b, 16),
-    };
-  }
+/** `#rrggbb` を RGB（0〜255）に直す。入ってくる色は、保存・設定ともこの形だけである。 */
+export function parseHex(hex: string): { r: number; g: number; b: number } {
   return {
-    r: parseInt(body.slice(0, 2), 16),
-    g: parseInt(body.slice(2, 4), 16),
-    b: parseInt(body.slice(4, 6), 16),
+    r: parseInt(hex.slice(1, 3), 16),
+    g: parseInt(hex.slice(3, 5), 16),
+    b: parseInt(hex.slice(5, 7), 16),
   };
 }
 
@@ -107,9 +92,8 @@ export function hslToRgb(hsl: Hsl): { r: number; g: number; b: number } {
 }
 
 /** 16 進文字列を HSL に変換し、`fn` を適用してから 16 進文字列に戻す。 */
-function transformHsl(hex: string, fn: (hsl: Hsl) => Hsl, fallback: string): string {
+function transformHsl(hex: string, fn: (hsl: Hsl) => Hsl): string {
   const rgb = parseHex(hex);
-  if (rgb === null) return fallback;
   const next = fn(rgbToHsl(rgb.r, rgb.g, rgb.b));
   const out = hslToRgb(next);
   return rgbToHex(out.r, out.g, out.b);
@@ -128,7 +112,6 @@ export function deriveSelectedColor(fillColor: string): string {
       s: hsl.s === 0 ? 0 : clamp(hsl.s + SELECTION_SATURATE_STEP, 0, 1),
       l: clamp(hsl.l + SELECTION_LIGHTEN_STEP, 0, 1),
     }),
-    fillColor,
   );
 }
 
@@ -153,6 +136,5 @@ export function deriveColor(baseColor: string, step: number): string {
         l: clamp(hsl.l + DERIVE_LIGHTNESS_STEP * step * parity, 0.2, 0.85),
       };
     },
-    baseColor,
   );
 }

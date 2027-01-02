@@ -37,16 +37,13 @@ export const PARTICIPANT_TAGS = ['①', '②'] as const;
  */
 export const SWATCH_NEAR_DISTANCE = 48;
 
-function parseHex(color: string): readonly [number, number, number] | undefined {
-  const m = /^#?([0-9a-f]{6})$/i.exec(color.trim());
-  if (m === null) return undefined;
-  const n = Number.parseInt(m[1]!, 16);
+function parseHex(color: string): readonly [number, number, number] {
+  const n = Number.parseInt(color.slice(1), 16);
   return [(n >> 16) & 0xff, (n >> 8) & 0xff, n & 0xff];
 }
 
 /**
- * 2 つの色見本で見分けられないか。色が無い・読めない・同じ・{@link SWATCH_NEAR_DISTANCE} より
- * 近いなら真。
+ * 2 つの色見本で見分けられないか。色が無い・同じ・{@link SWATCH_NEAR_DISTANCE} より近いなら真。
  */
 export function swatchesIndistinguishable(
   a: string | undefined,
@@ -55,8 +52,6 @@ export function swatchesIndistinguishable(
   if (a === undefined || b === undefined) return true;
   const pa = parseHex(a);
   const pb = parseHex(b);
-  // 読めない書き方の色は比べられないので、見分けられないとみなす（安全側）。
-  if (pa === undefined || pb === undefined) return true;
   const d = Math.hypot(pa[0] - pb[0], pa[1] - pb[1], pa[2] - pb[2]);
   return d < SWATCH_NEAR_DISTANCE;
 }
