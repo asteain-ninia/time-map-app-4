@@ -370,9 +370,11 @@ export function AnchorList(props: AnchorListProps): JSX.Element {
                 // フォーカスは枠が持つので、Tab の順路から外す。
                 tabIndex={-1}
                 data-testid={`anchor-row-${entry.anchor.id}`}
-                className={
-                  selected ? 'anchor-list__row anchor-list__row--selected' : 'anchor-list__row'
-                }
+                className={[
+                  'anchor-list__row',
+                  ...(entry.secondary ? ['anchor-list__row--secondary'] : []),
+                  ...(selected ? ['anchor-list__row--selected'] : []),
+                ].join(' ')}
                 title={sentenceFor(indexInDataset)}
                 onClick={() => {
                   onSelectAnchor(entry);
@@ -381,6 +383,15 @@ export function AnchorList(props: AnchorListProps): JSX.Element {
                 }}
               >
                 <span className="anchor-list__time">{formatTimePoint(entry.start)}</span>
+                {entry.secondary && (
+                  <span
+                    className="anchor-list__secondary"
+                    data-testid={`anchor-secondary-${entry.anchor.id}`}
+                    title={PROPERTY_STRINGS.secondaryAnchorHint}
+                  >
+                    {PROPERTY_STRINGS.secondaryAnchorTag}
+                  </span>
+                )}
                 <span className="anchor-list__diff" data-testid={`anchor-diff-${entry.anchor.id}`}>
                   {sentenceFor(indexInDataset)}
                 </span>

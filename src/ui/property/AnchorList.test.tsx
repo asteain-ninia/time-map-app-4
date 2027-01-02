@@ -23,6 +23,7 @@ import {
   type AnchorEntry,
   type AnchorSeries,
   createAnchorEntry,
+  withEntrySecondary,
 } from '../../domain/anchor-series';
 import { createBasicAttributes, createColorInfo, pointLineColorOf } from '../../domain/attributes';
 import { createPointFeature } from '../../domain/feature';
@@ -255,6 +256,34 @@ describe('錨の行には「その年に何が変わったか」が出る（現�
     // 「0年 → 継続中」だけでは、錨が並んだときに何が起きたのか読み取れない。
     expect(screen.getByTestId('anchor-diff-n2')).toHaveTextContent(
       '名前の変更: アアウェン州 → 北アアウェン州',
+    );
+  });
+});
+
+describe('二次錨の行は、歴史の錨と見分けられる（FR-84）', () => {
+  it('二次錨の行にだけ、札・説明・破線の枠のクラスが付く。選んでいても残る', () => {
+    const entries = [entryA(), withEntrySecondary(entryB(), true)];
+    render(
+      <AnchorList
+        rows={anchorRowsOf(entries)}
+        featureIdForDiff={fid}
+        currentTime={now}
+        calendar={cal}
+        selectedAnchorId={asAnchorId('a2')}
+        onSelectAnchor={() => {}}
+      />,
+    );
+    const tag = screen.getByTestId('anchor-secondary-a2');
+    expect(tag.textContent).toBe(PROPERTY_STRINGS.secondaryAnchorTag);
+    expect(tag.title).toBe(PROPERTY_STRINGS.secondaryAnchorHint);
+    expect([...screen.getByTestId('anchor-row-a2').classList]).toEqual([
+      'anchor-list__row', 'anchor-list__row--secondary', 'anchor-list__row--selected',
+    ]);
+    expect(screen.queryByTestId('anchor-secondary-a1')).toBeNull();
+    expect([...screen.getByTestId('anchor-row-a1').classList]).toEqual(['anchor-list__row']);
+    // 札は行の中にあるので、読み上げでも行の名前に入る。
+    expect(screen.getByRole('option', { name: new RegExp(PROPERTY_STRINGS.secondaryAnchorTag) })).toBe(
+      screen.getByTestId('anchor-row-a2'),
     );
   });
 });
