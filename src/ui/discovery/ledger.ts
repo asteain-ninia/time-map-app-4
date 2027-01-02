@@ -52,7 +52,7 @@ export interface LedgerRow {
   readonly hidden: boolean;
   /** 隠れている理由（見えていれば null）。 */
   readonly hiddenReason: HiddenReason | null;
-  /** 子を持つか（展開の三角を出すか）。 */
+  /** 子を持つか（展開の三角を出すか）。平らな表示では開閉が無いので常に false。 */
   readonly hasChildren: boolean;
   /** いま展開しているか（子を持たない行は常に false）。 */
   readonly expanded: boolean;
@@ -300,7 +300,7 @@ export function buildLedgerRows(input: LedgerBuildInput): LedgerBuildResult {
       const f = byId.get(id);
       if (f === undefined || !keep.has(id)) continue;
       rows.push(
-        toRow(f, 0, forest, qualifiers, false, keptForSelection.has(id), matched.has(id), matchedMemo.has(id)),
+        toRow(f, 0, forest, qualifiers, false, keptForSelection.has(id), matched.has(id), matchedMemo.has(id), false),
       );
     }
     return { rows, totalCount, matchCount: matched.size, matchedIds: matched };
@@ -358,6 +358,7 @@ function toRow(
   keptForSelection: boolean,
   matchesFilter: boolean,
   memoMatch: boolean,
+  showChildren = true,
 ): LedgerRow {
   const children = forest.childrenOf.get(f.id) ?? [];
   return {
@@ -371,7 +372,7 @@ function toRow(
     anchorCount: f.anchorCount,
     hidden: f.hidden,
     hiddenReason: f.hiddenReason,
-    hasChildren: children.length > 0,
+    hasChildren: showChildren && children.length > 0,
     expanded,
     keptForSelection,
     matchesFilter,
